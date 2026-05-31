@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;500;700&display=swap');
+
+:root {
+    --font-serif: 'Noto Serif TC', 'Yu Mincho', 'Songti TC', 'Source Han Serif TC', serif;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+    /* 莫蘭迪色卡 */
+    --color-bg-light: #F4F4F1;       /* 柔和米灰底色 */
+    --color-blue: #8299A8;           /* 莫蘭迪藍 */
+    --color-green: #9CB39E;          /* 莫蘭迪綠 */
+    --color-yellow: #E5D298;         /* 莫蘭迪黃 */
+    --color-pink: #BA8781;           /* 莫蘭迪粉 */
+    --color-dark: #5D5963;           /* 莫蘭迪深灰紫 (文字) */
+    --color-muted: #B3B0A6;          /* 邊框與提示色 */
+}
+
+body {
+    background-color: var(--color-bg-light);
+    color: var(--color-dark);
+    font-family: var(--font-serif);
+}
+
+/* 莫蘭迪微發光按鈕 */
+.glow-btn-blue {
+    background-color: var(--color-blue);
+    color: white;
+    transition: all 0.3s ease;
+}
+.glow-btn-blue:hover {
+    box-shadow: 0 0 15px rgba(130, 153, 168, 0.6);
+    transform: translateY(-2px);
+}
+
+.glow-btn-green {
+    background-color: var(--color-green);
+    color: white;
+    transition: all 0.3s ease;
+}
+.glow-btn-green:hover {
+    box-shadow: 0 0 15px rgba(156, 179, 158, 0.6);
+    transform: translateY(-2px);
+}
+
+/* 平滑卡片浮動 */
+.morandi-card {
+    background-color: #FFFFFF;
+    border: 1px solid var(--color-muted);
+    border-radius: 12px;
+    transition: all 0.3s ease;
+}
+.morandi-card:hover {
+    border-color: var(--color-blue);
+    box-shadow: 0 4px 20px rgba(93, 89, 99, 0.08);
+}
+
+/* Line clamp utilities */
+.line-clamp-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.line-clamp-4 {
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+::-webkit-scrollbar-track {
+    background: var(--color-bg-light);
+}
+::-webkit-scrollbar-thumb {
+    background: var(--color-muted);
+    border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: var(--color-blue);
+}
