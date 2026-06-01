@@ -1,0 +1,559 @@
+/**
+ * Shared constants, utilities, and UI/preview components for the exam layout system.
+ * Used by both EditorView and TemplateEditorView.
+ */
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
+
+// ── 常數 ─────────────────────────────────────────────────────────────────
+export const PAPER_SIZES = [
+    { value: 'a4',        label: 'A4（210×297mm）' },
+    { value: 'a3',        label: 'A3（297×420mm）' },
+    { value: 'b5',        label: 'B5（176×250mm）' },
+    { value: 'us-letter', label: 'Letter（216×279mm）' },
+];
+export const FONTS = [
+    { value: '"KaiTi", serif',                   label: '標楷體' },
+    { value: '"SimSun", serif',                  label: '新細明體' },
+    { value: '"Microsoft JhengHei", sans-serif', label: '微軟正黑體' },
+    { value: '"Noto Serif CJK TC", serif',       label: 'Noto Serif TC（明體）' },
+    { value: '"Noto Sans CJK TC", sans-serif',   label: 'Noto Sans TC（黑體）' },
+    { value: '"Arial", sans-serif',              label: 'Arial（英文）' },
+];
+export const FONT_SIZES    = ['10pt','11pt','12pt','13pt','14pt','16pt'];
+export const LINE_SPACINGS = [
+    { value: '1.0', label: '1.0（緊湊）' },
+    { value: '1.2', label: '1.2（稍緊）' },
+    { value: '1.5', label: '1.5（標準）' },
+    { value: '2.0', label: '2.0（雙行距）' },
+];
+export const NUMBERING_STYLES = [
+    { value: '1.',   label: '阿拉伯數字　1. 2. 3.' },
+    { value: '一、', label: '中文數字　一、二、三、' },
+    { value: '(1)',  label: '括號數字　(1)(2)(3)' },
+];
+export const OPTION_STYLES = [
+    { value: 'A.',  label: 'A. B. C. D.' },
+    { value: 'A)',  label: 'A) B) C) D)' },
+    { value: '(A)', label: '(A)(B)(C)(D)' },
+    { value: '①',  label: '①②③④' },
+];
+export const OPTION_COLUMNS = [
+    { value: 1, label: '1 欄（每行一個）' },
+    { value: 2, label: '2 欄（每行兩個）' },
+    { value: 4, label: '4 欄（每行四個）' },
+];
+export const QUESTION_SPACINGS = [
+    { value: 6,  label: '緊湊（6pt）' },
+    { value: 10, label: '標準（10pt）' },
+    { value: 16, label: '寬鬆（16pt）' },
+    { value: 24, label: '很寬（24pt）' },
+];
+export const OPEN_QUESTION_LINES = [
+    { value: 0, label: '無（緊湊）' },
+    { value: 2, label: '2 行' },
+    { value: 4, label: '4 行（標準）' },
+    { value: 6, label: '6 行（寬鬆）' },
+    { value: 8, label: '8 行（計算題）' },
+];
+
+export const TYPE_ORDER         = ['single', 'multiple', 'fill', 'calculation', 'short'];
+export const TYPE_SECTION_NAMES = {
+    single: '單選題', multiple: '多選題',
+    fill: '填充題', calculation: '計算題', short: '簡答題',
+};
+export const CN_SECTION_NUMS = ['一', '二', '三', '四', '五'];
+export const TYPE_LABELS = {
+    single: '單選題', multiple: '多選題',
+    fill: '填充題', calculation: '計算題', short: '簡答題',
+};
+
+export const LS_KEY       = 'teatime_export_settings';
+export const TEMPLATE_KEY = 'teatime_templates';
+
+export const DEFAULT_SETTINGS = {
+    paper: 'a4', orientation: 'portrait',
+    marginTop: 25, marginBottom: 25, marginLeft: 30, marginRight: 25,
+    font: '"KaiTi", serif', fontSize: '12pt', lineSpacing: '1.5',
+    schoolName: '', examTitle: '測驗題目卷',
+    subject: '', grade: '', date: '',
+    showClassName: true, showSeatNo: true, showStudentName: true, showTotalScore: false,
+    headerLine: true,
+    numberingStyle: '1.', questionStartNumber: 1,
+    optionStyle: 'A.', optionColumns: 1, optionIndentMm: 10, questionSpacingPt: 10,
+    sectionTitle: '',
+    autoSections: true,
+    openQuestionLines: 4,
+    showPoints: false, pointsPerQuestion: 5,
+    pointsPerType: { single: 5, multiple: 8, fill: 5, calculation: 15, short: 10 },
+    showAnswerKey: false, footerNote: '',
+    showPageNumber: false, pageNumberAlign: 'center',
+};
+
+// ── 共用工具函式 ──────────────────────────────────────────────────────────
+export function formatNumber(style, n) {
+    if (style === '一、') {
+        const cn = ['一','二','三','四','五','六','七','八','九','十',
+            '十一','十二','十三','十四','十五','十六','十七','十八','十九','二十'];
+        return (cn[n - 1] || n) + '、';
+    }
+    if (style === '(1)') return `(${n})`;
+    return `${n}.`;
+}
+
+export function formatOptLabel(style, index) {
+    const letter = String.fromCharCode(65 + index);
+    if (style === 'A)')  return `${letter})`;
+    if (style === '(A)') return `(${letter})`;
+    if (style === '①')  return ['①','②','③','④','⑤','⑥','⑦','⑧'][Math.min(index, 7)];
+    return `${letter}.`;
+}
+
+export function stripOptLabel(text) {
+    if (!text) return '';
+    return text
+        .replace(/^[①②③④⑤⑥⑦⑧]\s*/u, '')
+        .replace(/^\([A-Za-z]\)\s*/, '')
+        .replace(/^[A-Za-z][.)、]\s*/, '')
+        .trim();
+}
+
+export function extractContent(exam) {
+    const c = exam?.content || {};
+    const type = exam?.questionType ?? c.type ?? 'single';
+    return {
+        type,
+        stem:          exam?.stemText        ?? c.stem        ?? c.question ?? c['題幹'] ?? c['題目'] ?? '',
+        options:       exam?.optionsData     ?? c.options     ?? c.choices  ?? c['選項'] ?? [],
+        answer:        exam?.answerText      ?? c.answer      ?? c.correct_answer ?? c['答案'] ?? '',
+        answers:       exam?.answersData     ?? c.answers     ?? [],
+        explanation:   exam?.explanationText ?? c.explanation ?? c['解析']  ?? c['解說'] ?? '',
+        solutionSteps: c.solution_steps ?? '',
+        modelAnswer:   c.model_answer   ?? '',
+        scoringPoints: c.scoring_points ?? [],
+    };
+}
+
+export function previewFont(font) {
+    if (!font) return '"標楷體", serif';
+    if (font.includes('KaiTi') || font.includes('楷'))   return '"標楷體", serif';
+    if (font.includes('SimSun') || font.includes('明'))  return '"新細明體", "SimSun", serif';
+    if (font.includes('Microsoft JhengHei') || font.includes('正黑'))
+        return '"Microsoft JhengHei", "Noto Sans TC", sans-serif';
+    if (font.includes('Noto Serif')) return '"Noto Serif CJK TC", serif';
+    if (font.includes('Noto Sans'))  return '"Noto Sans CJK TC", sans-serif';
+    if (font.includes('Arial'))      return 'Arial, sans-serif';
+    return '"標楷體", serif';
+}
+
+export function buildSectionTitle(s) {
+    if (s.sectionTitle?.trim()) return s.sectionTitle.trim();
+    let base = '第一部分：單選題';
+    if (s.showPoints && s.pointsPerQuestion > 0) base += `（每題 ${s.pointsPerQuestion} 分）`;
+    return base;
+}
+
+export function groupByType(exams) {
+    return TYPE_ORDER
+        .map(type => ({ type, items: exams.filter(e => (e.questionType ?? extractContent(e).type ?? 'single') === type) }))
+        .filter(g => g.items.length > 0);
+}
+
+// ── 設定面板 UI 元件 ──────────────────────────────────────────────────────
+export function Section({ title, icon: Icon, children, defaultOpen = true }) {
+    const [open, setOpen] = useState(defaultOpen);
+    return (
+        <div className="border border-[#E8E6E1] rounded-xl overflow-hidden">
+            <button
+                onClick={() => setOpen(!open)}
+                className="w-full flex items-center justify-between px-4 py-3 bg-[#F4F4F1] hover:bg-[#ECEAE6] transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-[#8299A8]/40"
+            >
+                <div className="flex items-center gap-2 text-sm font-sans font-medium text-[#5D5963]">
+                    <Icon className="w-4 h-4 text-[#8299A8]" />
+                    {title}
+                </div>
+                {open
+                    ? <ChevronUp className="w-4 h-4 text-[#B3B0A6]" />
+                    : <ChevronDown className="w-4 h-4 text-[#B3B0A6]" />
+                }
+            </button>
+            {open && <div className="p-4 space-y-3 bg-white">{children}</div>}
+        </div>
+    );
+}
+
+export function FieldLabel({ children }) {
+    return <label className="text-xs text-[#8299A8] font-sans block mb-1">{children}</label>;
+}
+
+export function Select({ value, onChange, children, className = '' }) {
+    return (
+        <select
+            className={`w-full border border-[#B3B0A6] rounded px-2 py-1.5 text-xs font-sans focus:outline-none focus:border-[#8299A8] bg-white ${className}`}
+            value={value}
+            onChange={e => onChange(e.target.value)}
+        >
+            {children}
+        </select>
+    );
+}
+
+export function InputRow({ label, children }) {
+    return (
+        <div className="flex items-center gap-2">
+            <label className="text-xs text-[#8299A8] font-sans w-14 flex-shrink-0">{label}</label>
+            {children}
+        </div>
+    );
+}
+
+export function NumberInput({ value, onChange, min = 0, max = 100, unit = 'mm' }) {
+    return (
+        <div className="flex items-center gap-1">
+            <input
+                type="number" min={min} max={max}
+                className="w-16 border border-[#B3B0A6] rounded px-2 py-1 text-xs font-sans focus:outline-none focus:border-[#8299A8] bg-white"
+                value={value}
+                onChange={e => onChange(Number(e.target.value))}
+            />
+            <span className="text-xs text-[#B3B0A6] font-sans">{unit}</span>
+        </div>
+    );
+}
+
+export function CheckRow({ checked, onChange, label, accent = 'accent-[#8299A8]', labelClass = '' }) {
+    return (
+        <label className={`flex items-center gap-2 text-xs font-sans cursor-pointer ${labelClass || 'text-[#5D5963]'}`}>
+            <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} className={accent} />
+            {label}
+        </label>
+    );
+}
+
+// ── 預覽子元件 ────────────────────────────────────────────────────────────
+export function PreviewOptions({ options, settings, baseFontPx, mmPx }) {
+    if (!options || options.length === 0) return null;
+    const indent = mmPx(settings.optionIndentMm || 10);
+    const cols   = settings.optionColumns || 1;
+
+    if (cols === 1) {
+        return options.map((opt, i) => (
+            <p key={i} style={{ margin: 0, paddingLeft: indent, fontSize: baseFontPx }}>
+                {formatOptLabel(settings.optionStyle, i)}&nbsp;{stripOptLabel(opt)}
+            </p>
+        ));
+    }
+
+    const rows = [];
+    for (let r = 0; r < options.length; r += cols) {
+        const cells = [];
+        for (let c = 0; c < cols && r + c < options.length; c++) {
+            const idx = r + c;
+            cells.push(
+                <div key={c} style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
+                    {formatOptLabel(settings.optionStyle, idx)}&nbsp;{stripOptLabel(options[idx])}
+                </div>
+            );
+        }
+        rows.push(
+            <div key={r} style={{ display: 'flex', paddingLeft: indent, fontSize: baseFontPx, gap: 4 }}>
+                {cells}
+            </div>
+        );
+    }
+    return rows;
+}
+
+export function FillPreview({ stem, baseFontPx }) {
+    const parts = stem.split('___');
+    return (
+        <p style={{ margin: 0, fontSize: baseFontPx }}>
+            {parts.map((part, i) => (
+                <React.Fragment key={i}>
+                    {part}
+                    {i < parts.length - 1 && (
+                        <span style={{
+                            display: 'inline-block', width: '4em',
+                            borderBottom: '1px solid #555',
+                            verticalAlign: 'bottom', margin: '0 2px',
+                        }} />
+                    )}
+                </React.Fragment>
+            ))}
+        </p>
+    );
+}
+
+export function AnswerBox({ label = '作答區', lines = 4, baseFontPx, ptPx }) {
+    return (
+        <div style={{
+            marginTop: ptPx(4),
+            border: '1px solid #ccc', borderRadius: 4,
+            padding: `${ptPx(4)}px ${ptPx(6)}px`,
+            minHeight: baseFontPx * lines * 1.6,
+            color: '#bbb', fontSize: baseFontPx * 0.9,
+        }}>
+            {label}
+        </div>
+    );
+}
+
+// ── 主預覽元件（Word 式：頁首 / 題目區 / 頁尾 三區，每頁一致）─────────
+export function ExamPreview({ settings, selectedExams }) {
+    const SCALE  = 0.68;
+    const PAGE_W = 794;
+    const PAGE_H = 1123;
+    const pageH  = PAGE_H * SCALE;
+    const pageW  = PAGE_W * SCALE;
+
+    const mmPx = (mm) => mm * 3.7795 * SCALE;
+    const ptPx = (pt) => pt * 1.3333 * SCALE;
+
+    const baseFontPt = parseFloat(settings.fontSize) || 12;
+    const baseFontPx = ptPx(baseFontPt);
+    const fontFamily = previewFont(settings.font);
+    const lineH      = parseFloat(settings.lineSpacing) || 1.5;
+    const secTitle   = buildSectionTitle(settings);
+
+    // 頁尾高度 = 下邊距（讓頁尾剛好坐落在邊距內）
+    const FOOTER_H = mmPx(settings.marginBottom);
+
+    // 量測 refs：分別量測頁首高度、題目總高度
+    const headerMeasureRef  = useRef(null);
+    const contentMeasureRef = useRef(null);
+    const [headerH,   setHeaderH]   = useState(150);
+    const [pageCount, setPageCount] = useState(1);
+
+    useLayoutEffect(() => {
+        const hEl = headerMeasureRef.current;
+        const cEl = contentMeasureRef.current;
+        if (!hEl || !cEl) return;
+        const hh = hEl.scrollHeight;
+        const ch = cEl.scrollHeight;
+        const areaH = Math.max(1, pageH - hh - FOOTER_H);
+        const count = Math.max(1, Math.ceil(ch / areaH));
+        if (hh !== headerH)      setHeaderH(hh);
+        if (count !== pageCount) setPageCount(count);
+    });
+
+    // 每頁可用題目高度（一致，用於 translateY 計算）
+    const contentAreaH = Math.max(1, pageH - headerH - FOOTER_H);
+
+    // ── 資料準備 ──────────────────────────────────────────────────────
+    const studentFields = [
+        settings.showClassName   && '班級：＿＿＿＿',
+        settings.showSeatNo      && '座號：＿＿',
+        settings.showStudentName && '姓名：＿＿＿＿＿＿',
+        settings.showTotalScore  && '總分：＿＿＿＿',
+    ].filter(Boolean);
+
+    const metaItems = [
+        settings.subject && `科目：${settings.subject}`,
+        settings.grade   && `年級：${settings.grade}`,
+        settings.date    && `日期：${settings.date}`,
+    ].filter(Boolean);
+
+    const questions = selectedExams.map(exam => ({
+        id: exam.id,
+        ...extractContent(exam),
+        questionType: exam?.questionType ?? extractContent(exam).type ?? 'single',
+    }));
+
+    const groups = settings.autoSections
+        ? TYPE_ORDER
+            .map(t => ({ type: t, items: questions.filter(q => (q.questionType ?? 'single') === t) }))
+            .filter(g => g.items.length > 0)
+        : [{ type: null, items: questions }];
+
+    let _qNum = settings.questionStartNumber || 1;
+    const groupsWithNums = groups.map(group => ({
+        ...group,
+        items: group.items.map(q => ({ ...q, _qNum: _qNum++ })),
+    }));
+
+    // ── 共用樣式 ──────────────────────────────────────────────────────
+    const hPad = {
+        paddingLeft:  mmPx(settings.marginLeft),
+        paddingRight: mmPx(settings.marginRight),
+    };
+    const hrStyle = { margin: `${ptPx(2)}px 0`, border: 'none', borderTop: `${SCALE}px solid #888` };
+
+    // ── 頁首 JSX（僅第 1 頁有實際內容，後續頁保留等高空白）─────────────
+    const headerJSX = (
+        <div style={{
+            paddingTop: mmPx(settings.marginTop),
+            paddingBottom: ptPx(6),
+            ...hPad,
+            fontFamily, fontSize: baseFontPx, lineHeight: lineH,
+            boxSizing: 'border-box', width: pageW,
+        }}>
+            {settings.schoolName && (
+                <p style={{ textAlign: 'center', fontSize: ptPx(14), margin: 0, lineHeight: 1.4 }}>
+                    {settings.schoolName}
+                </p>
+            )}
+            <p style={{ textAlign: 'center', fontWeight: 'bold', fontSize: ptPx(16), margin: `${ptPx(1)}px 0` }}>
+                {settings.examTitle || '測驗題目卷'}
+            </p>
+            {metaItems.length > 0 && (
+                <p style={{ textAlign: 'center', fontSize: ptPx(10), margin: `${ptPx(1)}px 0` }}>
+                    {metaItems.join('　　　　')}
+                </p>
+            )}
+            {settings.headerLine && <hr style={hrStyle} />}
+            {studentFields.length > 0 && (
+                <p style={{ fontSize: ptPx(10), margin: `${ptPx(2)}px 0` }}>
+                    {studentFields.join('　　')}
+                </p>
+            )}
+            <hr style={hrStyle} />
+        </div>
+    );
+
+    // ── 題目 JSX（流動跨頁，橫向留邊距即可）──────────────────────────
+    const buildQuestionsJSX = () => (
+        <div style={{
+            ...hPad, paddingTop: ptPx(6),
+            fontFamily, fontSize: baseFontPx, lineHeight: lineH,
+            boxSizing: 'border-box', width: pageW,
+        }}>
+            {questions.length === 0 ? (
+                <>
+                    <p style={{ fontWeight: 'bold', fontSize: baseFontPx, margin: `0 0 ${ptPx(3)}px` }}>
+                        {secTitle}
+                    </p>
+                    <p style={{ color: '#bbb', fontSize: baseFontPx }}>（請從左側選擇題目）</p>
+                </>
+            ) : groupsWithNums.map((group, gIdx) => (
+                <div key={gIdx}>
+                    {settings.autoSections && group.type ? (
+                        <p style={{ fontWeight: 'bold', fontSize: baseFontPx,
+                            margin: `${gIdx > 0 ? ptPx(10) : 0}px 0 ${ptPx(4)}px` }}>
+                            {CN_SECTION_NUMS[gIdx] || (gIdx + 1)}、{TYPE_SECTION_NAMES[group.type]}
+                            {settings.showPoints && group.items[0]?.points
+                                ? `（每題 ${group.items[0].points} 分）` : ''}
+                        </p>
+                    ) : (
+                        <p style={{ fontWeight: 'bold', fontSize: baseFontPx, margin: `0 0 ${ptPx(3)}px` }}>
+                            {secTitle}
+                        </p>
+                    )}
+                    {group.items.map((q, i) => {
+                        const spacing = (gIdx > 0 || i > 0) ? ptPx(settings.questionSpacingPt || 10) : 0;
+                        return (
+                            <div key={q.id} style={{ marginTop: spacing }}>
+                                <p style={{ margin: 0, fontSize: baseFontPx }}>
+                                    <span style={{ userSelect: 'none' }}>
+                                        {formatNumber(settings.numberingStyle, q._qNum)}&nbsp;
+                                    </span>
+                                    {q.questionType && q.questionType !== 'single' && !settings.autoSections && (
+                                        <span style={{
+                                            fontSize: baseFontPx * 0.82, color: '#8299A8',
+                                            border: '1px solid #8299A8', borderRadius: 3,
+                                            padding: '1px 4px', marginRight: 4, userSelect: 'none',
+                                        }}>
+                                            {TYPE_LABELS[q.questionType]}
+                                        </span>
+                                    )}
+                                    {q.questionType === 'fill'
+                                        ? null
+                                        : (q.stem || <span style={{ color: '#ccc', fontStyle: 'italic' }}>（內容不完整）</span>)
+                                    }
+                                </p>
+                                {q.questionType === 'fill' && q.stem ? (
+                                    <FillPreview stem={q.stem} baseFontPx={baseFontPx} />
+                                ) : (q.questionType === 'calculation' || q.questionType === 'short') ? (
+                                    settings.openQuestionLines > 0
+                                        ? <AnswerBox
+                                            label={q.questionType === 'calculation' ? '解題過程與答案' : '請作答於此'}
+                                            lines={settings.openQuestionLines}
+                                            baseFontPx={baseFontPx} ptPx={ptPx}
+                                          />
+                                        : null
+                                ) : (
+                                    <PreviewOptions options={q.options} settings={settings}
+                                        baseFontPx={baseFontPx} mmPx={mmPx} />
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            ))}
+        </div>
+    );
+
+    return (
+        <div className="h-full overflow-y-auto bg-[#C8C5BE] py-6 px-4">
+            {/* ── 隱藏量測：頁首高度 ── */}
+            <div style={{ position: 'fixed', top: 0, left: '-9999px', width: pageW,
+                opacity: 0, pointerEvents: 'none', zIndex: -1 }}>
+                <div ref={headerMeasureRef}>{headerJSX}</div>
+            </div>
+            {/* ── 隱藏量測：題目總高度 ── */}
+            <div style={{ position: 'fixed', top: 0, left: '-9999px', width: pageW,
+                opacity: 0, pointerEvents: 'none', zIndex: -1 }}>
+                <div ref={contentMeasureRef}>{buildQuestionsJSX()}</div>
+            </div>
+
+            {/* ── 可見頁面（Word 式，三區結構）── */}
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
+                {Array.from({ length: pageCount }, (_, pageIdx) => (
+                    <div key={pageIdx} style={{
+                        width: pageW, height: pageH,
+                        background: 'white',
+                        boxShadow: '0 4px 24px rgba(0,0,0,0.18)',
+                        overflow: 'hidden', position: 'relative', flexShrink: 0,
+                    }}>
+                        {/* ▌區域 1：頁首（高度 headerH，所有頁一致）*/}
+                        <div style={{ height: headerH, overflow: 'hidden', flexShrink: 0 }}>
+                            {pageIdx === 0 ? headerJSX : (
+                                // 後續頁：簡化頁首，標題靠頂對齊，分隔線貼底
+                                <div style={{ height: headerH, fontFamily, position: 'relative' }}>
+                                    <div style={{
+                                        paddingTop: mmPx(settings.marginTop),
+                                        paddingLeft: mmPx(settings.marginLeft),
+                                        paddingRight: mmPx(settings.marginRight),
+                                    }}>
+                                        <span style={{ fontSize: ptPx(9), color: '#bbb' }}>
+                                            {settings.examTitle || '測驗題目卷'}（續）
+                                        </span>
+                                    </div>
+                                    <div style={{
+                                        position: 'absolute', bottom: 0,
+                                        left: mmPx(settings.marginLeft),
+                                        right: mmPx(settings.marginRight),
+                                        borderBottom: `${SCALE}px solid #ddd`,
+                                    }} />
+                                </div>
+                            )}
+                        </div>
+
+                        {/* ▌區域 2：題目（高度 contentAreaH，每頁同樣高）*/}
+                        <div style={{ height: contentAreaH, overflow: 'hidden' }}>
+                            <div style={{ transform: `translateY(${-pageIdx * contentAreaH}px)` }}>
+                                {buildQuestionsJSX()}
+                            </div>
+                        </div>
+
+                        {/* ▌區域 3：頁尾（高度 FOOTER_H，absolute 固定底部）*/}
+                        <div style={{
+                            position: 'absolute', bottom: 0, left: 0, right: 0,
+                            height: FOOTER_H, ...hPad,
+                            display: 'flex', alignItems: 'center',
+                            justifyContent: 'space-between',
+                            borderTop: `${SCALE}px solid #e0e0e0`,
+                            background: 'white', fontFamily,
+                        }}>
+                            <span style={{ fontSize: ptPx(9), color: '#aaa' }}>
+                                {settings.footerNote || ''}
+                            </span>
+                            <span style={{ fontSize: ptPx(9), color: '#aaa' }}>
+                                第 {pageIdx + 1} 頁 / 共 {pageCount} 頁
+                            </span>
+                        </div>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+}

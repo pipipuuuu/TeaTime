@@ -3,6 +3,7 @@ import { LogOut, Settings, User, Menu, X } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import UploadView from '../components/UploadView';
 import DashboardView from '../components/DashboardView';
+import TemplateEditorView from '../components/TemplateEditorView';
 import LoginView from './views/LoginView';
 import RegisterView from './views/RegisterView';
 import EditorView from './views/EditorView';
@@ -132,7 +133,11 @@ function App() {
                 </header>
 
                 {/* Main Content */}
-                <main className={`flex-1 min-h-0 ${currentView === 'editor' ? 'overflow-hidden' : 'overflow-auto p-4 sm:p-6'}`}>
+                <main className={`flex-1 min-h-0 ${
+                    currentView === 'editor' || currentView === 'template'
+                        ? 'overflow-hidden'
+                        : 'overflow-auto p-4 sm:p-6'
+                }`}>
                     {currentView === 'upload' && (
                         <UploadView setCurrentView={setCurrentView} />
                     )}
@@ -144,6 +149,9 @@ function App() {
                     )}
                     {currentView === 'editor' && (
                         <EditorView initialExamIds={editorExamIds} />
+                    )}
+                    {currentView === 'template' && (
+                        <TemplateEditorView />
                     )}
                 </main>
             </div>

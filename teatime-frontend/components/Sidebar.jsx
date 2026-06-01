@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Database, UploadCloud, Layout, Settings, ChevronDown } from 'lucide-react';
+import { Database, UploadCloud, Layout, Settings, ChevronDown, Sliders } from 'lucide-react';
 
 const LS_KEY = 'teatime_export_settings';
 
@@ -32,6 +32,7 @@ export default function Sidebar({ currentView, setCurrentView }) {
         { id: 'upload',    icon: UploadCloud, label: '智能出題',   desc: 'AI 命題' },
         { id: 'dashboard', icon: Database,    label: '個人題庫',   desc: '瀏覽與管理' },
         { id: 'editor',    icon: Layout,      label: 'Typst 排版', desc: '美化出卷' },
+        { id: 'template',  icon: Sliders,     label: '版型設定',   desc: '預覽與儲存範本' },
     ];
 
     const [showExport, setShowExport] = useState(false);
