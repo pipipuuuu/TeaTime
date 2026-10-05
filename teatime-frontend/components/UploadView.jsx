@@ -1,8 +1,8 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import {
-    UploadCloud, Play, CheckCircle, Loader, ChevronDown, ChevronUp,
-    FileText, Plus, Minus, BookOpen, Image, AlignLeft, Bell, BellOff,
-    Camera,
+    UploadCloud, Play, CheckCircle, XCircle, AlertTriangle, Loader,
+    ChevronDown, ChevronUp, FileText, Plus, Minus, BookOpen, Image,
+    AlignLeft, Bell, BellOff, Camera,
 } from 'lucide-react';
 import { ExamService } from '../services/api.js';
 
@@ -196,20 +196,27 @@ export default function UploadView({ setCurrentView }) {
                 questionTypes,
             };
 
+            let _savedCount = 0;
             await ExamService.generateExamStream(req,
                 ({ current, total }) => setProgress({ current, total }),
                 ({ saved }) => {
+                    _savedCount = saved;
                     setSavedCount(saved);
                     // #14 傳送瀏覽器通知
                     if (notifyEnabled) {
-                        sendNotification('TeaTime 出題完成 ✓',
-                            `已成功儲存 ${saved} 道題目至題庫！`);
+                        sendNotification(
+                            _savedCount >= totalCount ? 'TeaTime 出題完成 ✓' : 'TeaTime 出題部分完成',
+                            `已儲存 ${saved} / ${totalCount} 道題目至題庫`
+                        );
                     }
                 },
             );
 
             setStatus('done');
-            setTimeout(() => setCurrentView('dashboard'), 1800);
+            // 全數成功才自動跳轉；有失敗則留在畫面讓老師看清楚原因
+            if (_savedCount >= totalCount) {
+                setTimeout(() => setCurrentView('dashboard'), 2500);
+            }
         } catch (err) {
             setError(err.message || '出題失敗，請稍後再試。');
             setStatus('error');
@@ -242,18 +249,65 @@ export default function UploadView({ setCurrentView }) {
 
     // ── 完成畫面 ─────────────────────────────────────────────────────────
     if (status === 'done') {
+        const allSaved  = savedCount >= totalCount;
+        const noneSaved = savedCount === 0;
+        const partial   = !allSaved && savedCount > 0;
+        const failCount = totalCount - savedCount;
+
         return (
-            <div className="max-w-3xl mx-auto mt-16 text-center px-4">
-                <CheckCircle className="w-16 h-16 text-[#9CB39E] mx-auto mb-4" />
-                <h2 className="text-2xl font-bold text-[#5D5963]">題目生成完成！</h2>
+            <div className="max-w-xl mx-auto mt-16 text-center px-4">
+                {noneSaved
+                    ? <XCircle className="w-16 h-16 text-[#BA8781] mx-auto mb-4" />
+                    : <CheckCircle className="w-16 h-16 text-[#9CB39E] mx-auto mb-4" />
+                }
+                <h2 className="text-2xl font-bold text-[#5D5963]">
+                    {allSaved ? '題目生成完成！' : noneSaved ? '題目生成失敗' : '生成部分完成'}
+                </h2>
                 <p className="text-[#8299A8] mt-2 font-sans">
-                    已儲存 {savedCount || totalCount} 道題目至題庫，正在跳轉…
+                    已儲存{' '}
+                    <span className="font-bold text-[#5D5963]">{savedCount}</span>
+                    {' '}/ {totalCount} 道題目至題庫
+                    {allSaved && <span className="text-[#9CB39E]">　正在跳轉…</span>}
                 </p>
-                {savedCount > 0 && savedCount < totalCount && (
-                    <p className="text-amber-500 text-sm mt-1 font-sans">
-                        （{totalCount - savedCount} 道因 AI 錯誤略過，請稍後重試）
-                    </p>
+
+                {/* 失敗說明區塊 */}
+                {(partial || noneSaved) && (
+                    <div className="mt-5 bg-amber-50 border border-amber-200 rounded-xl p-4 text-left text-sm font-sans space-y-2">
+                        <p className="font-medium text-amber-700 flex items-center gap-2">
+                            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                            {noneSaved
+                                ? '所有題目均未能儲存'
+                                : `${failCount} 道題目因 AI 驗證失敗而略過`}
+                        </p>
+                        <p className="text-amber-600 text-xs leading-relaxed">
+                            常見原因：AI 回應格式不符合規範、網路逾時、Gemini API 配額耗盡。
+                            建議減少單次出題數量（10 題以下）後重試，或稍後再試。
+                        </p>
+                        {savedCount > 0 && (
+                            <p className="text-[#9CB39E] text-xs">
+                                ✓ 已成功儲存的 {savedCount} 題可在題庫中查看並使用。
+                            </p>
+                        )}
+                    </div>
                 )}
+
+                {/* 操作按鈕 */}
+                <div className="mt-6 flex items-center justify-center gap-3 flex-wrap">
+                    {(partial || noneSaved) && (
+                        <button
+                            onClick={reset}
+                            className="px-5 py-2 rounded-lg border border-[#8299A8] text-[#8299A8] font-sans text-sm hover:bg-[#8299A8] hover:text-white transition-colors"
+                        >
+                            重新出題
+                        </button>
+                    )}
+                    <button
+                        onClick={() => setCurrentView('dashboard')}
+                        className="glow-btn-blue px-5 py-2 rounded-lg font-sans font-medium text-sm inline-flex items-center gap-1.5"
+                    >
+                        前往題庫 →
+                    </button>
+                </div>
             </div>
         );
     }

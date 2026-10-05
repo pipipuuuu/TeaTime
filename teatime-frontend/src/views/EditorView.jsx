@@ -1,9 +1,10 @@
-import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo, Component } from 'react';
+import { createPortal } from 'react-dom';
 import { ExamService } from '../../services/api.js';
 import {
     FileDown, RefreshCw, Loader, AlertCircle,
     Eye, Code2, ListOrdered, Award, Bookmark, BookmarkCheck, GripVertical,
-    Calculator, X, RotateCcw, Check,
+    Calculator, X, RotateCcw, Check, Printer,
     Maximize2, Type, Layout, AlignLeft, FileText,
 } from 'lucide-react';
 import {
@@ -14,7 +15,7 @@ import {
     formatNumber, formatOptLabel, stripOptLabel, extractContent,
     buildSectionTitle, groupByType,
     Section, FieldLabel, Select, InputRow, NumberInput, CheckRow,
-    ExamPreview,
+    ExamPreview, ExamPrintContent,
 } from '../../components/examLayoutShared.jsx';
 
 // ── Typst 代碼產生器 ───────────────────────────────────────────────────────
@@ -156,6 +157,111 @@ function Toast({ msg }) {
     );
 }
 
+// ── 安全下載工具：bubbles:false 防止事件冒泡被其他監聽器誤判為路由導航 ────────
+function triggerDownload(url, filename) {
+    const a = document.createElement('a');
+    a.href     = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.dispatchEvent(new MouseEvent('click', { bubbles: false, cancelable: true, view: window }));
+    document.body.removeChild(a);
+}
+
+// ── 列印區塊 ErrorBoundary：避免 ExamPrintContent 渲染異常導致整頁崩潰 ────────
+class PrintErrorBoundary extends Component {
+    state = { hasError: false };
+    static getDerivedStateFromError() { return { hasError: true }; }
+    componentDidCatch(err) { console.warn('[PrintErrorBoundary]', err); }
+    render() {
+        if (this.state.hasError) return null; // 靜默失敗，不影響其餘頁面
+        return this.props.children;
+    }
+}
+
+// 紙張尺寸對應的寬度（用於 modal 預覽中的「頁面」容器）
+const PAPER_WIDTH_MM = { a4: 210, a3: 297, b5: 176, 'us-letter': 216 };
+
+// ── PDF 預覽 Modal ────────────────────────────────────────────────────────
+// 使用 ExamPrintContent（含解析渲染邏輯）而非 ExamPreview，
+// 這樣教師版的解答頁才能正確顯示。
+function PDFPreviewModal({ settings, selectedExams, compiling, onClose, onPrint, onCompile }) {
+    const [mode, setMode] = useState(settings.showAnswerKey ? 'teacher' : 'student');
+    const effSettings = mode === 'teacher'
+        ? { ...settings, showAnswerKey: true }
+        : { ...settings, showAnswerKey: false };
+
+    const paperWidthMm = PAPER_WIDTH_MM[settings.paper] || 210;
+
+    return (
+        <div className="fixed inset-0 z-50 flex flex-col bg-[#1A1820]">
+            {/* 頂部工具列 */}
+            <div className="flex items-center justify-between px-5 py-3 bg-[#2A2830] border-b border-white/10 flex-shrink-0">
+                <span className="text-white text-sm font-medium font-sans">PDF 預覽</span>
+                <div className="flex items-center gap-3">
+                    {/* 學生版 / 教師版 切換 */}
+                    <div className="flex rounded-lg overflow-hidden border border-white/25 text-xs">
+                        <button
+                            onClick={() => setMode('student')}
+                            className={`px-3 py-1.5 font-sans transition-colors ${
+                                mode === 'student' ? 'bg-white text-[#2A2830] font-medium' : 'text-white/60 hover:text-white'
+                            }`}
+                        >學生版</button>
+                        <div className="w-px bg-white/20" />
+                        <button
+                            onClick={() => setMode('teacher')}
+                            className={`px-3 py-1.5 font-sans transition-colors ${
+                                mode === 'teacher' ? 'bg-white text-[#2A2830] font-medium' : 'text-white/60 hover:text-white'
+                            }`}
+                        >教師版（含解析）</button>
+                    </div>
+                    {/* 列印 / 另存 PDF */}
+                    <button
+                        onClick={() => onPrint(mode)}
+                        className="flex items-center gap-1.5 text-xs font-sans px-3 py-1.5 rounded-lg border border-white/30 text-white hover:bg-white/10 transition-colors"
+                    >
+                        <Printer className="w-3.5 h-3.5" />列印 / 另存 PDF
+                    </button>
+                    {/* Typst 編譯下載 */}
+                    <button
+                        onClick={onCompile}
+                        disabled={compiling}
+                        className="glow-btn-blue flex items-center gap-1.5 text-xs font-sans px-3 py-1.5 rounded-lg font-medium disabled:opacity-60"
+                    >
+                        {compiling
+                            ? <><Loader className="w-3.5 h-3.5 animate-spin" />編譯中...</>
+                            : <><FileDown className="w-3.5 h-3.5" />編譯下載 PDF</>
+                        }
+                    </button>
+                    {/* 關閉 */}
+                    <button onClick={onClose} title="關閉預覽"
+                        className="p-1.5 rounded-lg text-white/60 hover:text-white hover:bg-white/10 transition-colors">
+                        <X className="w-4 h-4" />
+                    </button>
+                </div>
+            </div>
+
+            {/* 預覽區域：ExamPrintContent（screenPadding=true）置於捲動容器中 */}
+            <div className="flex-1 overflow-auto bg-[#C8C5BE] py-8 px-4">
+                <div style={{
+                    width: `${paperWidthMm}mm`,
+                    margin: '0 auto',
+                    background: 'white',
+                    boxShadow: '0 4px 32px rgba(0,0,0,0.35)',
+                }}>
+                    <PrintErrorBoundary>
+                        <ExamPrintContent
+                            settings={effSettings}
+                            selectedExams={selectedExams}
+                            screenPadding={true}
+                        />
+                    </PrintErrorBoundary>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 // ── 主元件 ────────────────────────────────────────────────────────────────
 export default function EditorView({ initialExamIds = [] }) {
     const [settings, setSettings]             = useState(DEFAULT_SETTINGS);
@@ -174,11 +280,13 @@ export default function EditorView({ initialExamIds = [] }) {
     const [templateName, setTemplateName]     = useState('');
     const [showTemplates, setShowTemplates]   = useState(false);
     const [toast, setToast]                   = useState(null);
+    const [printSettings, setPrintSettings]   = useState(null);   // null = 不列印，有值 = 列印用設定
+    const [showPDFPreview, setShowPDFPreview] = useState(false);
     const settingsLoaded = useRef(false);
 
-    const showToast = (msg) => {
+    const showToast = (msg, duration = 3000) => {
         setToast(msg);
-        setTimeout(() => setToast(null), 2500);
+        setTimeout(() => setToast(null), duration);
     };
 
     // ── localStorage 恢復 ──────────────────────────────────────────────
@@ -286,39 +394,107 @@ export default function EditorView({ initialExamIds = [] }) {
     const handleDragEnd = () => setDragIdx(null);
 
     // ── 匯出 Word ─────────────────────────────────────────────────────
+    /** 依傳入的 exportSettings 匯出一份 docx 並觸發下載 */
+    const _exportDocxWithSettings = async (exportSettings, filename) => {
+        const sortedExams = exportSettings.autoSections
+            ? [...selectedExams].sort((a, b) => {
+                const ta = a.questionType ?? extractContent(a).type ?? 'single';
+                const tb = b.questionType ?? extractContent(b).type ?? 'single';
+                return TYPE_ORDER.indexOf(ta) - TYPE_ORDER.indexOf(tb);
+              })
+            : selectedExams;
+        const questions = sortedExams.map(exam => {
+            const { type, stem, options, answer, answers, explanation,
+                    solutionSteps, modelAnswer, scoringPoints } = extractContent(exam);
+            return { type, stem, options, answer, answers, explanation,
+                     solutionSteps, modelAnswer, scoringPoints };
+        });
+        const blob = await ExamService.exportDocx({ settings: exportSettings, questions });
+        const url  = URL.createObjectURL(blob);
+        triggerDownload(url, filename);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    /** 學生版 Word */
     const handleExportDocx = async () => {
         setExportingDocx(true);
         setCompileError('');
         try {
-            const sortedExams = settings.autoSections
-                ? [...selectedExams].sort((a, b) => {
-                    const ta = a.questionType ?? extractContent(a).type ?? 'single';
-                    const tb = b.questionType ?? extractContent(b).type ?? 'single';
-                    return TYPE_ORDER.indexOf(ta) - TYPE_ORDER.indexOf(tb);
-                })
-                : selectedExams;
-
-            const questions = sortedExams.map(exam => {
-                const { type, stem, options, answer, answers, explanation,
-                        solutionSteps, modelAnswer, scoringPoints } = extractContent(exam);
-                return { type, stem, options, answer, answers, explanation,
-                         solutionSteps, modelAnswer, scoringPoints };
-            });
-            const blob = await ExamService.exportDocx({ settings, questions });
-            const url  = URL.createObjectURL(blob);
-            const a    = document.createElement('a');
-            a.href     = url;
-            a.download = `TeaTime_${settings.examTitle || '試卷'}.docx`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            const title = settings.examTitle || '試卷';
+            await _exportDocxWithSettings(
+                { ...settings, showAnswerKey: false },
+                `TeaTime_${title}_學生版.docx`
+            );
         } catch (err) {
             setCompileError(err.message || 'Word 匯出失敗');
         } finally {
             setExportingDocx(false);
         }
     };
+
+    /** 教師版 Word：同時下載學生版＋教師版兩份 */
+    const handleExportDocxTeacher = async () => {
+        setExportingDocx(true);
+        setCompileError('');
+        try {
+            const title = settings.examTitle || '試卷';
+            await _exportDocxWithSettings(
+                { ...settings, showAnswerKey: false },
+                `TeaTime_${title}_學生版.docx`
+            );
+            // 稍作延遲，避免瀏覽器同時觸發兩個下載被攔截
+            await new Promise(r => setTimeout(r, 400));
+            await _exportDocxWithSettings(
+                { ...settings, showAnswerKey: true },
+                `TeaTime_${title}_教師版.docx`
+            );
+            showToast('已下載學生版與教師版 Word 各一份');
+        } catch (err) {
+            setCompileError(err.message || 'Word 匯出失敗');
+        } finally {
+            setExportingDocx(false);
+        }
+    };
+
+    // ── 列印 / 存 PDF（瀏覽器原生 print，WYSIWYG）────────────────────
+    /**
+     * 以傳入的 eff（有效設定）觸發列印。
+     * 【設計說明】不使用 flushSync：
+     *   flushSync 在 React 18 concurrent 模式下若於非同步回呼（setTimeout）內
+     *   被呼叫，偶發與排程中的 render 衝突，導致整個元件樹崩潰（空白頁）。
+     *   改以 setPrintSettings(eff) 觸發 React 正常 re-render，
+     *   再由下方 useEffect 在 commit 後用 requestAnimationFrame 呼叫 window.print()。
+     */
+    const triggerPrint = useCallback((eff) => {
+        const paperMap = { a4: 'A4', a3: 'A3', b5: 'B5', 'us-letter': 'letter' };
+        const size   = paperMap[eff.paper] || 'A4';
+        const orient = eff.orientation === 'landscape' ? 'landscape' : 'portrait';
+        const { marginTop = 25, marginRight = 25, marginBottom = 25, marginLeft = 30 } = eff;
+        const styleEl = document.createElement('style');
+        styleEl.innerHTML = `
+            @media print {
+                @page { size: ${size} ${orient}; margin: ${marginTop}mm ${marginRight}mm ${marginBottom}mm ${marginLeft}mm; }
+                body > *:not(#teatime-print-root) { display: none !important; }
+                #teatime-print-root { display: block !important; }
+            }
+        `;
+        document.head.appendChild(styleEl);
+        const cleanup = () => {
+            styleEl.remove();
+            setPrintSettings(null);
+            window.removeEventListener('afterprint', cleanup);
+        };
+        window.addEventListener('afterprint', cleanup);
+        setPrintSettings(eff); // 觸發 re-render；useEffect 在 commit 後執行列印
+    }, []);
+
+    // 在 printSettings 被 commit 到 DOM 後，再用 rAF 等一幀讓瀏覽器完成 layout，
+    // 再呼叫 window.print()，確保 ExamPrintContent 已完整渲染。
+    useEffect(() => {
+        if (!printSettings) return;
+        const rafId = requestAnimationFrame(() => { window.print(); });
+        return () => cancelAnimationFrame(rafId);
+    }, [printSettings]);
 
     // ── 編譯 PDF ──────────────────────────────────────────────────────
     const handleCompile = async () => {
@@ -327,12 +503,7 @@ export default function EditorView({ initialExamIds = [] }) {
         try {
             const blob = await ExamService.compileTypst(typstCode);
             const url  = URL.createObjectURL(blob);
-            const a    = document.createElement('a');
-            a.href     = url;
-            a.download = `TeaTime_${settings.examTitle || '試卷'}.pdf`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
+            triggerDownload(url, `TeaTime_${settings.examTitle || '試卷'}.pdf`);
             setTimeout(() => URL.revokeObjectURL(url), 1000);
         } catch (err) {
             setCompileError(err.message || 'PDF 編譯失敗，請確認 Typst 已安裝');
@@ -582,6 +753,11 @@ export default function EditorView({ initialExamIds = [] }) {
                         onChange={v => set('autoSections', v)}
                         label="自動依題型分節（一、單選題…）"
                     />
+                    <CheckRow
+                        checked={!!settings.twoColumnLayout}
+                        onChange={v => set('twoColumnLayout', v)}
+                        label="雙欄排版（列印時題目左右並排）"
+                    />
                     {!settings.autoSections && (
                         <div>
                             <FieldLabel>自訂節標題</FieldLabel>
@@ -756,6 +932,11 @@ export default function EditorView({ initialExamIds = [] }) {
                                                                 {stem || exam.title}
                                                                 {!stem && <span className="ml-1 text-amber-400">⚠</span>}
                                                             </span>
+                                                            {exam.difficultyLevel > 0 && (
+                                                                <span className="text-[10px] text-[#D4CFA8] flex-shrink-0 tracking-tighter leading-none">
+                                                                    {'★'.repeat(exam.difficultyLevel)}
+                                                                </span>
+                                                            )}
                                                         </label>
                                                     );
                                                 })}
@@ -847,13 +1028,28 @@ export default function EditorView({ initialExamIds = [] }) {
                                 <RefreshCw className="w-3.5 h-3.5" />重新生成
                             </button>
                         )}
-                        <button onClick={handleExportDocx} disabled={exportingDocx}
-                            title="下載 Word（Ctrl+Shift+W）"
-                            className="flex items-center gap-1.5 text-xs font-sans px-3 py-1.5 rounded-lg border border-[#8299A8] text-[#8299A8] hover:bg-[#8299A8] hover:text-white transition-colors disabled:opacity-60">
-                            {exportingDocx
-                                ? <><Loader className="w-3.5 h-3.5 animate-spin" />匯出中...</>
-                                : <><FileDown className="w-3.5 h-3.5" />下載 Word</>
-                            }
+                        {/* Word 匯出：學生版 | 教師版（下載兩份）*/}
+                        <div className="flex items-center gap-1 border border-[#8299A8] rounded-lg overflow-hidden">
+                            <button onClick={handleExportDocx} disabled={exportingDocx}
+                                title="下載學生版 Word（Ctrl+Shift+W）"
+                                className="flex items-center gap-1.5 text-xs font-sans px-3 py-1.5 text-[#8299A8] hover:bg-[#8299A8] hover:text-white transition-colors disabled:opacity-60">
+                                {exportingDocx
+                                    ? <><Loader className="w-3.5 h-3.5 animate-spin" />匯出中...</>
+                                    : <><FileDown className="w-3.5 h-3.5" />下載 Word</>
+                                }
+                            </button>
+                            <div className="w-px h-4 bg-[#8299A8]/40 flex-shrink-0" />
+                            <button onClick={handleExportDocxTeacher} disabled={exportingDocx}
+                                title="下載教師版 Word（同時輸出學生版＋教師版兩份）"
+                                className="flex items-center gap-1 text-xs font-sans px-2.5 py-1.5 text-[#9CB39E] hover:bg-[#9CB39E] hover:text-white transition-colors disabled:opacity-60">
+                                教師版
+                            </button>
+                        </div>
+                        {/* PDF 預覽與列印 */}
+                        <button onClick={() => setShowPDFPreview(true)}
+                            title="預覽後列印或下載 PDF"
+                            className="flex items-center gap-1.5 text-xs font-sans px-3 py-1.5 rounded-lg border border-[#8299A8] text-[#8299A8] hover:bg-[#8299A8] hover:text-white transition-colors">
+                            <Printer className="w-3.5 h-3.5" />PDF 預覽
                         </button>
                         <button onClick={handleCompile} disabled={compiling}
                             title="編譯下載 PDF（Ctrl+Enter）"
@@ -897,6 +1093,39 @@ export default function EditorView({ initialExamIds = [] }) {
                     )}
                 </div>
             </div>
+
+            {/* ── PDF 預覽 Modal ── */}
+            {showPDFPreview && (
+                <PDFPreviewModal
+                    settings={settings}
+                    selectedExams={selectedExams}
+                    compiling={compiling}
+                    onClose={() => setShowPDFPreview(false)}
+                    onPrint={(mode) => {
+                        setShowPDFPreview(false);
+                        const eff = mode === 'teacher'
+                            ? { ...settings, showAnswerKey: true }
+                            : { ...settings, showAnswerKey: false };
+                        triggerPrint(eff); // useEffect 會在 commit 後觸發列印，不需要 setTimeout
+                    }}
+                    onCompile={handleCompile}
+                />
+            )}
+
+            {/* ── 列印用：portal 掛到 <body>，@media print 時才顯示 ── */}
+            {/* 始終保持 ExamPrintContent 在 DOM 中（避免 flushSync 掛載新元件導致列印空白），
+                PrintErrorBoundary 防止題目資料異常時崩潰整頁。 */}
+            {createPortal(
+                <div id="teatime-print-root" style={{ display: 'none', background: 'white' }}>
+                    <PrintErrorBoundary>
+                        <ExamPrintContent
+                            settings={printSettings ?? settings}
+                            selectedExams={selectedExams}
+                        />
+                    </PrintErrorBoundary>
+                </div>,
+                document.body
+            )}
         </div>
     );
 }

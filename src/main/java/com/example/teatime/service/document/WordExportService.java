@@ -25,11 +25,8 @@ public class WordExportService {
         try (XWPFDocument doc = new XWPFDocument()) {
             setupPage(doc, s);
             addHeader(doc, s, cjkFont, fontSize);
-            addStudentFields(doc, s, cjkFont);
+            if (!s.isShowAnswerKey()) addStudentFields(doc, s, cjkFont);
             addQuestions(doc, s, questions, cjkFont, fontSize);
-            if (s.isShowAnswerKey() && hasAnswers(questions)) {
-                addAnswerKey(doc, s, questions, cjkFont, fontSize);
-            }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             doc.write(out);
             return out.toByteArray();
@@ -207,12 +204,132 @@ public class WordExportService {
             }
         }
 
-        // 作答空間（計算題 / 簡答題）
+        // 作答空間（計算題 / 簡答題）— 教師版改為顯示解析，不留空格
         String qType   = q.getType() != null ? q.getType() : "single";
-        int    ansLines = s.getOpenQuestionLines() > 0 ? s.getOpenQuestionLines() : 4;
-        if (("calculation".equals(qType) || "short".equals(qType)) && ansLines > 0) {
-            addAnswerSpace(doc, s, cjkFont, fontSize * 0.9, ansLines);
+        if (s.isShowAnswerKey()) {
+            addInlineAnswer(doc, q, s, cjkFont, fontSize);
+        } else {
+            int ansLines = s.getOpenQuestionLines() > 0 ? s.getOpenQuestionLines() : 4;
+            if (("calculation".equals(qType) || "short".equals(qType)) && ansLines > 0) {
+                addAnswerSpace(doc, s, cjkFont, fontSize * 0.9, ansLines);
+            }
         }
+    }
+
+    // ── 教師版：題目下方內嵌答案與解析 ────────────────────────────────────
+    private void addInlineAnswer(XWPFDocument doc, Question q, Settings s,
+                                  String cjkFont, double fontSize) {
+        String qType = q.getType() != null ? q.getType() : "single";
+
+        // 組合答案行文字
+        String ansLine = null;
+        if ("multiple".equals(qType)) {
+            if (q.getAnswers() != null && !q.getAnswers().isEmpty()) {
+                ansLine = "答案：" + String.join("、", q.getAnswers());
+            } else if (q.getAnswer() != null && !q.getAnswer().isBlank()) {
+                ansLine = "答案：" + q.getAnswer();
+            }
+        } else if ("fill".equals(qType)) {
+            if (q.getAnswers() != null && !q.getAnswers().isEmpty()) {
+                ansLine = "答案：" + String.join("；", q.getAnswers());
+            } else if (q.getAnswer() != null && !q.getAnswer().isBlank()) {
+                ansLine = "答案：" + q.getAnswer();
+            }
+        } else if ("short".equals(qType)) {
+            // short 用 model_answer，不做 ansLine
+        } else {
+            if (q.getAnswer() != null && !q.getAnswer().isBlank()) {
+                ansLine = "答案：" + q.getAnswer();
+            }
+        }
+
+        // 答案行
+        if (ansLine != null) {
+            XWPFParagraph p = doc.createParagraph();
+            p.setSpacingBefore(60);
+            p.setSpacingAfter(0);
+            applyLineSpacing(p, s.getLineSpacing());
+            addLeftBorder(p, "9CB39E");
+            XWPFRun run = applyStyle(p.createRun(), cjkFont, fontSize, true);
+            run.setColor("2D6A4F");
+            run.setText("    " + ansLine);
+        }
+
+        // 簡答題：參考答案
+        if ("short".equals(qType) && q.getModelAnswer() != null && !q.getModelAnswer().isBlank()) {
+            XWPFParagraph p = doc.createParagraph();
+            p.setSpacingBefore(ansLine != null ? 0 : 60);
+            p.setSpacingAfter(0);
+            applyLineSpacing(p, s.getLineSpacing());
+            addLeftBorder(p, "9CB39E");
+            XWPFRun run = applyStyle(p.createRun(), cjkFont, fontSize * 0.92, false);
+            run.setColor("2D6A4F");
+            run.setText("    參考答案：" + q.getModelAnswer());
+        }
+
+        // 簡答題：評分要點
+        if ("short".equals(qType) && q.getScoringPoints() != null && !q.getScoringPoints().isEmpty()) {
+            XWPFParagraph p = doc.createParagraph();
+            p.setSpacingBefore(0);
+            p.setSpacingAfter(0);
+            applyLineSpacing(p, s.getLineSpacing());
+            addLeftBorder(p, "9CB39E");
+            XWPFRun run = applyStyle(p.createRun(), cjkFont, fontSize * 0.88, false);
+            run.setColor("555555");
+            StringBuilder sb = new StringBuilder("    評分要點：");
+            for (int i = 0; i < q.getScoringPoints().size(); i++) {
+                if (i > 0) sb.append("　");
+                sb.append(i + 1).append(". ").append(q.getScoringPoints().get(i));
+            }
+            run.setText(sb.toString());
+        }
+
+        // 計算題：解題步驟
+        if ("calculation".equals(qType) && q.getSolutionSteps() != null && !q.getSolutionSteps().isBlank()) {
+            String[] lines = q.getSolutionSteps().split("\n");
+            XWPFParagraph labelP = doc.createParagraph();
+            labelP.setSpacingBefore(60);
+            labelP.setSpacingAfter(0);
+            applyLineSpacing(labelP, s.getLineSpacing());
+            addLeftBorder(labelP, "D4EDDA");
+            XWPFRun labelRun = applyStyle(labelP.createRun(), cjkFont, fontSize * 0.88, true);
+            labelRun.setColor("2D6A4F");
+            labelRun.setText("    解題步驟：");
+            for (String line : lines) {
+                if (line.isBlank()) continue;
+                XWPFParagraph p = doc.createParagraph();
+                p.setSpacingBefore(0);
+                p.setSpacingAfter(0);
+                applyLineSpacing(p, s.getLineSpacing());
+                addLeftBorder(p, "D4EDDA");
+                XWPFRun run = applyStyle(p.createRun(), cjkFont, fontSize * 0.88, false);
+                run.setColor("333333");
+                run.setText("    " + line);
+            }
+        }
+
+        // 解析
+        if (q.getExplanation() != null && !q.getExplanation().isBlank()) {
+            XWPFParagraph p = doc.createParagraph();
+            p.setSpacingBefore(60);
+            p.setSpacingAfter(0);
+            applyLineSpacing(p, s.getLineSpacing());
+            addLeftBorder(p, "E8E8E8");
+            XWPFRun run = applyStyle(p.createRun(), cjkFont, fontSize * 0.88, false);
+            run.setColor("444444");
+            run.setText("    解析：" + q.getExplanation());
+        }
+    }
+
+    /** 為段落加上左側細框線（模擬 CSS border-left） */
+    private void addLeftBorder(XWPFParagraph p, String hexColor) {
+        CTPPr ppr = p.getCTP().isSetPPr() ? p.getCTP().getPPr() : p.getCTP().addNewPPr();
+        CTPBdr pBdr = ppr.isSetPBdr() ? ppr.getPBdr() : ppr.addNewPBdr();
+        CTBorder left = pBdr.isSetLeft() ? pBdr.getLeft() : pBdr.addNewLeft();
+        left.setVal(STBorder.SINGLE);
+        left.setSz(BigInteger.valueOf(12));   // 約 1.5pt
+        left.setSpace(BigInteger.valueOf(4));
+        left.setColor(hexColor);
     }
 
     // ── 計算/簡答作答空間（N 條底線段落）────────────────────────────────

@@ -31,26 +31,28 @@ public class PromptEngineeringService {
                     ‧ 選項 A–E（至多 5 個），每個選項以對應字母開頭（如 A. 文字）
                     ‧ answers 欄填入正確字母清單，如 ["A","C"]
                     ‧ 干擾選項需與正確選項形成有效鑑別
+                    ‧ explanation 請說明各正確選項的理由；若涉及計算或公式推導，請完整列出各步驟；並解釋錯誤選項常見迷思
                     """;
             case "fill" -> """
                     【填充題命題規範】
                     ‧ 題幹中每個填空以 ___ 標示（三條底線）
                     ‧ answers 陣列的順序對應題幹中從左到右的填空位置
                     ‧ 答案應精確，避免同義詞造成模糊評分
+                    ‧ explanation 說明各填空答案的來源與邏輯，若有推算或推導過程請完整列出
                     """;
             case "calculation" -> """
                     【計算題命題規範】
                     ‧ 題幹清楚給出已知條件與求解目標
-                    ‧ solution_steps 詳列每個解題步驟（可用 \\n 換行）
+                    ‧ solution_steps 詳列每個解題步驟（可用 \\n 換行），包含公式代入與數值運算
                     ‧ answer 為最終答案（含適當單位）
-                    ‧ explanation 補充說明解題思路或常見錯誤
+                    ‧ explanation 請說明解題核心概念，列出完整計算過程示例（公式→代入→化簡→答案），並指出常見錯誤與迷思
                     """;
             case "short" -> """
                     【簡答題命題規範】
                     ‧ 題幹明確指出回答方向（說明、分析、比較……）
                     ‧ model_answer 為完整參考答案
                     ‧ scoring_points 為評分要點陣列（各要點各佔等分）
-                    ‧ explanation 說明評分標準與常見失分點
+                    ‧ explanation 說明評分標準與關鍵概念，列出常見失分點；若有公式或推導請一併列明
                     """;
             default -> """
                     【單選題命題規範】
@@ -58,6 +60,7 @@ public class PromptEngineeringService {
                     ‧ options 陣列包含 4 個字串，各以 A. / B. / C. / D. 開頭
                     ‧ answer 欄填入單一字母（A/B/C/D）
                     ‧ 干擾選項需合理但明確錯誤，提供有效鑑別度
+                    ‧ explanation 請說明正確答案的邏輯依據；若涉及計算或公式推導，請完整列出各步驟；並解釋其他選項錯誤的原因
                     """;
         };
         return intro + rules +
@@ -91,11 +94,11 @@ public class PromptEngineeringService {
 
         // 題型特定提示
         sb.append(switch (questionType) {
-            case "multiple"    -> "此為多選題，請確保正確答案為 2–4 個。\n";
+            case "multiple"    -> "此為多選題，請確保正確答案為 2–4 個。explanation 請說明各選項正誤理由，若有計算推導請完整列出。\n";
             case "fill"        -> "此為填充題，請在題幹中以 ___ 標示填空，並確保 answers 陣列順序對應。\n";
-            case "calculation" -> "此為計算題，請詳列解題步驟，答案含單位。\n";
-            case "short"       -> "此為簡答題，請提供完整參考答案及可評分的要點清單。\n";
-            default            -> "此為單選題，請確保唯一正確答案且鑑別度高。\n";
+            case "calculation" -> "此為計算題，solution_steps 請逐步列出公式代入與數值計算過程；explanation 請另外說明解題思路、關鍵公式，並指出常見錯誤。answer 請含單位。\n";
+            case "short"       -> "此為簡答題，請提供完整參考答案及可評分的要點清單。explanation 請說明評分重點與常見失分原因。\n";
+            default            -> "此為單選題，請確保唯一正確答案且鑑別度高。explanation 請說明正確答案理由，若有計算推導請完整列出，並解釋干擾選項的錯誤所在。\n";
         });
 
         // 文件脈絡（最多 3000 字元避免 token 過多）
@@ -154,11 +157,11 @@ public class PromptEngineeringService {
             sb.append("目標認知層次：").append(bloomTarget).append("\n");
 
         sb.append(switch (questionType) {
-            case "multiple"    -> "每道為多選題，正確答案為 2–4 個。\n";
+            case "multiple"    -> "每道為多選題，正確答案為 2–4 個。explanation 請說明各選項正誤理由，若有計算推導請完整列出。\n";
             case "fill"        -> "每道為填充題，題幹用 ___ 標示填空，answers 陣列順序對應。\n";
-            case "calculation" -> "每道為計算題，詳列解題步驟，答案含單位。\n";
-            case "short"       -> "每道為簡答題，提供完整參考答案及評分要點清單。\n";
-            default            -> "每道為單選題，唯一正確答案，鑑別度高。\n";
+            case "calculation" -> "每道為計算題，solution_steps 逐步列出公式代入與數值計算；explanation 另說明解題思路與關鍵公式，並指出常見錯誤。answer 含單位。\n";
+            case "short"       -> "每道為簡答題，提供完整參考答案及評分要點清單。explanation 說明評分重點與常見失分原因。\n";
+            default            -> "每道為單選題，唯一正確答案，鑑別度高。explanation 說明正確答案理由，若有計算推導請完整列出，並解釋干擾選項的錯誤所在。\n";
         });
 
         sb.append("各題目之間題幹與選項須有明顯差異，避免重複。\n");

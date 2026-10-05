@@ -88,6 +88,7 @@ export const DEFAULT_SETTINGS = {
     pointsPerType: { single: 5, multiple: 8, fill: 5, calculation: 15, short: 10 },
     showAnswerKey: false, footerNote: '',
     showPageNumber: false, pageNumberAlign: 'center',
+    twoColumnLayout: false,
 };
 
 // ── 共用工具函式 ──────────────────────────────────────────────────────────
@@ -121,16 +122,18 @@ export function stripOptLabel(text) {
 export function extractContent(exam) {
     const c = exam?.content || {};
     const type = exam?.questionType ?? c.type ?? 'single';
+    // 確保陣列欄位一律是陣列（舊版資料或 AI 輸出格式不一致時可能為字串）
+    const toArray = (v) => Array.isArray(v) ? v : (v ? [v] : []);
     return {
         type,
         stem:          exam?.stemText        ?? c.stem        ?? c.question ?? c['題幹'] ?? c['題目'] ?? '',
-        options:       exam?.optionsData     ?? c.options     ?? c.choices  ?? c['選項'] ?? [],
+        options:       toArray(exam?.optionsData  ?? c.options  ?? c.choices ?? c['選項']),
         answer:        exam?.answerText      ?? c.answer      ?? c.correct_answer ?? c['答案'] ?? '',
-        answers:       exam?.answersData     ?? c.answers     ?? [],
+        answers:       toArray(exam?.answersData  ?? c.answers),
         explanation:   exam?.explanationText ?? c.explanation ?? c['解析']  ?? c['解說'] ?? '',
-        solutionSteps: c.solution_steps ?? '',
-        modelAnswer:   c.model_answer   ?? '',
-        scoringPoints: c.scoring_points ?? [],
+        solutionSteps: String(c.solution_steps ?? ''),
+        modelAnswer:   String(c.model_answer   ?? ''),
+        scoringPoints: toArray(c.scoring_points),
     };
 }
 
@@ -536,24 +539,274 @@ export function ExamPreview({ settings, selectedExams }) {
                         </div>
 
                         {/* ▌區域 3：頁尾（高度 FOOTER_H，absolute 固定底部）*/}
-                        <div style={{
-                            position: 'absolute', bottom: 0, left: 0, right: 0,
-                            height: FOOTER_H, ...hPad,
-                            display: 'flex', alignItems: 'center',
-                            justifyContent: 'space-between',
-                            borderTop: `${SCALE}px solid #e0e0e0`,
-                            background: 'white', fontFamily,
-                        }}>
-                            <span style={{ fontSize: ptPx(9), color: '#aaa' }}>
-                                {settings.footerNote || ''}
-                            </span>
-                            <span style={{ fontSize: ptPx(9), color: '#aaa' }}>
-                                第 {pageIdx + 1} 頁 / 共 {pageCount} 頁
-                            </span>
-                        </div>
+                        {(() => {
+                            const pnAlign = settings.pageNumberAlign || 'right';
+                            const pnText  = `第 ${pageIdx + 1} 頁 / 共 ${pageCount} 頁`;
+                            const showPN  = settings.showPageNumber;
+                            // 根據 pageNumberAlign 決定三欄各放什麼
+                            const leftTxt   = pnAlign === 'left'   && showPN ? pnText : (settings.footerNote || '');
+                            const centerTxt = pnAlign === 'center' && showPN ? pnText : '';
+                            const rightTxt  = (pnAlign === 'right' || !showPN) && showPN ? pnText : '';
+                            return (
+                                <div style={{
+                                    position: 'absolute', bottom: 0, left: 0, right: 0,
+                                    height: FOOTER_H, ...hPad,
+                                    display: 'grid', gridTemplateColumns: '1fr 1fr 1fr',
+                                    alignItems: 'center',
+                                    borderTop: `${SCALE}px solid #e0e0e0`,
+                                    background: 'white', fontFamily,
+                                }}>
+                                    <span style={{ fontSize: ptPx(9), color: '#aaa', textAlign: 'left' }}>
+                                        {leftTxt}
+                                    </span>
+                                    <span style={{ fontSize: ptPx(9), color: '#aaa', textAlign: 'center' }}>
+                                        {centerTxt}
+                                    </span>
+                                    <span style={{ fontSize: ptPx(9), color: '#aaa', textAlign: 'right' }}>
+                                        {rightTxt}
+                                    </span>
+                                </div>
+                            );
+                        })()}
                     </div>
                 ))}
             </div>
+        </div>
+    );
+}
+
+// ── 列印專用元件（全比例、自然流動版面，供 window.print() 使用）─────────────
+export function ExamPrintContent({ settings, selectedExams, screenPadding = false }) {
+    const mmPx = mm => mm * 3.7795;
+    const ptPx = pt => pt * 1.3333;
+
+    const baseFontPt = parseFloat(settings.fontSize) || 12;
+    const baseFontPx = ptPx(baseFontPt);
+    const fontFamily = previewFont(settings.font);
+    const lineH      = parseFloat(settings.lineSpacing) || 1.5;
+
+    const studentFields = [
+        settings.showClassName   && '班級：＿＿＿＿',
+        settings.showSeatNo      && '座號：＿＿',
+        settings.showStudentName && '姓名：＿＿＿＿＿＿',
+        settings.showTotalScore  && '總分：＿＿＿＿',
+    ].filter(Boolean);
+
+    const metaItems = [
+        settings.subject && `科目：${settings.subject}`,
+        settings.grade   && `年級：${settings.grade}`,
+        settings.date    && `日期：${settings.date}`,
+    ].filter(Boolean);
+
+    const questions = selectedExams.map(exam => ({
+        id: exam.id,
+        ...extractContent(exam),
+        questionType: exam?.questionType ?? extractContent(exam).type ?? 'single',
+    }));
+
+    const groups = settings.autoSections
+        ? TYPE_ORDER
+            .map(t => ({ type: t, items: questions.filter(q => (q.questionType ?? 'single') === t) }))
+            .filter(g => g.items.length > 0)
+        : [{ type: null, items: questions }];
+
+    let _qNum = settings.questionStartNumber || 1;
+    const groupsWithNums = groups.map(group => ({
+        ...group,
+        items: group.items.map(q => ({ ...q, _qNum: _qNum++ })),
+    }));
+
+    // 所有已編號題目（用於答案卷）
+    const allNumberedQs = groupsWithNums.flatMap(g => g.items);
+
+    const hrStyle = { margin: `${ptPx(2)}px 0`, border: 'none', borderTop: '0.5pt solid #888' };
+    // hPad 留空：左右邊距由 @page CSS margin 處理，避免重複 padding 導致跑版
+    const hPad   = {};
+
+    // ── 單題渲染（教師版：答案/解析直接放題目下方；學生版：保留作答空格）────
+    const renderQuestion = (q, spacing) => {
+        const isTeacher = settings.showAnswerKey;
+
+        // 整理答案顯示
+        const answerLine = (() => {
+            if (q.questionType === 'multiple') {
+                const a = q.answers?.length > 0 ? q.answers.join('、') : (q.answer || null);
+                return a ? `答案：${a}` : null;
+            }
+            if (q.questionType === 'fill') {
+                const a = q.answers?.length > 0 ? q.answers.join('；') : (q.answer || null);
+                return a ? `答案：${a}` : null;
+            }
+            if (q.questionType === 'short') return null; // 用 modelAnswer
+            const a = q.answer || null;
+            return a ? `答案：${a}` : null;
+        })();
+
+        return (
+            <div key={q.id} style={{ marginTop: spacing, pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                {/* 題幹 */}
+                <p style={{ margin: 0, fontSize: baseFontPx }}>
+                    <span>{formatNumber(settings.numberingStyle, q._qNum)}&nbsp;</span>
+                    {q.questionType !== 'fill' && (
+                        q.stem || <span style={{ color: '#ccc', fontStyle: 'italic' }}>（內容不完整）</span>
+                    )}
+                </p>
+
+                {/* 學生版：選項 / 作答空格 */}
+                {!isTeacher && (
+                    q.questionType === 'fill' && q.stem ? (
+                        <FillPreview stem={q.stem} baseFontPx={baseFontPx} />
+                    ) : (q.questionType === 'calculation' || q.questionType === 'short') ? (
+                        settings.openQuestionLines > 0
+                            ? <AnswerBox
+                                label={q.questionType === 'calculation' ? '解題過程與答案' : '請作答於此'}
+                                lines={settings.openQuestionLines}
+                                baseFontPx={baseFontPx} ptPx={ptPx}
+                              />
+                            : null
+                    ) : (
+                        <PreviewOptions options={q.options} settings={settings}
+                            baseFontPx={baseFontPx} mmPx={mmPx} />
+                    )
+                )}
+
+                {/* 教師版：選項照常顯示 + 答案解析直接跟在後面 */}
+                {isTeacher && (
+                    <>
+                        {(q.questionType === 'single' || q.questionType === 'multiple') && (
+                            <PreviewOptions options={q.options} settings={settings}
+                                baseFontPx={baseFontPx} mmPx={mmPx} />
+                        )}
+                        {q.questionType === 'fill' && q.stem && (
+                            <FillPreview stem={q.stem} baseFontPx={baseFontPx} />
+                        )}
+                        {/* 答案/解析區塊 */}
+                        <div style={{
+                            marginTop: ptPx(4),
+                            paddingLeft: ptPx(10),
+                            borderLeft: `2pt solid #9CB39E`,
+                            color: '#2d6a4f',
+                        }}>
+                            {answerLine && (
+                                <p style={{ margin: `0 0 ${ptPx(2)}px`, fontSize: baseFontPx, fontWeight: 'bold' }}>
+                                    {answerLine}
+                                </p>
+                            )}
+                            {q.questionType === 'short' && q.modelAnswer && (
+                                <p style={{ margin: `0 0 ${ptPx(2)}px`, fontSize: baseFontPx * 0.95 }}>
+                                    參考答案：{q.modelAnswer}
+                                </p>
+                            )}
+                            {q.questionType === 'short' && q.scoringPoints?.length > 0 && (
+                                <p style={{ margin: `0 0 ${ptPx(2)}px`, fontSize: baseFontPx * 0.88, color: '#555' }}>
+                                    評分要點：{q.scoringPoints.join('；')}
+                                </p>
+                            )}
+                            {q.questionType === 'calculation' && q.solutionSteps && (
+                                <div style={{ margin: `${ptPx(2)}px 0`, borderLeft: '1.5pt solid #d4edda', paddingLeft: ptPx(6) }}>
+                                    {q.solutionSteps.split('\n').filter(Boolean).map((line, i) => (
+                                        <p key={i} style={{ margin: `${ptPx(1)}px 0`, fontSize: baseFontPx * 0.9 }}>{line}</p>
+                                    ))}
+                                </div>
+                            )}
+                            {q.explanation && (
+                                <p style={{ margin: `${ptPx(2)}px 0 0`, fontSize: baseFontPx * 0.88, color: '#444' }}>
+                                    解析：{q.explanation}
+                                </p>
+                            )}
+                        </div>
+                    </>
+                )}
+            </div>
+        );
+    };
+
+    // screenPadding=true 時（modal 預覽），由此 div 提供邊距；
+    // screenPadding=false 時（實際列印），邊距由 @page CSS margin 負責，不重複。
+    const outerPad = screenPadding ? {
+        paddingTop:    mmPx(settings.marginTop),
+        paddingRight:  mmPx(settings.marginRight),
+        paddingBottom: mmPx(settings.marginBottom),
+        paddingLeft:   mmPx(settings.marginLeft),
+    } : {};
+
+    return (
+        <div style={{ ...outerPad, fontFamily, fontSize: baseFontPx, lineHeight: lineH, color: '#000', background: '#fff' }}>
+
+            {/* ── 頁首（上下邊距已由 @page CSS 提供，此處不再重複 paddingTop）── */}
+            <div style={{ paddingTop: ptPx(4), paddingBottom: ptPx(6) }}>
+                {settings.schoolName && (
+                    <p style={{ textAlign: 'center', fontSize: ptPx(14), margin: 0, lineHeight: 1.4 }}>
+                        {settings.schoolName}
+                    </p>
+                )}
+                <p style={{ textAlign: 'center', fontWeight: 'bold', fontSize: ptPx(16), margin: `${ptPx(1)}px 0` }}>
+                    {settings.examTitle || '測驗題目卷'}
+                    {settings.showAnswerKey && (
+                        <span style={{ fontSize: ptPx(11), color: '#9CB39E', marginLeft: ptPx(8) }}>
+                            （教師版）
+                        </span>
+                    )}
+                </p>
+                {metaItems.length > 0 && (
+                    <p style={{ textAlign: 'center', fontSize: ptPx(10), margin: `${ptPx(1)}px 0` }}>
+                        {metaItems.join('　　　　')}
+                    </p>
+                )}
+                {settings.headerLine && <hr style={hrStyle} />}
+                {studentFields.length > 0 && !settings.showAnswerKey && (
+                    <p style={{ fontSize: ptPx(10), margin: `${ptPx(2)}px 0` }}>
+                        {studentFields.join('　　')}
+                    </p>
+                )}
+                <hr style={hrStyle} />
+            </div>
+
+            {/* ── 題目（支援雙欄排版）── */}
+            <div style={{
+                paddingTop: ptPx(6),
+                ...(settings.twoColumnLayout ? {
+                    columnCount: 2,
+                    columnGap: `${mmPx(10)}px`,
+                    columnFill: 'auto',
+                } : {}),
+            }}>
+                {questions.length === 0 ? (
+                    <p style={{ color: '#bbb', fontSize: baseFontPx }}>（請從左側選擇題目）</p>
+                ) : groupsWithNums.map((group, gIdx) => (
+                    <div key={gIdx} style={{ breakInside: 'avoid-column' }}>
+                        {settings.autoSections && group.type ? (
+                            <p style={{
+                                fontWeight: 'bold', fontSize: baseFontPx,
+                                margin: `${gIdx > 0 ? ptPx(10) : 0}px 0 ${ptPx(4)}px`,
+                                columnSpan: 'all',
+                            }}>
+                                {CN_SECTION_NUMS[gIdx] || (gIdx + 1)}、{TYPE_SECTION_NAMES[group.type]}
+                                {settings.showPoints && group.items[0]?.points
+                                    ? `（每題 ${group.items[0].points} 分）` : ''}
+                            </p>
+                        ) : gIdx === 0 ? (
+                            <p style={{ fontWeight: 'bold', fontSize: baseFontPx, margin: `0 0 ${ptPx(3)}px` }}>
+                                {buildSectionTitle(settings)}
+                            </p>
+                        ) : null}
+                        {group.items.map((q, i) => renderQuestion(q,
+                            (gIdx > 0 || i > 0) ? ptPx(settings.questionSpacingPt || 10) : 0
+                        ))}
+                    </div>
+                ))}
+
+                {settings.footerNote && (
+                    <p style={{
+                        marginTop: ptPx(20), fontSize: ptPx(9), color: '#888',
+                        borderTop: '0.5pt solid #ddd', paddingTop: ptPx(6),
+                        textAlign: 'center', columnSpan: 'all',
+                    }}>
+                        {settings.footerNote}
+                    </p>
+                )}
+            </div>
+
         </div>
     );
 }

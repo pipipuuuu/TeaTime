@@ -89,7 +89,7 @@ export default function TemplateEditorView() {
 
     const showToast = (msg, type = 'success') => {
         setToast({ msg, type });
-        setTimeout(() => setToast(null), 2500);
+        setTimeout(() => setToast(null), 3000);
     };
 
     const set = (key, val) => setSettings(prev => ({ ...prev, [key]: val }));
@@ -349,6 +349,7 @@ export default function TemplateEditorView() {
                         </div>
                     </div>
                     <CheckRow checked={settings.autoSections} onChange={v => set('autoSections', v)} label="自動依題型分節" />
+                    <CheckRow checked={!!settings.twoColumnLayout} onChange={v => set('twoColumnLayout', v)} label="雙欄排版（列印時題目左右並排）" />
                     <div>
                         <FieldLabel>開放題作答空間</FieldLabel>
                         <Select value={settings.openQuestionLines} onChange={v => set('openQuestionLines', Number(v))}>
