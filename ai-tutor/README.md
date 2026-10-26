@@ -1,0 +1,74 @@
+# 課後 AI 助教（After-Class AI Tutor）
+
+> 這個資料夾是 TeaTime 專案裡的 AI 助教，可以單獨執行，和 TeaTime 的 Java 後端、React 前端互不影響。
+
+給國中生用的課後 AI 助教。老師發布當天的教材，系統出題給老師確認；學生寫完馬上由程式對答案，錯的題目再由「星星助教」用對話一步一步教到會，最後把成效整理回給老師。
+
+> An after-class AI tutor for junior-high students. Teachers publish the day's material; the system drafts questions for the teacher to review. Students are graded instantly by code, and a talking star tutor walks them through every question they got wrong until they understand it. Results are summarized back to the teacher.
+
+這是輔仁大學「AI 語言模型系統整合」期末專題，主題是用 AI 處理 Bloom 的 2 Sigma 問題：一對一家教效果好，但老師沒辦法一對一顧到每位學生。
+
+## 功能
+
+**老師端**
+- 發布內容：五個步驟（日期 → 教材 → 確認題目 → 確認助教怎麼教 → 發布）。開始時間還沒到可以修改，開始後只能查看。
+- 學生成效：分數、錯題、簡短分析，以及學生和助教的完整對話。
+
+**學生端**
+- 教師作業：先寫題目，馬上看到分數和強弱項。有錯題就和星星助教對話，直到助教判斷學生懂了。每份作業只能寫一次。
+- 助教詢問：隨時可以問課堂內容，只回答老師發布過的教材範圍。
+- 可以用說的（語音輸入，中文／英文可切換），助教會用語音回答。
+
+## 設計原則：程式負責算，AI 負責說明
+
+AI 會出錯，所以能用程式確定的事情都不交給 AI：
+
+| 交給程式 | 交給 AI |
+|---|---|
+| 對答案、算分數 | 出題、寫教學方式 |
+| 檢查題目（重複題、選項相同、答案格式、簡體字） | 和學生對話、引導思考 |
+| 核對報告引用的學生原話是否真的出現在對話裡 | 寫成效摘要 |
+| 只有學生答錯的題目能被標記為「懂了」 | 判斷學生是否懂了 |
+
+## 怎麼執行
+
+1. 複製設定檔：把 `config.example.js` 複製一份，改名為 `config.js`。
+2. 不填任何設定也能跑，會進入**示範模式**（AI 部分用簡化的假資料）。
+3. 要接真的 AI：照 [`cloudflare/設定教學.md`](cloudflare/設定教學.md) 架好 Cloudflare Worker，把網址填進 `config.js` 的 `workerUrl`。
+4. 在 `ai-tutor` 資料夾裡用本機伺服器打開（語音輸入需要 `localhost` 或 `https`）：
+
+   ```bash
+   cd ai-tutor
+   python -m http.server 8000
+   ```
+
+   然後打開 http://localhost:8000 。用 IntelliJ / WebStorm 的話，打開 `index.html` 後點右上角的瀏覽器圖示也可以。
+
+> 目前資料存在瀏覽器的 localStorage，老師和學生要用**同一台電腦的同一個瀏覽器**才會看到同一份資料。
+
+## 檔案
+
+| 檔案 | 說明 |
+|---|---|
+| `index.html` | 整個網頁（畫面、出題、對答案、助教對話、報告） |
+| `config.example.js` | 設定範本，複製成 `config.js` 使用（`config.js` 不會上傳） |
+| `star-idle.png`、`star-talk.png` | 星星助教的閉嘴和張嘴圖，說話時交替 |
+| `cloudflare/worker.js` | Cloudflare Worker 後端：呼叫 Workers AI（Llama 3.3 70B），以及 Azure 語音 |
+| `cloudflare/設定教學.md` | Worker 和語音的設定步驟 |
+
+## 使用的服務
+
+- **Cloudflare Workers AI**：`@cf/meta/llama-3.3-70b-instruct-fp8-fast`，每天有免費額度。
+- **Azure AI Speech**：台灣口音語音（`zh-TW-HsiaoYuNeural`），免費方案每月 50 萬字。金鑰存在 Worker 的 Secrets，不在程式碼裡。
+- 也可以改用 **Claude API**（`config.js` 的 `provider: "claude"`）。
+
+## 安全
+
+- **不要**把 API Key 或金鑰寫進任何會上傳的檔案。
+- `config.js` 已列在 `.gitignore`，每個人用自己的設定。
+
+## 之後的計畫
+
+- 把資料搬到 Cloudflare D1，老師和學生可以用不同的裝置。
+- MCP 伺服器：讓 AI 查詢全班成效、草擬家長訊息。
+- 老師核准後，透過 LINE 官方帳號把報告傳給家長。

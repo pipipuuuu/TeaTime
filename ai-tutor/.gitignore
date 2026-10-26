@@ -1,0 +1,17 @@
+# 每個人自己的設定（Worker 網址、API Key），從 config.example.js 複製
+config.js
+
+# 備份和已經不用的檔案
+*.bak*
+apple-tutor.png
+
+# 早期的分子貓／七千單字原型，和現在的系統無關
+molecat.html
+vocab7000.js
+
+# 個人電腦上的編輯器與預覽設定
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
