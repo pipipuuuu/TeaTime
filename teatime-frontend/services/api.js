@@ -1,19 +1,6 @@
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '/api').replace(/\/$/, '');
 
-const getToken = () => localStorage.getItem('teatime_token');
-
-const authHeaders = (extra = {}) => ({
-    ...extra,
-    ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
-});
-
 const handleResponse = async (res) => {
-    if (res.status === 401) {
-        localStorage.removeItem('teatime_token');
-        localStorage.removeItem('teatime_user');
-        window.dispatchEvent(new CustomEvent('auth:expired'));
-        throw new Error('登入已過期，請重新登入');
-    }
     if (!res.ok) {
         let msg = `請求失敗 (${res.status})`;
         try {
@@ -25,59 +12,15 @@ const handleResponse = async (res) => {
     return res;
 };
 
-export const AuthService = {
-    login: async ({ username, password }) => {
-        const res = await fetch(`${API_BASE_URL}/auth/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password }),
-        });
-        await handleResponse(res);
-        return res.json();
-    },
-
-    register: async (data) => {
-        const res = await fetch(`${API_BASE_URL}/auth/register`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data),
-        });
-        await handleResponse(res);
-        return res.json();
-    },
-
-    me: async () => {
-        const res = await fetch(`${API_BASE_URL}/auth/me`, {
-            headers: authHeaders(),
-        });
-        await handleResponse(res);
-        return res.json();
-    },
-
-    updateProfile: async (data) => {
-        const res = await fetch(`${API_BASE_URL}/auth/profile`, {
-            method: 'PUT',
-            headers: authHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify(data),
-        });
-        await handleResponse(res);
-        return res.json();
-    },
-};
-
 export const ExamService = {
     getAllExams: async () => {
-        const res = await fetch(`${API_BASE_URL}/exams`, {
-            headers: authHeaders(),
-        });
+        const res = await fetch(`${API_BASE_URL}/exams`);
         await handleResponse(res);
         return res.json();
     },
 
     getExam: async (id) => {
-        const res = await fetch(`${API_BASE_URL}/exams/${id}`, {
-            headers: authHeaders(),
-        });
+        const res = await fetch(`${API_BASE_URL}/exams/${id}`);
         await handleResponse(res);
         return res.json();
     },
@@ -87,7 +30,6 @@ export const ExamService = {
         formData.append('file', file);
         const res = await fetch(`${API_BASE_URL}/documents/upload`, {
             method: 'POST',
-            headers: authHeaders(),
             body: formData,
         });
         await handleResponse(res);
@@ -97,7 +39,7 @@ export const ExamService = {
     generateExam: async (req) => {
         const res = await fetch(`${API_BASE_URL}/exams/generate`, {
             method: 'POST',
-            headers: authHeaders({ 'Content-Type': 'application/json' }),
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(req),
         });
         await handleResponse(res);
@@ -107,7 +49,7 @@ export const ExamService = {
     updateExam: async (id, data) => {
         const res = await fetch(`${API_BASE_URL}/exams/${id}`, {
             method: 'PUT',
-            headers: authHeaders({ 'Content-Type': 'application/json' }),
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data),
         });
         await handleResponse(res);
@@ -117,7 +59,6 @@ export const ExamService = {
     deleteExam: async (id) => {
         const res = await fetch(`${API_BASE_URL}/exams/${id}`, {
             method: 'DELETE',
-            headers: authHeaders(),
         });
         await handleResponse(res);
     },
@@ -125,7 +66,7 @@ export const ExamService = {
     compileTypst: async (typstCode) => {
         const res = await fetch(`${API_BASE_URL}/typst/compile`, {
             method: 'POST',
-            headers: authHeaders({ 'Content-Type': 'text/plain' }),
+            headers: { 'Content-Type': 'text/plain' },
             body: typstCode,
         });
         await handleResponse(res);
@@ -135,7 +76,7 @@ export const ExamService = {
     generateExamStream: async (payload, onProgress, onDone) => {
         const res = await fetch(`${API_BASE_URL}/exams/generate-stream`, {
             method: 'POST',
-            headers: authHeaders({ 'Content-Type': 'application/json' }),
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
         });
         await handleResponse(res);
@@ -190,7 +131,7 @@ export const ExamService = {
     exportDocx: async (payload) => {
         const res = await fetch(`${API_BASE_URL}/export/docx`, {
             method: 'POST',
-            headers: authHeaders({ 'Content-Type': 'application/json' }),
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
         });
         await handleResponse(res);
@@ -203,7 +144,6 @@ export const ExamService = {
         formData.append('file', file);
         const res = await fetch(`${API_BASE_URL}/documents/upload-image`, {
             method: 'POST',
-            headers: authHeaders(),
             body: formData,
         });
         await handleResponse(res);
@@ -214,7 +154,6 @@ export const ExamService = {
     improveExam: async (id) => {
         const res = await fetch(`${API_BASE_URL}/exams/${id}/improve`, {
             method: 'POST',
-            headers: authHeaders(),
         });
         await handleResponse(res);
         return res.json();

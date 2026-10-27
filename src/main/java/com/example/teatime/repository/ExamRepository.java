@@ -11,9 +11,7 @@ import java.util.UUID;
 @Repository
 public interface ExamRepository extends JpaRepository<ExamEntity, UUID> {
 
-    List<ExamEntity> findByUserIdOrderByCreatedAtDesc(UUID userId);
+    List<ExamEntity> findAllByOrderByCreatedAtDesc();
 
     List<ExamEntity> findByBloomLevel(String bloomLevel);
-
-    Optional<ExamEntity> findByIdAndUserId(UUID id, UUID userId);
 }

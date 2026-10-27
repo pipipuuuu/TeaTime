@@ -44,10 +44,10 @@ public class ExamService {
 
     // ── 公開 API：一般呼叫 ───────────────────────────────────────────────────
 
-    public List<ExamEntity> generateAndSaveExams(ExamGenerateReq req, UUID userId) {
+    public List<ExamEntity> generateAndSaveExams(ExamGenerateReq req) {
         List<ExamEntity> results = new ArrayList<>();
         try {
-            doGenerate(req, userId, results, (cur, tot) -> {});
+            doGenerate(req, null, results, (cur, tot) -> {});
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
@@ -56,10 +56,10 @@ public class ExamService {
 
     // ── 公開 API：SSE 即時進度 ───────────────────────────────────────────────
 
-    public void generateWithProgress(ExamGenerateReq req, UUID userId, SseEmitter emitter) {
+    public void generateWithProgress(ExamGenerateReq req, SseEmitter emitter) {
         List<ExamEntity> results = new ArrayList<>();
         try {
-            doGenerate(req, userId, results, (cur, tot) ->
+            doGenerate(req, null, results, (cur, tot) ->
                     emitter.send(SseEmitter.event()
                             .name("progress")
                             .data("{\"current\":" + cur + ",\"total\":" + tot + "}")));
@@ -285,17 +285,17 @@ public class ExamService {
 
     // ── CRUD ──────────────────────────────────────────────────────────────
 
-    public List<ExamEntity> getExamsByUser(UUID userId) {
-        return examRepository.findByUserIdOrderByCreatedAtDesc(userId);
+    public List<ExamEntity> getAllExams() {
+        return examRepository.findAllByOrderByCreatedAtDesc();
     }
 
-    public ExamEntity getExamById(UUID id, UUID userId) {
-        return examRepository.findByIdAndUserId(id, userId)
-                .orElseThrow(() -> new IllegalArgumentException("題目不存在或無權限存取"));
+    public ExamEntity getExamById(UUID id) {
+        return examRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("題目不存在"));
     }
 
-    public ExamEntity updateExam(UUID id, ExamUpdateReq req, UUID userId) {
-        ExamEntity exam = getExamById(id, userId);
+    public ExamEntity updateExam(UUID id, ExamUpdateReq req) {
+        ExamEntity exam = getExamById(id);
         if (req.getTitle()          != null) exam.setTitle(req.getTitle());
         if (req.getBloomLevel()     != null) exam.setBloomLevel(req.getBloomLevel());
         if (req.getDifficultyLevel()!= null) exam.setDifficultyLevel(req.getDifficultyLevel());
@@ -303,8 +303,8 @@ public class ExamService {
         return examRepository.save(exam);
     }
 
-    public void deleteExam(UUID id, UUID userId) {
-        examRepository.delete(getExamById(id, userId));
+    public void deleteExam(UUID id) {
+        examRepository.delete(getExamById(id));
     }
 
     // ── 工具方法 ───────────────────────────────────────────────────────────
