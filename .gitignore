@@ -38,3 +38,9 @@ src/main/resources/application-local.properties
 ### 教材大檔（超過 GitHub 100MB 限制）###
 **/*.zip
 康軒*/
+
+### Python backend ###
+backend-py/.env
+backend-py/__pycache__/
+backend-py/**/__pycache__/
+backend-py/*.pyc

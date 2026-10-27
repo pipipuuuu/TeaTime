@@ -1,0 +1,141 @@
+from __future__ import annotations
+from typing import Optional, List, Any, Dict
+from datetime import datetime
+from uuid import UUID
+from pydantic import BaseModel, ConfigDict
+
+
+class QuestionTypeEntry(BaseModel):
+    type: Optional[str] = "single"
+    count: int = 1
+    points: int = 5
+
+
+class ExamGenerateReq(BaseModel):
+    subject: Optional[str] = None
+    grade: Optional[str] = None
+    topic: Optional[str] = None
+    questionCount: int = 5
+    documentContext: Optional[str] = None
+    difficultyLevel: int = 2
+    bloomTarget: Optional[str] = None
+    questionTypes: Optional[List[QuestionTypeEntry]] = None
+
+
+class ExamUpdateReq(BaseModel):
+    title: Optional[str] = None
+    bloomLevel: Optional[str] = None
+    difficultyLevel: Optional[int] = None
+    content: Optional[Dict[str, Any]] = None
+
+
+class ExamOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    userId: Optional[UUID] = None
+    title: Optional[str] = None
+    subject: Optional[str] = None
+    grade: Optional[str] = None
+    topic: Optional[str] = None
+    questionCount: Optional[int] = None
+    difficultyLevel: Optional[int] = None
+    bloomLevel: Optional[str] = None
+    batchId: Optional[UUID] = None
+    questionType: Optional[str] = None
+    stemText: Optional[str] = None
+    optionsData: Optional[List[str]] = None
+    answerText: Optional[str] = None
+    answersData: Optional[List[str]] = None
+    explanationText: Optional[str] = None
+    points: Optional[int] = None
+    isValid: Optional[bool] = None
+    batchOrder: Optional[int] = None
+    content: Optional[Dict[str, Any]] = None
+    feedbackLog: Optional[List[Dict[str, Any]]] = None
+    createdAt: Optional[datetime] = None
+    updatedAt: Optional[datetime] = None
+
+    @classmethod
+    def from_orm_camel(cls, obj) -> ExamOut:
+        return cls(
+            id=obj.id,
+            userId=obj.user_id,
+            title=obj.title,
+            subject=obj.subject,
+            grade=obj.grade,
+            topic=obj.topic,
+            questionCount=obj.question_count,
+            difficultyLevel=obj.difficulty_level,
+            bloomLevel=obj.bloom_level,
+            batchId=obj.batch_id,
+            questionType=obj.question_type,
+            stemText=obj.stem_text,
+            optionsData=obj.options_data,
+            answerText=obj.answer_text,
+            answersData=obj.answers_data,
+            explanationText=obj.explanation_text,
+            points=obj.points,
+            isValid=obj.is_valid,
+            batchOrder=obj.batch_order,
+            content=obj.content,
+            feedbackLog=obj.feedback_log,
+            createdAt=obj.created_at,
+            updatedAt=obj.updated_at,
+        )
+
+
+# ── Word export schemas ───────────────────────────────────────────────────────
+
+class ExportSettings(BaseModel):
+    paper: str = "a4"
+    orientation: str = "portrait"
+    marginTop: int = 25
+    marginBottom: int = 25
+    marginLeft: int = 30
+    marginRight: int = 25
+    font: str = ""
+    fontSize: str = "12pt"
+    lineSpacing: str = "1.5"
+    schoolName: str = ""
+    examTitle: str = "測驗題目卷"
+    subject: str = ""
+    grade: str = ""
+    date: str = ""
+    headerLine: bool = True
+    showClassName: bool = True
+    showSeatNo: bool = True
+    showStudentName: bool = True
+    showTotalScore: bool = False
+    numberingStyle: str = "1."
+    questionStartNumber: int = 1
+    optionStyle: str = "A."
+    optionColumns: int = 1
+    optionIndentMm: int = 10
+    questionSpacingPt: int = 10
+    sectionTitle: str = ""
+    showPoints: bool = False
+    pointsPerQuestion: int = 5
+    autoSections: bool = True
+    openQuestionLines: int = 4
+    showAnswerKey: bool = False
+    footerNote: str = ""
+    showPageNumber: bool = False
+    pageNumberAlign: str = "center"
+
+
+class ExportQuestion(BaseModel):
+    type: str = "single"
+    stem: Optional[str] = None
+    options: Optional[List[str]] = None
+    answer: Optional[str] = None
+    answers: Optional[List[str]] = None
+    explanation: Optional[str] = None
+    solutionSteps: Optional[str] = None
+    modelAnswer: Optional[str] = None
+    scoringPoints: Optional[List[str]] = None
+
+
+class WordExportReq(BaseModel):
+    settings: ExportSettings = ExportSettings()
+    questions: List[ExportQuestion] = []

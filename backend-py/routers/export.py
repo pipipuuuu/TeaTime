@@ -1,0 +1,22 @@
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
+from schemas import WordExportReq
+from services.word_export_service import WordExportService
+
+router = APIRouter()
+_svc = WordExportService()
+
+DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+@router.post("/docx")
+def export_docx(req: WordExportReq):
+    try:
+        data = _svc.export(req)
+        return Response(
+            content=data,
+            media_type=DOCX_MIME,
+            headers={"Content-Disposition": "attachment; filename=TeaTime_Exam.docx"},
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Word 匯出失敗：{e}")
