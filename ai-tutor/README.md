@@ -32,9 +32,9 @@ AI 會出錯，所以能用程式確定的事情都不交給 AI：
 
 ## 怎麼執行
 
-1. 複製設定檔：把 `config.example.js` 複製一份，改名為 `config.js`。
-2. 不填任何設定也能跑，會進入**示範模式**（AI 部分用簡化的假資料）。
-3. 要接真的 AI：照 [`cloudflare/設定教學.md`](cloudflare/設定教學.md) 架好 Cloudflare Worker，把網址填進 `config.js` 的 `workerUrl`。
+1. 不用任何設定就能連上 AI：沒有 `config.js` 時，會使用班上共用的 Cloudflare Worker（網址寫在 `index.html` 裡）。
+2. 想改用自己的 Worker 或 Claude API：把 `config.example.js` 複製一份，改名為 `config.js` 再填寫（`config.js` 不會上傳）。
+3. 架自己的 Worker：照 [`cloudflare/設定教學.md`](cloudflare/設定教學.md) 操作，再把網址填進 `config.js` 的 `workerUrl`。
 4. 在 `ai-tutor` 資料夾裡用本機伺服器打開（語音輸入需要 `localhost` 或 `https`）：
 
    ```bash

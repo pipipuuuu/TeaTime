@@ -479,7 +479,9 @@ const STATUS_LABEL = { upcoming: ["未開始", "info"], active: ["進行中", "g
 /* ======================================================================
    AI: a Cloudflare Worker running Workers AI, or the Claude API
    ====================================================================== */
-const CFG = Object.assign({ provider: "cloudflare", workerUrl: "", apiKey: "", model: "claude-opus-5-5" }, window.TUTOR_CONFIG || {});
+// The class Worker is the default, so a fresh clone works without config.js; blank values in config.js keep the default.
+const CFG = Object.assign({ provider: "cloudflare", workerUrl: "https://tutor.sapple0403.workers.dev", apiKey: "", model: "claude-opus-5-5" },
+  Object.fromEntries(Object.entries(window.TUTOR_CONFIG || {}).filter(([, v]) => v !== "")));
 const useClaude = () => CFG.provider === "claude";
 const hasAI = () => useClaude() ? !!CFG.apiKey : !!CFG.workerUrl;
 async function askAI(opts) { return useClaude() ? askClaude(opts) : askWorker(opts); }
