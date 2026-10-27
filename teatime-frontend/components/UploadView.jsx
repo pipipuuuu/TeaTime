@@ -4,7 +4,7 @@ import {
     ChevronDown, ChevronUp, FileText, Plus, Minus, BookOpen, Image,
     AlignLeft, Bell, BellOff, Camera,
 } from 'lucide-react';
-import { ExamService } from '../services/api.js';
+import { ExamService, MaterialService } from '../services/api.js';
 
 const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '物理', '化學', '生物', '歷史', '地理', '公民', '社會'];
 const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
@@ -42,6 +42,42 @@ function sendNotification(title, body) {
 export default function UploadView({ setCurrentView }) {
     const fileInputRef  = useRef(null);
     const imageInputRef = useRef(null);
+
+    // ── 教材庫選取 ─────────────────────────────────────────────────────
+    const [materials, setMaterials]           = useState([]);
+    const [selectedMaterial, setSelectedMaterial] = useState(null);
+    const [matLoading, setMatLoading]         = useState(false);
+
+    useEffect(() => {
+        setMatLoading(true);
+        MaterialService.listMaterials()
+            .then(data => setMaterials(data))
+            .catch(() => {})
+            .finally(() => setMatLoading(false));
+    }, []);
+
+    const applyMaterial = useCallback(async (mat) => {
+        if (!mat) {
+            setSelectedMaterial(null);
+            setScanResult('');
+            setStatus('idle');
+            return;
+        }
+        try {
+            const full = await MaterialService.getMaterialContent(mat.id);
+            setSelectedMaterial(mat);
+            setScanResult(full.content || '');
+            setStatus('configuring');
+            setFormData(prev => ({
+                ...prev,
+                subject: full.subject || prev.subject,
+                grade:   full.grade   || prev.grade,
+                topic:   full.filename.replace(/\.[^.]+$/, ''),
+            }));
+        } catch (e) {
+            setError(e.message);
+        }
+    }, []);
 
     // ── 上傳模式 #6 #7 ─────────────────────────────────────────────────
     // 'file' = 文件上傳（PDF/DOCX/TXT）
@@ -549,6 +585,50 @@ export default function UploadView({ setCurrentView }) {
                     上傳教材，AI 萃取關鍵知識後自動命題。
                 </p>
             </div>
+
+            {/* ── 教材庫快選 ───────────────────────────────────────────── */}
+            {materials.length > 0 && (
+                <div className="mb-4 bg-white rounded-xl border border-[#E8E6E1] p-4">
+                    <label className="block text-xs font-semibold text-[#8299A8] font-sans mb-2 flex items-center gap-1.5">
+                        <BookOpen className="w-3.5 h-3.5" />
+                        從教材庫選取（選後直接出題）
+                    </label>
+                    <div className="flex gap-2">
+                        <select
+                            className="flex-1 border border-[#B3B0A6] rounded-lg px-3 py-2 text-sm font-sans focus:outline-none focus:border-[#8299A8] bg-white text-[#5D5963]"
+                            value={selectedMaterial?.id || ''}
+                            onChange={e => {
+                                const mat = materials.find(m => m.id === e.target.value) || null;
+                                applyMaterial(mat);
+                            }}
+                        >
+                            <option value="">— 選擇教材 —</option>
+                            {materials.map(m => (
+                                <option key={m.id} value={m.id}>
+                                    {m.filename}{m.subject ? ` [${m.subject}]` : ''}{m.grade ? ` ${m.grade}` : ''}
+                                </option>
+                            ))}
+                        </select>
+                        {selectedMaterial && (
+                            <button
+                                onClick={() => applyMaterial(null)}
+                                className="px-3 py-2 text-xs rounded-lg border border-[#B3B0A6] text-[#B3B0A6] hover:border-red-300 hover:text-red-400 transition-colors font-sans"
+                            >
+                                清除
+                            </button>
+                        )}
+                    </div>
+                    {selectedMaterial && (
+                        <p className="text-xs text-[#9CB39E] font-sans mt-1.5 flex items-center gap-1">
+                            ✓ 已載入「{selectedMaterial.filename}」，可直接設定出題參數
+                        </p>
+                    )}
+                </div>
+            )}
+
+            <p className="text-xs text-[#B3B0A6] font-sans text-center mb-3">
+                — 或上傳新教材 —
+            </p>
 
             {/* ── #6/#7 輸入模式切換 Tab ────────────────────────────────── */}
             <div className="flex bg-[#F4F4F1] rounded-xl p-1 mb-4 gap-1">

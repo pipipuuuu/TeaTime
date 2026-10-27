@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import engine, Base
-from routers import exams, export, documents, typst
+from routers import exams, export, documents, typst, materials
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 
@@ -29,6 +29,7 @@ app.include_router(exams.router, prefix="/api/exams", tags=["exams"])
 app.include_router(export.router, prefix="/api/export", tags=["export"])
 app.include_router(documents.router, prefix="/api/documents", tags=["documents"])
 app.include_router(typst.router, prefix="/api/typst", tags=["typst"])
+app.include_router(materials.router, prefix="/api/materials", tags=["materials"])
 
 
 @app.get("/")

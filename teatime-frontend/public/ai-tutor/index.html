@@ -798,11 +798,33 @@ function openWizard(existing, readOnly) {
   WZ.plansFor = existing ? JSON.stringify(existing.questions) : "";
   $("wStart").value = toLocalInput(WZ.d.start); $("wEnd").value = toLocalInput(WZ.d.end);
   $("wSubject").value = WZ.d.subject; $("wMaterial").value = WZ.d.material; $("wTitle").value = WZ.d.title;
+  // ── 教材庫橋接：若 localStorage 有注入的教材，自動填入並跳到教材步驟 ──
+  if (!existing) {
+    try {
+      const injected = localStorage.getItem('teatime_ai_material');
+      if (injected) {
+        const mat = JSON.parse(injected);
+        if (mat.content) {
+          $("wMaterial").value = mat.content;
+          WZ.d.material = mat.content;
+          if (mat.subject) {
+            const sel = $("wSubject");
+            for (let i = 0; i < sel.options.length; i++) {
+              if (sel.options[i].text.startsWith(mat.subject)) { sel.selectedIndex = i; break; }
+            }
+            WZ.d.subject = $("wSubject").value;
+          }
+          if (mat.filename) { $("wTitle").value = mat.filename.replace(/\.[^.]+$/, ''); WZ.d.title = $("wTitle").value; }
+          WZ.reached = 2;
+        }
+      }
+    } catch (_) {}
+  }
   $("wizTitle").textContent = readOnly ? "查看發布內容" : existing ? "修改發布內容" : "新發布";
   ["err1", "st2", "warn3", "st3", "st4", "err5"].forEach(id => $(id).replaceChildren());
-  WZ.reached = existing ? 5 : 1;
+  WZ.reached = Math.max(WZ.reached, existing ? 5 : 1);
   go("t-wizard");
-  showStep(readOnly ? 5 : 1);
+  showStep(readOnly ? 5 : (WZ.d.material ? 2 : 1));
 }
 function showStep(n) {
   WZ.step = n; WZ.reached = Math.max(WZ.reached, n);

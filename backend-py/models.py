@@ -5,6 +5,18 @@ from sqlalchemy.dialects.postgresql import UUID, JSONB
 from database import Base
 
 
+class MaterialEntity(Base):
+    __tablename__ = "materials"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    filename = Column(String(500), nullable=False)
+    subject = Column(String(50), nullable=True)
+    grade = Column(String(50), nullable=True)
+    content = Column(Text, nullable=True)
+    file_size = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+
 class ExamEntity(Base):
     __tablename__ = "exam_entities"
 

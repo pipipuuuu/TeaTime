@@ -159,3 +159,35 @@ export const ExamService = {
         return res.json();
     },
 };
+
+export const MaterialService = {
+    listMaterials: async () => {
+        const res = await fetch(`${API_BASE_URL}/materials`);
+        await handleResponse(res);
+        return res.json();
+    },
+
+    uploadMaterial: async (file, subject = '', grade = '') => {
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('subject', subject);
+        fd.append('grade', grade);
+        const res = await fetch(`${API_BASE_URL}/materials/upload`, {
+            method: 'POST',
+            body: fd,
+        });
+        await handleResponse(res);
+        return res.json();
+    },
+
+    getMaterialContent: async (id) => {
+        const res = await fetch(`${API_BASE_URL}/materials/${id}/content`);
+        await handleResponse(res);
+        return res.json();
+    },
+
+    deleteMaterial: async (id) => {
+        const res = await fetch(`${API_BASE_URL}/materials/${id}`, { method: 'DELETE' });
+        await handleResponse(res);
+    },
+};
