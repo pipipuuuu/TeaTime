@@ -24,12 +24,15 @@ async def compile_typst(request: Request):
         with open(src, "w", encoding="utf-8") as f:
             f.write(code)
 
-        result = subprocess.run(
-            [TYPST_CMD, "compile", src, out],
-            capture_output=True,
-            timeout=TYPST_TIMEOUT,
-            cwd=tmp,
-        )
+        try:
+            result = subprocess.run(
+                [TYPST_CMD, "compile", src, out],
+                capture_output=True,
+                timeout=TYPST_TIMEOUT,
+                cwd=tmp,
+            )
+        except FileNotFoundError:
+            raise HTTPException(status_code=503, detail="Typst CLI 未安裝，請先安裝 typst 指令")
         if result.returncode != 0:
             raise HTTPException(status_code=500, detail=f"Typst 編譯失敗：{result.stderr.decode()[:500]}")
         if not os.path.exists(out):
