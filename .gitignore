@@ -34,3 +34,7 @@ build/
 
 ### Local secrets (never commit) ###
 src/main/resources/application-local.properties
+
+### 教材大檔（超過 GitHub 100MB 限制）###
+**/*.zip
+康軒*/

@@ -36,7 +36,7 @@ function App() {
                     {currentView === 'upload' && <UploadView setCurrentView={setCurrentView} />}
                     {/* {currentView === 'dashboard' && <DashboardView setCurrentView={setCurrentView} />}
             {currentView === 'editor' && <EditorView />}
-            ...依此類推
+            ... 依此類推
           */}
                 </main>
             </div>
