@@ -479,7 +479,9 @@ const STATUS_LABEL = { upcoming: ["未開始", "info"], active: ["進行中", "g
 /* ======================================================================
    AI: a Cloudflare Worker running Workers AI, or the Claude API
    ====================================================================== */
-const CFG = Object.assign({ provider: "cloudflare", workerUrl: "", apiKey: "", model: "claude-opus-5-5" }, window.TUTOR_CONFIG || {});
+// The class Worker is the default, so a fresh clone works without config.js; blank values in config.js keep the default.
+const CFG = Object.assign({ provider: "cloudflare", workerUrl: "https://tutor.sapple0403.workers.dev", apiKey: "", model: "claude-opus-5-5" },
+  Object.fromEntries(Object.entries(window.TUTOR_CONFIG || {}).filter(([, v]) => v !== "")));
 const useClaude = () => CFG.provider === "claude";
 const hasAI = () => useClaude() ? !!CFG.apiKey : !!CFG.workerUrl;
 async function askAI(opts) { return useClaude() ? askClaude(opts) : askWorker(opts); }
@@ -796,11 +798,33 @@ function openWizard(existing, readOnly) {
   WZ.plansFor = existing ? JSON.stringify(existing.questions) : "";
   $("wStart").value = toLocalInput(WZ.d.start); $("wEnd").value = toLocalInput(WZ.d.end);
   $("wSubject").value = WZ.d.subject; $("wMaterial").value = WZ.d.material; $("wTitle").value = WZ.d.title;
+  // ── 教材庫橋接：若 localStorage 有注入的教材，自動填入並跳到教材步驟 ──
+  if (!existing) {
+    try {
+      const injected = localStorage.getItem('teatime_ai_material');
+      if (injected) {
+        const mat = JSON.parse(injected);
+        if (mat.content) {
+          $("wMaterial").value = mat.content;
+          WZ.d.material = mat.content;
+          if (mat.subject) {
+            const sel = $("wSubject");
+            for (let i = 0; i < sel.options.length; i++) {
+              if (sel.options[i].text.startsWith(mat.subject)) { sel.selectedIndex = i; break; }
+            }
+            WZ.d.subject = $("wSubject").value;
+          }
+          if (mat.filename) { $("wTitle").value = mat.filename.replace(/\.[^.]+$/, ''); WZ.d.title = $("wTitle").value; }
+          WZ.reached = 2;
+        }
+      }
+    } catch (_) {}
+  }
   $("wizTitle").textContent = readOnly ? "查看發布內容" : existing ? "修改發布內容" : "新發布";
   ["err1", "st2", "warn3", "st3", "st4", "err5"].forEach(id => $(id).replaceChildren());
-  WZ.reached = existing ? 5 : 1;
+  WZ.reached = Math.max(WZ.reached, existing ? 5 : 1);
   go("t-wizard");
-  showStep(readOnly ? 5 : 1);
+  showStep(readOnly ? 5 : (WZ.d.material ? 2 : 1));
 }
 function showStep(n) {
   WZ.step = n; WZ.reached = Math.max(WZ.reached, n);

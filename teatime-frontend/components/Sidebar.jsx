@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Database, UploadCloud, Layout, Settings, ChevronDown, Sliders, GraduationCap } from 'lucide-react';
+import { Database, UploadCloud, Layout, Settings, ChevronDown, Sliders, GraduationCap, BookOpen } from 'lucide-react';
 
 const LS_KEY = 'teatime_export_settings';
 
@@ -29,6 +29,7 @@ function patchExportField(key, value) {
 
 export default function Sidebar({ currentView, setCurrentView }) {
     const navItems = [
+        { id: 'materials', icon: BookOpen,        label: '教材庫',     desc: '管理課本講義' },
         { id: 'upload',    icon: UploadCloud,    label: '智能出題',   desc: 'AI 命題' },
         { id: 'dashboard', icon: Database,       label: '個人題庫',   desc: '瀏覽與管理' },
         { id: 'editor',    icon: Layout,         label: 'Typst 排版', desc: '美化出卷' },

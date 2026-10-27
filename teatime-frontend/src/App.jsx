@@ -4,6 +4,7 @@ import Sidebar from '../components/Sidebar';
 import UploadView from '../components/UploadView';
 import DashboardView from '../components/DashboardView';
 import TemplateEditorView from '../components/TemplateEditorView';
+import MaterialsView from '../components/MaterialsView';
 import EditorView from './views/EditorView';
 import AiTutorView from './views/AiTutorView';
 
@@ -65,7 +66,10 @@ function App() {
                     currentView === 'editor' || currentView === 'template' || currentView === 'ai-tutor'
                         ? 'overflow-hidden'
                         : 'overflow-auto p-4 sm:p-6'
-                }`}>
+                }`} key={currentView}>
+                    {currentView === 'materials' && (
+                        <MaterialsView />
+                    )}
                     {currentView === 'upload' && (
                         <UploadView setCurrentView={setCurrentView} />
                     )}

@@ -9,7 +9,8 @@
 //   "claude"    ：直接呼叫 Claude API（付費），apiKey 填 Claude API Key
 //                 注意：放在這裡的 Key 會被任何能打開這個網頁的人看到，只適合自己測試。
 //
-// 兩個都留空時，系統會使用示範模式。
+// 沒有 config.js 或 workerUrl 留空時，會使用班上共用的 Worker（寫在 index.html 裡），不用設定就能連上 AI。
+// 想用自己的 Worker 才需要填 workerUrl。
 //
 // voice 決定助教的聲音：
 //   "cloud"  ：透過 Worker 使用 Azure 雲端語音，比較像真人（設定方式見 cloudflare/設定教學.md 第 7 步）

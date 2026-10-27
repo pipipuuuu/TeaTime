@@ -25,7 +25,7 @@ function App() {
                     </h1>
                     <div className="flex items-center space-x-4">
             <span className="text-sm text-[#8299A8] border border-[#8299A8] px-3 py-1 rounded-full font-sans">
-              李老師 (國文/數學)
+              王老師 (國文/數學)
             </span>
                         <Settings className="w-5 h-5 text-[#B3B0A6] cursor-pointer hover:text-[#5D5963] transition-colors" />
                     </div>

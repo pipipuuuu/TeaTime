@@ -1,12 +1,98 @@
-import React from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { BookOpen, X } from 'lucide-react';
+import { MaterialService } from '../../services/api.js';
 
 export default function AiTutorView() {
+    const [materials, setMaterials]         = useState([]);
+    const [selectedId, setSelectedId]       = useState('');
+    const [selectedMat, setSelectedMat]     = useState(null);
+    const [injected, setInjected]           = useState(false);
+    const iframeRef                         = useRef(null);
+
+    useEffect(() => {
+        MaterialService.listMaterials().then(setMaterials).catch(() => {});
+    }, []);
+
+    const inject = useCallback(async (id) => {
+        if (!id) {
+            setSelectedMat(null);
+            setInjected(false);
+            try { localStorage.removeItem('teatime_ai_material'); } catch (_) {}
+            return;
+        }
+        try {
+            const full = await MaterialService.getMaterialContent(id);
+            setSelectedMat(full);
+            localStorage.setItem('teatime_ai_material', JSON.stringify({
+                content: full.content,
+                subject: full.subject || '',
+                filename: full.filename,
+            }));
+            setInjected(true);
+            // 重新載入 iframe 讓它讀到 localStorage
+            if (iframeRef.current) {
+                iframeRef.current.src = iframeRef.current.src;
+            }
+        } catch (e) {
+            console.error('教材載入失敗', e);
+        }
+    }, []);
+
+    const handleChange = (e) => {
+        const id = e.target.value;
+        setSelectedId(id);
+        inject(id);
+    };
+
+    const clear = () => {
+        setSelectedId('');
+        inject('');
+        setInjected(false);
+    };
+
     return (
-        <iframe
-            src="/ai-tutor/index.html"
-            className="w-full h-full border-0"
-            title="課後 AI 助教"
-            allow="microphone"
-        />
+        <div className="flex flex-col h-full">
+            {/* 教材選擇器列 */}
+            {materials.length > 0 && (
+                <div className="flex-shrink-0 bg-white border-b border-[#E8E6E1] px-4 py-2.5 flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-[#8299A8] flex-shrink-0" />
+                    <span className="text-xs text-[#8299A8] font-sans font-medium whitespace-nowrap">教材：</span>
+                    <select
+                        value={selectedId}
+                        onChange={handleChange}
+                        className="flex-1 min-w-0 text-xs font-sans border border-[#E8E6E1] rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-[#8299A8] bg-white text-[#5D5963]"
+                    >
+                        <option value="">— 不指定教材 —</option>
+                        {materials.map(m => (
+                            <option key={m.id} value={m.id}>
+                                {m.filename}{m.subject ? ` [${m.subject}]` : ''}{m.grade ? ` ${m.grade}` : ''}
+                            </option>
+                        ))}
+                    </select>
+                    {injected && selectedMat && (
+                        <>
+                            <span className="text-xs text-[#9CB39E] font-sans whitespace-nowrap hidden sm:inline">
+                                ✓ 已載入
+                            </span>
+                            <button
+                                onClick={clear}
+                                className="p-1 rounded text-[#B3B0A6] hover:text-red-400 transition-colors flex-shrink-0"
+                                title="清除教材"
+                            >
+                                <X className="w-3.5 h-3.5" />
+                            </button>
+                        </>
+                    )}
+                </div>
+            )}
+
+            <iframe
+                ref={iframeRef}
+                src="/ai-tutor/index.html"
+                className="flex-1 border-0 w-full"
+                title="課後 AI 助教"
+                allow="microphone"
+            />
+        </div>
     );
 }

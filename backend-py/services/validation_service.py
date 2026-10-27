@@ -1,0 +1,110 @@
+import json
+import re
+from typing import Dict, Any
+from dataclasses import dataclass
+
+VALID_SINGLE = {"A", "B", "C", "D"}
+VALID_OPTION_LETTERS = {"A", "B", "C", "D", "E"}
+
+
+@dataclass
+class ValidationResult:
+    is_valid: bool
+    confidence_level: str
+    feedback_message: str
+
+
+def _extract_json(text: str) -> str:
+    if not text:
+        return "{}"
+    clean = re.sub(r"(?s)```(?:json)?\s*", "", text).strip()
+    start = clean.find("{")
+    end = clean.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return clean[start : end + 1]
+    return clean
+
+
+def _fail(msg: str) -> ValidationResult:
+    return ValidationResult(is_valid=False, confidence_level="Needs Human Review", feedback_message=msg)
+
+
+def _ok_or_warning(node: Dict) -> ValidationResult:
+    has_exp = bool(node.get("explanation", "").strip())
+    if not has_exp:
+        return ValidationResult(is_valid=True, confidence_level="Needs Human Review", feedback_message="題目結構正確，但缺少解析說明，建議補充。")
+    return ValidationResult(is_valid=True, confidence_level="High Confidence", feedback_message="題目結構完整。")
+
+
+class ValidationPipelineService:
+
+    def run_pipeline(self, generated: str, q_type: str) -> ValidationResult:
+        if not generated or not generated.strip():
+            return _fail("AI 未回傳任何內容")
+        try:
+            node = json.loads(_extract_json(generated))
+        except Exception as e:
+            return _fail(f"AI 回傳內容無法解析為 JSON：{e}")
+
+        if not node.get("stem", "").strip():
+            return _fail("缺少題幹（stem）欄位")
+
+        validators = {
+            "multiple": self._validate_multiple,
+            "fill": self._validate_fill,
+            "calculation": self._validate_calculation,
+            "short": self._validate_short,
+        }
+        return validators.get(q_type, self._validate_single)(node)
+
+    def _validate_single(self, node: Dict) -> ValidationResult:
+        opts = node.get("options", [])
+        if not isinstance(opts, list) or len(opts) != 4:
+            return _fail("單選題 options 須為恰好 4 個元素的陣列")
+        if any(not str(o).strip() for o in opts):
+            return _fail("選項內容不能為空")
+        answer = str(node.get("answer", "")).strip().upper()
+        if answer not in VALID_SINGLE:
+            return _fail(f"單選題 answer 必須是 A/B/C/D，目前值：{answer}")
+        return _ok_or_warning(node)
+
+    def _validate_multiple(self, node: Dict) -> ValidationResult:
+        opts = node.get("options", [])
+        if not isinstance(opts, list) or not (4 <= len(opts) <= 5):
+            return _fail("多選題 options 須為 4 或 5 個元素的陣列")
+        if any(not str(o).strip() for o in opts):
+            return _fail("選項內容不能為空")
+        answers = node.get("answers", [])
+        if not isinstance(answers, list) or not (2 <= len(answers) <= 4):
+            return _fail("多選題 answers 須為 2–4 個字母的陣列")
+        for a in answers:
+            if str(a).strip().upper() not in VALID_OPTION_LETTERS:
+                return _fail(f"多選題答案字母無效：{a}")
+        return _ok_or_warning(node)
+
+    def _validate_fill(self, node: Dict) -> ValidationResult:
+        stem = node.get("stem", "")
+        blank_count = stem.count("___")
+        if blank_count == 0:
+            return _fail("填充題 stem 中未找到 ___ 填空符號")
+        answers = node.get("answers", [])
+        if not isinstance(answers, list) or len(answers) == 0:
+            return _fail("填充題 answers 不能為空")
+        if len(answers) != blank_count:
+            return _fail(f"填充題 answers 數量（{len(answers)}）與 stem 中填空數（{blank_count}）不符")
+        return _ok_or_warning(node)
+
+    def _validate_calculation(self, node: Dict) -> ValidationResult:
+        if not node.get("solution_steps", "").strip():
+            return _fail("計算題缺少 solution_steps 欄位")
+        if not node.get("answer", "").strip():
+            return _fail("計算題缺少 answer 欄位")
+        return _ok_or_warning(node)
+
+    def _validate_short(self, node: Dict) -> ValidationResult:
+        if not node.get("model_answer", "").strip():
+            return _fail("簡答題缺少 model_answer 欄位")
+        pts = node.get("scoring_points", [])
+        if not isinstance(pts, list) or len(pts) == 0:
+            return _fail("簡答題 scoring_points 不能為空")
+        return _ok_or_warning(node)

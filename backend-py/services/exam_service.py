@@ -1,0 +1,311 @@
+import json
+import re
+import uuid
+import logging
+from typing import List, Optional, Callable, Tuple
+from datetime import datetime
+from sqlalchemy.orm import Session
+
+from models import ExamEntity
+from schemas import ExamGenerateReq, ExamUpdateReq, QuestionTypeEntry
+from services.ai_service import AIService
+from services.prompt_service import PromptService
+from services.validation_service import ValidationPipelineService, ValidationResult
+
+logger = logging.getLogger(__name__)
+
+MAX_RETRIES = 2
+MAX_QUESTIONS = 30
+BATCH_SIZE = 10
+
+
+class ExamService:
+    def __init__(self):
+        self.ai = AIService()
+        self.prompt = PromptService()
+        self.validator = ValidationPipelineService()
+
+    # ── 公開 API ─────────────────────────────────────────────────────────────
+
+    def get_all_exams(self, db: Session) -> List[ExamEntity]:
+        return db.query(ExamEntity).order_by(ExamEntity.created_at.desc()).all()
+
+    def get_exam_by_id(self, exam_id: uuid.UUID, db: Session) -> ExamEntity:
+        exam = db.query(ExamEntity).filter(ExamEntity.id == exam_id).first()
+        if not exam:
+            raise ValueError("題目不存在")
+        return exam
+
+    def generate_and_save(self, req: ExamGenerateReq, db: Session) -> List[ExamEntity]:
+        results: List[ExamEntity] = []
+        self._do_generate(req, results, lambda cur, tot: None, db)
+        return results
+
+    def generate_with_progress(
+        self,
+        req: ExamGenerateReq,
+        progress_cb: Callable[[str, dict], None],
+        db: Session,
+    ):
+        results: List[ExamEntity] = []
+        try:
+            def on_progress(cur: int, tot: int):
+                progress_cb("progress", {"current": cur, "total": tot})
+
+            self._do_generate(req, results, on_progress, db)
+            progress_cb("done", {"saved": len(results)})
+        except Exception as e:
+            progress_cb("error", {"message": str(e)})
+
+    def update_exam(self, exam_id: uuid.UUID, req: ExamUpdateReq, db: Session) -> ExamEntity:
+        exam = self.get_exam_by_id(exam_id, db)
+        if req.title is not None:
+            exam.title = req.title
+        if req.bloomLevel is not None:
+            exam.bloom_level = req.bloomLevel
+        if req.difficultyLevel is not None:
+            exam.difficulty_level = req.difficultyLevel
+        if req.content is not None:
+            exam.content = req.content
+        exam.updated_at = datetime.now()
+        db.commit()
+        db.refresh(exam)
+        return exam
+
+    def delete_exam(self, exam_id: uuid.UUID, db: Session):
+        exam = self.get_exam_by_id(exam_id, db)
+        db.delete(exam)
+        db.commit()
+
+    def suggest_improvement(self, exam_id: uuid.UUID, db: Session) -> str:
+        exam = self.get_exam_by_id(exam_id, db)
+        q_type = exam.question_type or "single"
+        ans = exam.answer_text
+        if q_type == "multiple" and exam.answers_data:
+            ans = "、".join(exam.answers_data)
+        return self.ai.suggest_improvement(
+            q_type, exam.stem_text, exam.options_data, ans, exam.explanation_text
+        )
+
+    # ── 核心生成邏輯 ─────────────────────────────────────────────────────────
+
+    def _do_generate(
+        self,
+        req: ExamGenerateReq,
+        results: List[ExamEntity],
+        callback: Callable[[int, int], None],
+        db: Session,
+    ):
+        types = self._resolve_types(req)
+        total = min(sum(e.count for e in types), MAX_QUESTIONS)
+        batch_id = uuid.uuid4()
+        global_idx = 0
+
+        for type_entry in types:
+            remaining = type_entry.count
+            if remaining <= 0:
+                continue
+            q_type = type_entry.type or "single"
+            batch_start = 1
+
+            while remaining > 0:
+                if global_idx >= MAX_QUESTIONS:
+                    return
+                batch_count = min(remaining, min(BATCH_SIZE, MAX_QUESTIONS - global_idx))
+
+                batch_responses = self._batch_with_retry(req, q_type, batch_start, batch_count, global_idx + 1)
+
+                for ai_response in batch_responses:
+                    global_idx += 1
+                    if self._is_mock(ai_response):
+                        logger.warning("第 %d 題為 mock，略過", global_idx)
+                        callback(global_idx, total)
+                        continue
+
+                    validation = self.validator.run_pipeline(ai_response, q_type)
+                    exam = self._build_exam(req, ai_response, validation, q_type, type_entry.points, global_idx, total, batch_id)
+                    db.add(exam)
+                    db.commit()
+                    db.refresh(exam)
+                    results.append(exam)
+                    callback(global_idx, total)
+                    logger.info("已儲存第 %d/%d 題（%s）", global_idx, total, q_type)
+                    if global_idx >= MAX_QUESTIONS:
+                        return
+
+                remaining -= batch_count
+                batch_start += batch_count
+
+    def _batch_with_retry(
+        self, req: ExamGenerateReq, q_type: str, batch_start: int, count: int, global_start: int
+    ) -> List[str]:
+        system_prompt = self.prompt.build_system_prompt(req.subject or "", req.grade or "", q_type)
+        batch_schema = self.prompt.get_batch_schema(q_type)
+
+        for attempt in range(MAX_RETRIES + 1):
+            user_prompt = self.prompt.build_batch_user_prompt(
+                req.subject or "", req.grade or "", req.topic or "",
+                count, req.documentContext, q_type, req.difficultyLevel, req.bloomTarget,
+            )
+            raw = self.ai.generate_batch(
+                system_prompt, user_prompt,
+                req.subject or "", req.topic or "", global_start, count, q_type, batch_schema,
+            )
+            parsed = self._parse_batch(raw)
+            if parsed:
+                if attempt > 0:
+                    logger.info("批次第 %d 次嘗試成功", attempt + 1)
+                while len(parsed) < count:
+                    parsed.append(parsed[-1])
+                return parsed[:count]
+            logger.warning("批次解析失敗（%d/%d）", attempt + 1, MAX_RETRIES + 1)
+
+        logger.warning("批次全數失敗，改用逐題模式補救")
+        return self._fallback_single(req, q_type, batch_start, count, global_start)
+
+    def _fallback_single(
+        self, req: ExamGenerateReq, q_type: str, batch_start: int, count: int, global_start: int
+    ) -> List[str]:
+        system_prompt = self.prompt.build_system_prompt(req.subject or "", req.grade or "", q_type)
+        schema = self.prompt.get_response_schema(q_type)
+        results = []
+        for i in range(count):
+            user_prompt = self.prompt.build_user_prompt(
+                req.subject or "", req.grade or "", req.topic or "",
+                batch_start + i, req.documentContext, q_type, req.difficultyLevel, req.bloomTarget,
+            )
+            raw = self.ai.generate_question(
+                system_prompt, user_prompt,
+                req.subject or "", req.topic or "", global_start + i, q_type, schema,
+            )
+            results.append(raw)
+        return results
+
+    def _parse_batch(self, raw: str) -> List[str]:
+        try:
+            clean = self._extract_json(raw)
+            data = json.loads(clean)
+            arr = data.get("questions", [])
+            if not isinstance(arr, list) or not arr:
+                return []
+            return [json.dumps(q, ensure_ascii=False) for q in arr]
+        except Exception as e:
+            logger.warning("批次 JSON 解析失敗：%s", e)
+            return []
+
+    # ── ExamEntity 建構 ──────────────────────────────────────────────────────
+
+    def _build_exam(
+        self,
+        req: ExamGenerateReq,
+        ai_response: str,
+        validation: ValidationResult,
+        q_type: str,
+        points: int,
+        batch_order: int,
+        total_count: int,
+        batch_id: uuid.UUID,
+    ) -> ExamEntity:
+        exam = ExamEntity()
+        exam.id = uuid.uuid4()
+        exam.subject = req.subject
+        exam.grade = req.grade
+        exam.topic = req.topic
+        exam.question_count = total_count
+        exam.bloom_level = self._resolve_bloom(req)
+        exam.difficulty_level = req.difficultyLevel if req.difficultyLevel > 0 else 2
+        exam.question_type = q_type
+        exam.points = points if points > 0 else 5
+        exam.batch_order = batch_order
+        exam.batch_id = batch_id
+        exam.is_valid = validation.is_valid
+
+        try:
+            json_str = self._extract_json(ai_response)
+            node = json.loads(json_str)
+
+            exam.stem_text = node.get("stem", "").strip() or None
+            exam.explanation_text = node.get("explanation", "").strip() or None
+
+            if q_type == "multiple":
+                exam.options_data = node.get("options")
+                exam.answers_data = node.get("answers")
+                if exam.answers_data:
+                    exam.answer_text = ",".join(exam.answers_data)
+            elif q_type == "fill":
+                exam.answers_data = node.get("answers")
+                if exam.answers_data:
+                    exam.answer_text = "；".join(exam.answers_data)
+            elif q_type == "calculation":
+                exam.answer_text = node.get("answer", "").strip() or None
+            elif q_type == "short":
+                exam.answer_text = node.get("model_answer", "").strip() or None
+            else:
+                exam.options_data = node.get("options")
+                exam.answer_text = node.get("answer", "").strip() or None
+
+            exam.title = self._build_title(req, q_type, batch_order, exam.stem_text)
+            exam.content = node
+
+        except Exception as e:
+            logger.error("解析 AI JSON 失敗（題號=%d）：%s", batch_order, e)
+            exam.title = f"{req.topic} {req.subject} {self.prompt.type_label(q_type)} #{batch_order}"
+            exam.content = {"rawContent": ai_response}
+
+        exam.feedback_log = [{
+            "isValid": validation.is_valid,
+            "confidenceLevel": validation.confidence_level,
+            "feedbackMessage": validation.feedback_message,
+        }]
+        return exam
+
+    # ── 工具方法 ─────────────────────────────────────────────────────────────
+
+    def _resolve_types(self, req: ExamGenerateReq) -> List[QuestionTypeEntry]:
+        if req.questionTypes:
+            return req.questionTypes
+        entry = QuestionTypeEntry(type="single", count=max(1, min(req.questionCount, MAX_QUESTIONS)), points=5)
+        return [entry]
+
+    def _resolve_bloom(self, req: ExamGenerateReq) -> str:
+        if req.bloomTarget:
+            return req.bloomTarget
+        topic = req.topic or ""
+        if any(k in topic for k in ["定義", "概念", "名詞"]):
+            return "記憶"
+        if any(k in topic for k in ["理解", "說明", "解釋"]):
+            return "理解"
+        if any(k in topic for k in ["分析", "比較", "對比"]):
+            return "分析"
+        if any(k in topic for k in ["評估", "評鑑", "判斷"]):
+            return "評鑑"
+        if any(k in topic for k in ["創作", "設計", "創造"]):
+            return "創作"
+        return "應用"
+
+    def _build_title(self, req: ExamGenerateReq, q_type: str, order: int, stem: Optional[str]) -> str:
+        label = self.prompt.type_label(q_type)
+        if stem and len(stem) > 20:
+            preview = stem[:20] + "…"
+        elif stem:
+            preview = stem
+        else:
+            preview = ""
+        if preview:
+            return f"[{label}] {preview}"
+        return f"{req.topic} {req.subject} {label} #{order}"
+
+    def _extract_json(self, text: str) -> str:
+        if not text:
+            return "{}"
+        clean = re.sub(r"(?s)```(?:json)?\s*", "", text).strip()
+        start = clean.find("{")
+        end = clean.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            return clean[start : end + 1]
+        return clean
+
+    def _is_mock(self, response: str) -> bool:
+        if not response:
+            return True
+        return "_isDemo" in response or "Mock 示範題" in response
