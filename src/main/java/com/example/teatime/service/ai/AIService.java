@@ -171,7 +171,7 @@ public class AIService {
             turn.putArray("parts").addObject().put("text", userPrompt);
 
             ObjectNode genConfig = body.putObject("generationConfig");
-            genConfig.put("maxOutputTokens", 8192);
+            genConfig.put("maxOutputTokens", 32768);
             genConfig.put("temperature", 0.75);
             genConfig.put("topP", 0.95);
 

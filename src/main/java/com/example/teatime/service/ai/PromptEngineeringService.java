@@ -17,6 +17,185 @@ public class PromptEngineeringService {
 
     private final ObjectMapper mapper = new ObjectMapper();
 
+    // ── 各科專屬子題型：{ 顯示名稱, 出題指示 } ─────────────────────────────
+    private static final java.util.Map<String, String[]> SUB_TYPES = java.util.Map.ofEntries(
+        java.util.Map.entry("zh_annotation", new String[]{ "注釋題",
+            "每題為國文「注釋」：從課文或文言文中取一句，以「」標出其中一個重要字詞，題幹格式如：「句子」中「字詞」的意思：___ 。"
+            + "answers 為該字詞的正確解釋（簡潔白話）。\n" }),
+        java.util.Map.entry("zh_correction", new String[]{ "改錯字題",
+            "每題為國文「改錯字」：給一個恰含 1 個錯別字的句子，題幹格式為：「句子」錯字：___ 應改為：___ 。"
+            + "answers 依序為錯字、正確字；錯字應為常見的同音或形近誤用。\n" }),
+        java.util.Map.entry("zh_phonetic", new String[]{ "字音字形題",
+            "每題為國文「字音字形」：給一個句子，句中一個字改以注音呈現（要求寫出國字），或以「」標出一個字（要求寫出注音），該處以 ___ 作答。"
+            + "answers 為正確國字或注音（注音須含聲調）；優先選易混淆的字音字形。\n" }),
+        java.util.Map.entry("zh_poem", new String[]{ "翻譯詩句題",
+            "每題為國文「翻譯詩句」：提供一至兩句古典詩詞或文言文（註明出處），要求學生翻譯成通順白話文。"
+            + "answer 為參考譯文，評分要點列出關鍵字詞的正確解釋。\n" }),
+        java.util.Map.entry("zh_reading", new String[]{ "閱讀測驗題",
+            "每題為國文「閱讀測驗」：題幹先附一段約 100–200 字的短文（文言或白話，註明出處或標示改寫），再提出一個理解問題（主旨、文意、寫作手法或推論）。\n" }),
+        java.util.Map.entry("en_translate", new String[]{ "整句式翻譯題",
+            "每題為英文「整句式翻譯」：題幹給一個中文句子，要求學生翻譯成完整、文法正確的英文句子，須用到主題相關的單字或句型。"
+            + "answer 為參考英文譯句（可列可接受的替代說法），評分要點列出關鍵單字與文法結構。\n" }),
+        java.util.Map.entry("en_grammar", new String[]{ "文法單選題",
+            "每題為英文「文法單選」：題幹為一個以 ___ 標示空格的英文句子，四個選項為同一字詞的不同文法形式（時態、詞性、介係詞、子句等），考點聚焦文法；選項以英文呈現。\n" }),
+        java.util.Map.entry("en_cloze", new String[]{ "克漏字題",
+            "每題為英文「克漏字」：題幹先附一段約 60–100 字的英文短文，文中以 (1) 標示一個空格，再問該空格應填入何者；四個選項為英文單字或片語，須依上下文語意與文法判斷。\n" }),
+        java.util.Map.entry("en_reading", new String[]{ "閱讀測驗題",
+            "每題為英文「閱讀測驗」：題幹先附一段約 100–150 字的英文短文，再提出一個英文理解問題（主旨、細節、推論或字義），四個選項以英文呈現。\n" }),
+        java.util.Map.entry("en_initial", new String[]{ "字首單字填空題",
+            "每題為英文「字首提示單字填空」：題幹為一個英文句子，其中一個目標單字只給第一個字母，其餘以 ___ 表示（例如：She is very k___ to everyone.），可在句末括號附中文提示。"
+            + "answers 為完整單字（含字首）。每題只有一個 ___ 。\n" }),
+        java.util.Map.entry("en_guided", new String[]{ "依提示作答題",
+            "每題為英文「依提示作答」，從以下四種中擇一出題，同一批題目請輪流使用不同種類：\n"
+            + "  (1) 句子重組：給打散的字詞，以 / 分隔、句尾標點附在最後一個字詞上，例如：teacher. / I'm / a / not / junior high school，要求重組成正確句子；\n"
+            + "  (2) 句型改寫：給一個英文句子，括號註明要改成的句型，例如（改為疑問句）、（改為否定句）、（改為過去式）；\n"
+            + "  (3) 造原問句：給一個答句，例如：There're my grandma's pigs.（造原問句），要求寫出能得到此答句的問句；\n"
+            + "  (4) 改正句子錯誤：給一個恰含 1–2 處文法錯誤的英文句子，要求寫出改正後的完整句子。\n"
+            + "題幹開頭以【句子重組】【句型改寫】【造原問句】【改正錯誤】標示種類。answer 為完整正確英文句子（含標點與大小寫），"
+            + "評分要點列出關鍵文法點（字序、助動詞、時態、主詞動詞一致等）。\n" })
+    );
+
+    // ── 題組類型：{ 顯示名稱, 題材與小題指示 } ─────────────────────────────
+    private static final java.util.Map<String, String[]> GROUP_TYPES = java.util.Map.ofEntries(
+        java.util.Map.entry("zh_reading_group", new String[]{ "閱讀題組",
+            "context 放一段約 150–300 字、適合該年級的文言文或白話文（註明出處；若為自行改寫請標示「改寫」）。"
+            + "小題考字詞意義、文意理解、寫作手法與主旨；簡答題可要求翻譯指定句子或說明文意。" }),
+        java.util.Map.entry("zh_poem_group", new String[]{ "詩詞賞析題組",
+            "context 放一首適合該年級的古典詩詞全文，並註明作者與篇名。"
+            + "小題考字詞、意境、修辭與情感；簡答題請學生將指定詩句翻譯成白話文，model_answer 為參考譯文。" }),
+        java.util.Map.entry("en_reading_group", new String[]{ "閱讀測驗",
+            "context 放一篇約 120–200 字、符合該年級程度的英文短文（可加標題）。"
+            + "小題以英文命題，分別考主旨、細節、推論、字義，選項以英文呈現，各小題考點不得重複。" }),
+        java.util.Map.entry("en_cloze_group", new String[]{ "克漏字",
+            "context 放一篇符合該年級程度的英文短文，文中依序以 (1)、(2)、(3)… 標示空格，空格數必須等於小題數。"
+            + "第 n 小題對應空格 (n)，stem 寫「第 (n) 格應填入：」，選項為英文單字或片語，考字彙、文法與上下文語意。" }),
+        java.util.Map.entry("en_guided_group", new String[]{ "依提示連續作答",
+            "context 放本題組的原始材料，例如以 / 分隔的打散字詞（teacher. / I'm / a / not / junior high school）。"
+            + "小題須連續：第 1 小題直接對材料作答（例如句子重組）；之後每一小題都以前一小題的正確答案為基礎繼續改寫"
+            + "（例如：請將上題答案改為疑問句、改為否定句、改為過去式、依上題答句造原問句）。"
+            + "每小題 stem 清楚寫出要求，model_answer 為完整英文句子（含標點與大小寫）。" }),
+        java.util.Map.entry("math_scenario_group", new String[]{ "情境題組",
+            "context 撰寫一個貼近生活的情境，包含解題所需的全部數據。"
+            + "小題由淺入深，後面的小題可以使用前面小題的結果；計算題 solution_steps 須完整列式。" }),
+        java.util.Map.entry("sci_experiment_group", new String[]{ "實驗／數據題組",
+            "context 描述一個實驗（目的、器材、步驟、結果），或以文字表格呈現一組觀察數據（例如「時間(分)｜溫度(°C)」），不要使用圖片。"
+            + "小題考實驗設計、操縱與控制變因、數據判讀與推論。" }),
+        java.util.Map.entry("soc_source_group", new String[]{ "資料判讀題組",
+            "context 提供一段史料、以文字表格呈現的統計資料，或地圖情境的文字描述，註明出處或標示為改寫，不要使用圖片。"
+            + "小題考資料判讀、因果推論與相關概念。" })
+    );
+
+    public String groupLabel(String groupType) {
+        String[] g = groupType != null ? GROUP_TYPES.get(groupType) : null;
+        return g != null ? g[0] : "題組";
+    }
+
+    public String buildGroupSystemPrompt(String subject, String grade) {
+        return String.format(
+            "你是一位台灣%s%s的資深命題教師，擅長仿照歷屆會考、學測風格設計題組。\n"
+            + "題組由一段共用題材（context）與數個小題（questions）組成，所有小題都必須依據題材作答，彼此考點不重複。\n"
+            + "只輸出符合指定 JSON 格式的內容，不要附加任何說明文字。", grade, subject);
+    }
+
+    public String buildGroupUserPrompt(String subject, String grade, String topic, String groupType,
+                                       java.util.List<String> itemTypes, String documentContext,
+                                       String bloomTarget) {
+        return buildGroupUserPrompt(subject, grade, topic, groupType, null, null,
+                itemTypes, documentContext, bloomTarget);
+    }
+
+    /** 題組名稱：有專屬題組寫法用其名稱，否則用大題名稱加「題組」 */
+    public String groupLabel(String groupType, String title) {
+        if (groupType != null && GROUP_TYPES.containsKey(groupType)) return groupLabel(groupType);
+        return (title != null && !title.isBlank()) ? title + "題組" : "題組";
+    }
+
+    /**
+     * 任何題型都可以出成題組：
+     *   有專屬題組寫法（groupType）→ 使用專屬題材指示；
+     *   沒有 → 通用題材（短文／對話／情境／資料），並套用該題型（subType）原本的出題規則。
+     */
+    public String buildGroupUserPrompt(String subject, String grade, String topic, String groupType,
+                                       String subType, String title,
+                                       java.util.List<String> itemTypes, String documentContext,
+                                       String bloomTarget) {
+        String[] g = groupType != null ? GROUP_TYPES.get(groupType) : null;
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format("請為%s%s學生出一個「%s」，主題為「%s」。\n",
+                grade, subject, groupLabel(groupType, title), topic));
+        if (g != null) {
+            sb.append(g[1]).append("\n");
+        } else {
+            sb.append("context 撰寫一段與主題相關、適合該年級程度的共用題材（短文、對話、生活情境或資料，依題型選擇最合適的形式），"
+                    + "所有小題都必須依據此題材作答，彼此考點不重複。\n");
+            String rule = subTypeInstruction(subType);
+            if (!rule.isBlank()) {
+                sb.append("每個小題沿用以下出題規則，但題材改由 context 提供（小題中不要再另附短文）：\n")
+                  .append(rule);
+            }
+        }
+        if (bloomTarget != null && !bloomTarget.isBlank())
+            sb.append("目標認知層次：").append(bloomTarget).append("\n");
+
+        sb.append(String.format("\n先把共用題材寫在 context，再依序出以下 %d 個小題放進 questions 陣列（數量與順序必須完全一致）：\n",
+                itemTypes.size()));
+        for (int i = 0; i < itemTypes.size(); i++) {
+            sb.append(String.format("  第 %d 小題：%s（type 填 \"%s\"）\n",
+                    i + 1, typeLabel(itemTypes.get(i)), itemTypes.get(i)));
+        }
+        sb.append("\n各題型欄位規則：\n")
+          .append("‧ single：options 為 4 個字串，依序以 A. / B. / C. / D. 開頭；answer 填單一字母\n")
+          .append("‧ multiple：options 為 4–5 個選項；answers 為 2–4 個正確選項字母\n")
+          .append("‧ fill：stem 以 ___ 標示每個填空；answers 陣列依序對應每個 ___\n")
+          .append("‧ calculation：solution_steps 逐步列式計算；answer 為最終答案（含單位）\n")
+          .append("‧ short：model_answer 為完整參考答案；scoring_points 為評分要點陣列\n")
+          .append("‧ 每個小題都要有 explanation，說明答案依據（引用題材中的內容）\n")
+          .append("‧ 小題的 stem 不要重複貼上題材全文，直接針對題材發問（可引用段落、句子或數據）\n");
+
+        if (documentContext != null && !documentContext.isBlank()) {
+            String trimmed = documentContext.length() > 3000
+                    ? documentContext.substring(0, 3000) + "…（節錄）"
+                    : documentContext;
+            sb.append("\n【講義內容節錄，請依此設計題材與題目】\n").append(trimmed).append("\n");
+        }
+        return sb.toString();
+    }
+
+    /** 題組 schema：{ context, questions: [ 各題型欄位的聯集 ] } */
+    public ObjectNode getGroupResponseSchema() {
+        ObjectNode item = obj();
+        ObjectNode ip = item.putObject("properties");
+        str(ip, "type");
+        str(ip, "stem");
+        strArray(ip, "options");
+        str(ip, "answer");
+        strArray(ip, "answers");
+        str(ip, "solution_steps");
+        str(ip, "model_answer");
+        strArray(ip, "scoring_points");
+        str(ip, "explanation");
+        required(item, "type", "stem", "explanation");
+
+        ObjectNode schema = obj();
+        ObjectNode props = schema.putObject("properties");
+        str(props, "context");
+        ObjectNode arr = props.putObject("questions");
+        arr.put("type", "array");
+        arr.set("items", item);
+        required(schema, "context", "questions");
+        return schema;
+    }
+
+    private String resolveLabel(String questionType, String subType) {
+        String[] st = subType != null ? SUB_TYPES.get(subType) : null;
+        return st != null ? st[0] : typeLabel(questionType);
+    }
+
+    private String subTypeInstruction(String subType) {
+        String[] st = subType != null ? SUB_TYPES.get(subType) : null;
+        return st != null ? st[1] : "";
+    }
+
     // ── 系統提示 ────────────────────────────────────────────────────────────
 
     public String buildSystemPrompt(String subject, String grade, String questionType) {
@@ -72,9 +251,17 @@ public class PromptEngineeringService {
     public String buildUserPrompt(String subject, String grade, String topic,
                                    int questionNumber, String documentContext,
                                    String questionType, int difficultyLevel, String bloomTarget) {
+        return buildUserPrompt(subject, grade, topic, questionNumber, documentContext,
+                questionType, difficultyLevel, bloomTarget, null);
+    }
+
+    public String buildUserPrompt(String subject, String grade, String topic,
+                                   int questionNumber, String documentContext,
+                                   String questionType, int difficultyLevel, String bloomTarget,
+                                   String subType) {
         StringBuilder sb = new StringBuilder();
         sb.append(String.format("請為%s%s學生出第 %d 道%s，主題為「%s」。\n",
-                grade, subject, questionNumber, typeLabel(questionType), topic));
+                grade, subject, questionNumber, resolveLabel(questionType, subType), topic));
 
         // 難度
         String diffDesc = switch (difficultyLevel) {
@@ -100,6 +287,7 @@ public class PromptEngineeringService {
             case "short"       -> "此為簡答題，請提供完整參考答案及可評分的要點清單。explanation 請說明評分重點與常見失分原因。\n";
             default            -> "此為單選題，請確保唯一正確答案且鑑別度高。explanation 請說明正確答案理由，若有計算推導請完整列出，並解釋干擾選項的錯誤所在。\n";
         });
+        sb.append(subTypeInstruction(subType));
 
         // 文件脈絡（最多 3000 字元避免 token 過多）
         if (documentContext != null && !documentContext.isBlank()) {
@@ -138,9 +326,17 @@ public class PromptEngineeringService {
     public String buildBatchUserPrompt(String subject, String grade, String topic,
                                         int count, String documentContext,
                                         String questionType, int difficultyLevel, String bloomTarget) {
+        return buildBatchUserPrompt(subject, grade, topic, count, documentContext,
+                questionType, difficultyLevel, bloomTarget, null);
+    }
+
+    public String buildBatchUserPrompt(String subject, String grade, String topic,
+                                        int count, String documentContext,
+                                        String questionType, int difficultyLevel, String bloomTarget,
+                                        String subType) {
         StringBuilder sb = new StringBuilder();
         sb.append(String.format("請為%s%s學生出 %d 道%s，主題為「%s」。\n",
-                grade, subject, count, typeLabel(questionType), topic));
+                grade, subject, count, resolveLabel(questionType, subType), topic));
         sb.append(String.format("請回傳包含 %d 道題目的 JSON 陣列（questions 欄位），每道題目格式一致。\n", count));
 
         String diffDesc = switch (difficultyLevel) {
@@ -163,6 +359,7 @@ public class PromptEngineeringService {
             case "short"       -> "每道為簡答題，提供完整參考答案及評分要點清單。explanation 說明評分重點與常見失分原因。\n";
             default            -> "每道為單選題，唯一正確答案，鑑別度高。explanation 說明正確答案理由，若有計算推導請完整列出，並解釋干擾選項的錯誤所在。\n";
         });
+        sb.append(subTypeInstruction(subType));
 
         sb.append("各題目之間題幹與選項須有明顯差異，避免重複。\n");
 

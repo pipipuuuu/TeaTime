@@ -22,4 +22,13 @@ public class ExamGenerateReq {
      * 各 entry 可指定 type / count / points。
      */
     private List<QuestionTypeEntry> questionTypes;
+
+    /** 題組設定（可與 questionTypes 並用），每個題組由 AI 一次產生題材與所有小題 */
+    private List<QuestionGroupEntry> questionGroups;
+
+    /**
+     * 試卷結構（最優先）：依大題順序出題，單題與題組可交錯。
+     * 若不為空，questionTypes 與 questionGroups 均忽略。
+     */
+    private List<ExamSectionEntry> sections;
 }

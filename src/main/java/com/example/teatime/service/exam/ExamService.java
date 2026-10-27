@@ -2,6 +2,8 @@ package com.example.teatime.service.exam;
 
 import com.example.teatime.model.dto.ExamGenerateReq;
 import com.example.teatime.model.dto.ExamUpdateReq;
+import com.example.teatime.model.dto.ExamSectionEntry;
+import com.example.teatime.model.dto.QuestionGroupEntry;
 import com.example.teatime.model.dto.QuestionTypeEntry;
 import com.example.teatime.model.dto.ValidationResult;
 import com.example.teatime.model.entity.ExamEntity;
@@ -28,7 +30,7 @@ public class ExamService {
 
     private static final Logger log = LoggerFactory.getLogger(ExamService.class);
     private static final int MAX_RETRIES = 2;          // 單題驗證失敗時最多重試 2 次
-    private static final int MAX_QUESTIONS = 30;       // 單次出題上限
+    private static final int MAX_QUESTIONS = Integer.MAX_VALUE;   // 單次出題不設上限
     private static final int BATCH_SIZE = 10;          // 每次 API 呼叫最多出幾題（避免回應過長）
 
     private final ExamRepository examRepository;
@@ -83,8 +85,14 @@ public class ExamService {
 
     private void doGenerate(ExamGenerateReq req, UUID userId,
                             List<ExamEntity> results, ProgressCallback callback) throws IOException {
+        if (req.getSections() != null && !req.getSections().isEmpty()) {
+            doGenerateSections(req, userId, results, callback);
+            return;
+        }
+
         List<QuestionTypeEntry> types = resolveTypes(req);
-        int rawTotal = types.stream().mapToInt(QuestionTypeEntry::getCount).sum();
+        int rawTotal = types.stream().mapToInt(QuestionTypeEntry::getCount).sum()
+                + groupQuestionCount(req);
         int total = Math.min(rawTotal, MAX_QUESTIONS);
 
         // 同一次出題共用一個 batchId，供前端分批次顯示
@@ -104,7 +112,7 @@ public class ExamService {
                 int batchCount = Math.min(remaining, Math.min(BATCH_SIZE, MAX_QUESTIONS - globalIdx));
 
                 List<String> batchResponses =
-                        generateBatchWithRetry(req, type, batchStart, batchCount, globalIdx + 1);
+                        generateBatchWithRetry(req, type, typeEntry.getSubType(), batchStart, batchCount, globalIdx + 1);
 
                 for (String aiResponse : batchResponses) {
                     globalIdx++;
@@ -130,11 +138,239 @@ public class ExamService {
                 batchStart += batchCount;
             }
         }
+
+        // ── 題組：每個題組一次 API 呼叫，產生共用題材＋所有小題 ──────────────
+        if (req.getQuestionGroups() == null) return;
+        for (QuestionGroupEntry group : req.getQuestionGroups()) {
+            List<Slot> slots = expandSlots(group);
+            if (slots.isEmpty()) continue;
+            int room = MAX_QUESTIONS - globalIdx;
+            if (room <= 0) break;
+            if (slots.size() > room) slots = new ArrayList<>(slots.subList(0, room));
+
+            GroupResult gr = generateGroupWithRetry(req, group.getGroupType(), slots, globalIdx + 1);
+            UUID groupId = UUID.randomUUID();
+            String groupLabel = promptService.groupLabel(group.getGroupType());
+
+            for (int i = 0; i < slots.size(); i++) {
+                globalIdx++;
+                Slot slot = slots.get(i);
+                String q = (gr != null && i < gr.questions().size()) ? gr.questions().get(i) : null;
+                if (q == null || isMockResponse(q)) {
+                    log.warn("[ExamService] 題組「{}」第 {} 小題生成失敗，略過不儲存", groupLabel, i + 1);
+                    callback.onProgress(globalIdx, total);
+                    continue;
+                }
+
+                ValidationResult validation = validationService.runPipeline(q, slot.type());
+                ExamEntity exam = buildExam(req, userId, q, validation,
+                        slot.type(), slot.points(), globalIdx, total, batchId);
+                exam.setGroupId(groupId);
+                exam.setGroupOrder(i + 1);
+                exam.setGroupLabel(groupLabel);
+                exam.setGroupContext(gr.context());
+
+                // content 也帶上題組資訊，前端日後可直接讀取
+                Map<String, Object> content = new LinkedHashMap<>(
+                        exam.getContent() != null ? exam.getContent() : Map.of());
+                content.put("group_id", groupId.toString());
+                content.put("group_label", groupLabel);
+                content.put("group_order", i + 1);
+                content.put("group_size", slots.size());
+                content.put("group_context", gr.context());
+                exam.setContent(content);
+
+                results.add(examRepository.save(exam));
+                callback.onProgress(globalIdx, total);
+                log.info("[ExamService] 已儲存第 {}/{} 題（題組「{}」第 {} 小題，題型：{}）",
+                        globalIdx, total, groupLabel, i + 1, slot.type());
+            }
+        }
+    }
+
+    // ── 試卷結構：依大題順序出題 ───────────────────────────────────────────
+
+    private static final String[] CN_NUM = { "一", "二", "三", "四", "五", "六", "七", "八", "九", "十",
+            "十一", "十二", "十三", "十四", "十五" };
+
+    /** 題組每一組的小題數：優先用 groupSizes，否則為 groupCount 組 × itemsPerGroup 題 */
+    private List<Integer> groupSizesOf(ExamSectionEntry sec) {
+        List<Integer> sizes = new ArrayList<>();
+        if (sec.getGroupSizes() != null && !sec.getGroupSizes().isEmpty()) {
+            for (Integer n : sec.getGroupSizes()) if (n != null && n > 0) sizes.add(n);
+        } else {
+            for (int g = 0; g < sec.getGroupCount(); g++)
+                if (sec.getItemsPerGroup() > 0) sizes.add(sec.getItemsPerGroup());
+        }
+        return sizes;
+    }
+
+    private int sectionQuestionCount(ExamSectionEntry sec) {
+        return "group".equals(sec.getKind())
+                ? groupSizesOf(sec).stream().mapToInt(Integer::intValue).sum()
+                : Math.max(0, sec.getCount());
+    }
+
+    private void doGenerateSections(ExamGenerateReq req, UUID userId,
+                                    List<ExamEntity> results, ProgressCallback callback) throws IOException {
+        List<ExamSectionEntry> sections = req.getSections().stream()
+                .filter(sec -> sectionQuestionCount(sec) > 0).toList();
+        int rawTotal = sections.stream().mapToInt(this::sectionQuestionCount).sum();
+        int total = Math.min(rawTotal, MAX_QUESTIONS);
+        UUID batchId = UUID.randomUUID();
+        int globalIdx = 0;
+
+        for (int si = 0; si < sections.size() && globalIdx < MAX_QUESTIONS; si++) {
+            ExamSectionEntry sec = sections.get(si);
+            String type = sec.getType() != null ? sec.getType() : "single";
+            String sectionTitle = (si < CN_NUM.length ? CN_NUM[si] : String.valueOf(si + 1)) + "、"
+                    + (sec.getTitle() != null && !sec.getTitle().isBlank() ? sec.getTitle() : promptService.typeLabel(type));
+
+            if ("group".equals(sec.getKind())) {
+                List<Integer> sizes = groupSizesOf(sec);
+                for (int g = 0; g < sizes.size() && globalIdx < MAX_QUESTIONS; g++) {
+                    List<Slot> slots = new ArrayList<>();
+                    for (int k = 0; k < sizes.get(g); k++) slots.add(new Slot(type, sec.getPoints()));
+                    int room = MAX_QUESTIONS - globalIdx;
+                    if (slots.size() > room) slots = new ArrayList<>(slots.subList(0, room));
+
+                    GroupResult gr = generateGroupWithRetry(req, sec.getGroupType(), sec.getSubType(),
+                            sec.getTitle(), slots, globalIdx + 1);
+                    UUID groupId = UUID.randomUUID();
+                    String groupLabel = promptService.groupLabel(sec.getGroupType(), sec.getTitle());
+
+                    for (int i = 0; i < slots.size(); i++) {
+                        globalIdx++;
+                        String q = (gr != null && i < gr.questions().size()) ? gr.questions().get(i) : null;
+                        if (q == null || isMockResponse(q)) {
+                            log.warn("[ExamService] {} 第 {} 組第 {} 小題生成失敗，略過不儲存", sectionTitle, g + 1, i + 1);
+                            callback.onProgress(globalIdx, total);
+                            continue;
+                        }
+                        ValidationResult validation = validationService.runPipeline(q, type);
+                        ExamEntity exam = buildExam(req, userId, q, validation,
+                                type, sec.getPoints(), globalIdx, total, batchId);
+                        exam.setGroupId(groupId);
+                        exam.setGroupOrder(i + 1);
+                        exam.setGroupLabel(groupLabel);
+                        exam.setGroupContext(gr.context());
+
+                        Map<String, Object> content = new LinkedHashMap<>(
+                                exam.getContent() != null ? exam.getContent() : Map.of());
+                        content.put("section_order", si + 1);
+                        content.put("section_title", sectionTitle);
+                        content.put("group_id", groupId.toString());
+                        content.put("group_label", groupLabel);
+                        content.put("group_index", g + 1);
+                        content.put("group_order", i + 1);
+                        content.put("group_size", slots.size());
+                        content.put("group_context", gr.context());
+                        exam.setContent(content);
+
+                        results.add(examRepository.save(exam));
+                        callback.onProgress(globalIdx, total);
+                        log.info("[ExamService] 已儲存第 {}/{} 題（{} 第 {} 組第 {} 小題）",
+                                globalIdx, total, sectionTitle, g + 1, i + 1);
+                    }
+                }
+            } else {
+                int remaining = sec.getCount();
+                int batchStart = 1;
+                while (remaining > 0 && globalIdx < MAX_QUESTIONS) {
+                    int batchCount = Math.min(remaining, Math.min(BATCH_SIZE, MAX_QUESTIONS - globalIdx));
+                    List<String> batchResponses = generateBatchWithRetry(
+                            req, type, sec.getSubType(), batchStart, batchCount, globalIdx + 1);
+
+                    for (String aiResponse : batchResponses) {
+                        globalIdx++;
+                        if (isMockResponse(aiResponse)) {
+                            log.warn("[ExamService] 第 {} 題為 mock 示範題，略過不儲存", globalIdx);
+                            callback.onProgress(globalIdx, total);
+                            continue;
+                        }
+                        ValidationResult validation = validationService.runPipeline(aiResponse, type);
+                        ExamEntity exam = buildExam(req, userId, aiResponse, validation,
+                                type, sec.getPoints(), globalIdx, total, batchId);
+
+                        Map<String, Object> content = new LinkedHashMap<>(
+                                exam.getContent() != null ? exam.getContent() : Map.of());
+                        content.put("section_order", si + 1);
+                        content.put("section_title", sectionTitle);
+                        exam.setContent(content);
+
+                        results.add(examRepository.save(exam));
+                        callback.onProgress(globalIdx, total);
+                        log.info("[ExamService] 已儲存第 {}/{} 題（{}）", globalIdx, total, sectionTitle);
+                    }
+                    remaining  -= batchCount;
+                    batchStart += batchCount;
+                }
+            }
+        }
+    }
+
+    // ── 題組 ────────────────────────────────────────────────────────────────
+
+    private record Slot(String type, int points) {}
+
+    private record GroupResult(String context, List<String> questions) {}
+
+    private int groupQuestionCount(ExamGenerateReq req) {
+        if (req.getQuestionGroups() == null) return 0;
+        return req.getQuestionGroups().stream().mapToInt(g -> expandSlots(g).size()).sum();
+    }
+
+    private List<Slot> expandSlots(QuestionGroupEntry group) {
+        List<Slot> slots = new ArrayList<>();
+        if (group == null || group.getItems() == null) return slots;
+        for (QuestionTypeEntry it : group.getItems()) {
+            String t = it.getType() != null ? it.getType() : "single";
+            for (int k = 0; k < Math.max(0, it.getCount()); k++) slots.add(new Slot(t, it.getPoints()));
+        }
+        return slots;
+    }
+
+    private GroupResult generateGroupWithRetry(ExamGenerateReq req, String groupType,
+                                               List<Slot> slots, int globalStartIdx) {
+        return generateGroupWithRetry(req, groupType, null, null, slots, globalStartIdx);
+    }
+
+    private GroupResult generateGroupWithRetry(ExamGenerateReq req, String groupType,
+                                               String subType, String title,
+                                               List<Slot> slots, int globalStartIdx) {
+        String systemPrompt = promptService.buildGroupSystemPrompt(req.getSubject(), req.getGrade());
+        String userPrompt = promptService.buildGroupUserPrompt(
+                req.getSubject(), req.getGrade(), req.getTopic(), groupType, subType, title,
+                slots.stream().map(Slot::type).toList(),
+                req.getDocumentContext(), req.getBloomTarget());
+        ObjectNode schema = promptService.getGroupResponseSchema();
+
+        for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+            String response = aiService.generateBatch(systemPrompt, userPrompt,
+                    req.getSubject(), req.getTopic(), globalStartIdx, slots.size(), "single", schema);
+            try {
+                JsonNode root = objectMapper.readTree(extractJson(response));
+                String context = root.path("context").asText("");
+                JsonNode arr = root.path("questions");
+                if (!context.isBlank() && arr.isArray() && arr.size() >= slots.size()) {
+                    List<String> qs = new ArrayList<>();
+                    for (JsonNode q : arr) qs.add(objectMapper.writeValueAsString(q));
+                    return new GroupResult(context, qs);
+                }
+                log.warn("[ExamService] 題組（{}）第 {}/{} 次：題材為空或小題數不足（{}/{}）",
+                        groupType, attempt + 1, MAX_RETRIES + 1,
+                        arr.isArray() ? arr.size() : 0, slots.size());
+            } catch (Exception e) {
+                log.warn("[ExamService] 題組（{}）第 {}/{} 次解析失敗：{}",
+                        groupType, attempt + 1, MAX_RETRIES + 1, e.getMessage());
+            }
+        }
+        return null;
     }
 
     // ── 批次出題（含重試）────────────────────────────────────────────────────
 
-    private List<String> generateBatchWithRetry(ExamGenerateReq req, String type,
+    private List<String> generateBatchWithRetry(ExamGenerateReq req, String type, String subType,
                                                  int batchStart, int count, int globalStartIdx) {
         String systemPrompt = promptService.buildSystemPrompt(req.getSubject(), req.getGrade(), type);
         ObjectNode batchSchema = promptService.getBatchResponseSchema(type);
@@ -143,7 +379,7 @@ public class ExamService {
             String userPrompt = promptService.buildBatchUserPrompt(
                     req.getSubject(), req.getGrade(), req.getTopic(),
                     count, req.getDocumentContext(),
-                    type, req.getDifficultyLevel(), req.getBloomTarget());
+                    type, req.getDifficultyLevel(), req.getBloomTarget(), subType);
 
             String batchResponse = aiService.generateBatch(
                     systemPrompt, userPrompt,
@@ -162,7 +398,7 @@ public class ExamService {
         }
         // 所有嘗試均失敗：回退到單題逐一生成（保底）
         log.warn("[ExamService] 批次解析全數失敗，改用逐題模式補救（{}×{}）", type, count);
-        return fallbackSingleGenerate(req, type, batchStart, count, globalStartIdx);
+        return fallbackSingleGenerate(req, type, subType, batchStart, count, globalStartIdx);
     }
 
     /** 解析批次 JSON 回傳，取出 questions 陣列內每一道題的原始 JSON 字串 */
@@ -182,7 +418,7 @@ public class ExamService {
     }
 
     /** 批次解析失敗時的保底：逐題呼叫（原有邏輯） */
-    private List<String> fallbackSingleGenerate(ExamGenerateReq req, String type,
+    private List<String> fallbackSingleGenerate(ExamGenerateReq req, String type, String subType,
                                                   int batchStart, int count, int globalStartIdx) {
         String systemPrompt = promptService.buildSystemPrompt(req.getSubject(), req.getGrade(), type);
         ObjectNode schema    = promptService.getResponseSchema(type);
@@ -191,7 +427,7 @@ public class ExamService {
             String userPrompt = promptService.buildUserPrompt(
                     req.getSubject(), req.getGrade(), req.getTopic(),
                     batchStart + i, req.getDocumentContext(),
-                    type, req.getDifficultyLevel(), req.getBloomTarget());
+                    type, req.getDifficultyLevel(), req.getBloomTarget(), subType);
             String response = aiService.generateQuestion(
                     systemPrompt, userPrompt,
                     req.getSubject(), req.getTopic(), globalStartIdx + i, type, schema);
@@ -315,6 +551,10 @@ public class ExamService {
     private List<QuestionTypeEntry> resolveTypes(ExamGenerateReq req) {
         if (req.getQuestionTypes() != null && !req.getQuestionTypes().isEmpty()) {
             return req.getQuestionTypes();
+        }
+        // 只出題組時，不產生預設單選題
+        if (req.getQuestionGroups() != null && !req.getQuestionGroups().isEmpty()) {
+            return List.of();
         }
         QuestionTypeEntry defaultEntry = new QuestionTypeEntry();
         defaultEntry.setType("single");

@@ -100,6 +100,23 @@ public class ExamEntity {
     @Column(name = "content", columnDefinition = "jsonb")
     private Map<String, Object> content;
 
+    // ── 題組（非題組題目皆為 null）────────────────────────────
+    /** 同一題組的小題共用同一個 groupId */
+    @Column(name = "group_id")
+    private UUID groupId;
+
+    /** 在題組中的小題序號（1 起算） */
+    @Column(name = "group_order")
+    private Integer groupOrder;
+
+    /** 題組類型名稱，例如「閱讀測驗」 */
+    @Column(name = "group_label", length = 50)
+    private String groupLabel;
+
+    /** 題組共用題材（文章、情境、數據等） */
+    @Column(name = "group_context", columnDefinition = "text")
+    private String groupContext;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "feedback_log", columnDefinition = "jsonb")
     private List<Map<String, Object>> feedbackLog;

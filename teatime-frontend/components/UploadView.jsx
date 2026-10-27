@@ -2,29 +2,132 @@ import React, { useRef, useState, useEffect, useCallback } from 'react';
 import {
     UploadCloud, Play, CheckCircle, XCircle, AlertTriangle, Loader,
     ChevronDown, ChevronUp, FileText, Plus, Minus, BookOpen, Image,
-    AlignLeft, Bell, BellOff, Camera,
+    AlignLeft, Bell, BellOff, Camera, Layers, X,
 } from 'lucide-react';
 import { ExamService } from '../services/api.js';
 
-const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '物理', '化學', '生物', '歷史', '地理', '公民', '社會'];
+const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會'];
 const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
 const BLOOM_OPTIONS   = ['記憶', '理解', '應用', '分析', '評鑑', '創作'];
 
-const QUESTION_TYPES = [
-    { type: 'single',      label: '單選題', desc: '四選一，唯一正解',   defaultPoints: 4  },
-    { type: 'multiple',    label: '多選題', desc: '多個正確答案',       defaultPoints: 6  },
-    { type: 'fill',        label: '填充題', desc: '填入空格',           defaultPoints: 4  },
-    { type: 'calculation', label: '計算題', desc: '列式求解',           defaultPoints: 10 },
-    { type: 'short',       label: '簡答題', desc: '文字說明作答',       defaultPoints: 8  },
-];
+// ── 試卷結構 ─────────────────────────────────────────────────────────────
+// 參考國中段考卷：依「一、二、三…」大題順序排列。每個大題都能切換「單題／題組」：
+//   單題：count 題，每題獨立（subType 決定專屬出題指示）
+//   題組：sizes = 每一組各自的小題數；每組由 AI 先寫共用題材，再出該題型的小題
+//         groupType 為專屬題組寫法（克漏字、閱讀測驗、數學情境…），沒有則用通用題材
+// R(key, subType, type, label, desc, { mode, count, sizes, groupType, points })
+const R = (key, subType, type, label, desc, o = {}) => ({
+    key, subType, type, label, desc,
+    mode:      o.mode      ?? 'single',
+    count:     o.count     ?? 0,
+    sizes:     o.sizes     ?? [],
+    groupType: o.groupType ?? null,
+    points:    o.points    ?? 2,
+});
 
-const MAX_TOTAL = 30;
+const SUBJECT_SECTIONS = {
+    '國文': [
+        R('zh_phonetic',   'zh_phonetic',   'fill',   '字音字形', '注音寫國字／國字寫注音', { count: 4, points: 1 }),
+        R('zh_annotation', 'zh_annotation', 'fill',   '注釋',     '解釋字詞意義',           { count: 3 }),
+        R('zh_correction', 'zh_correction', 'fill',   '改錯字',   '找出錯字並訂正',         { count: 2 }),
+        R('zh_choice',     'single',        'single', '選擇題',   '四選一，唯一正解',       { count: 8, groupType: 'zh_reading_group' }),
+        R('zh_reading',    'zh_reading',    'single', '閱讀測驗', '短文閱讀後作答',         { mode: 'group', count: 3, sizes: [3], groupType: 'zh_reading_group' }),
+        R('zh_poem_read',  'single',        'single', '詩詞賞析', '詩詞字義、意境、修辭',   { mode: 'group', count: 2, sizes: [], groupType: 'zh_poem_group' }),
+        R('zh_poem',       'zh_poem',       'short',  '翻譯詩句', '詩句譯為白話',           { count: 1, points: 4, groupType: 'zh_poem_group' }),
+    ],
+    '英文': [
+        R('en_grammar',   'en_grammar',   'single', '字彙與文法',   '單句選擇，考字彙與文法',       { count: 8 }),
+        R('en_cloze',     'en_cloze',     'single', '克漏字',       '短文空格選填',                 { mode: 'group', count: 3, sizes: [5], groupType: 'en_cloze_group' }),
+        R('en_reading',   'en_reading',   'single', '閱讀測驗',     '閱讀短文後作答',               { mode: 'group', count: 3, sizes: [4], groupType: 'en_reading_group' }),
+        R('en_initial',   'en_initial',   'fill',   '字首單字填空', '依字首提示寫出單字',           { count: 4 }),
+        R('en_guided',    'en_guided',    'short',  '依提示作答',   '重組、改疑問句、造問句、改錯（題組＝連續作答）', { count: 2, groupType: 'en_guided_group' }),
+        R('en_translate', 'en_translate', 'short',  '整句式翻譯',   '中翻英完整句子',               { count: 2, points: 3 }),
+    ],
+    '數學': [
+        R('math_single', 'single',      'single',      '選擇題', '四選一，唯一正解', { count: 8, points: 4, groupType: 'math_scenario_group' }),
+        R('math_fill',   'fill',        'fill',        '填充題', '填入答案',         { count: 4, points: 5, groupType: 'math_scenario_group' }),
+        R('math_calc',   'calculation', 'calculation', '計算題', '列式求解',         { count: 2, points: 8, groupType: 'math_scenario_group' }),
+    ],
+    '自然科學': [
+        R('sci_single', 'single', 'single', '選擇題',         '四選一，唯一正解',       { count: 10, points: 3, groupType: 'sci_experiment_group' }),
+        R('sci_group',  'single', 'single', '實驗／數據題組', '實驗或數據表＋數題選擇', { mode: 'group', count: 3, sizes: [3, 3], points: 3, groupType: 'sci_experiment_group' }),
+        R('sci_short',  'short',  'short',  '非選擇題',       '文字說明作答',           { count: 0, points: 4, groupType: 'sci_experiment_group' }),
+    ],
+    '社會': [
+        R('soc_single', 'single', 'single', '單選題', '四選一，唯一正解',                 { count: 15, groupType: 'soc_source_group' }),
+        R('soc_group',  'single', 'single', '題組題', '史料、統計表或地圖文字描述＋數題', { mode: 'group', count: 3, sizes: [3, 3], groupType: 'soc_source_group' }),
+        R('soc_short',  'short',  'short',  '簡答題', '文字說明作答',                     { count: 2, points: 4, groupType: 'soc_source_group' }),
+    ],
+};
 
-const DEFAULT_TYPE_CONFIG = QUESTION_TYPES.map(t => ({
-    type:   t.type,
-    count:  t.type === 'single' ? 3 : 0,
-    points: t.defaultPoints,
-}));
+const CN_NUM = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+const DEFAULT_GROUP_SIZE = 3;
+
+const rowCount = (r) => (r.mode === 'group' ? r.sizes.reduce((a, n) => a + n, 0) : r.count);
+const defaultSections = (subject) =>
+    (SUBJECT_SECTIONS[subject] || SUBJECT_SECTIONS['數學']).map(r => ({ ...r, sizes: [...r.sizes] }));
+
+function Stepper({ value, unit, onDec, onInc, onSet, min = 0, decDisabled, incDisabled, active }) {
+    const btn = 'w-7 h-7 rounded border border-[#B3B0A6] flex items-center justify-center text-[#8299A8] hover:border-[#5D5963] hover:text-[#5D5963] disabled:opacity-30 disabled:cursor-not-allowed transition-colors';
+    return (
+        <div className="flex items-center gap-1">
+            <button type="button" onClick={onDec} disabled={decDisabled} className={btn}><Minus className="w-3 h-3" /></button>
+            <input type="number" min={min} inputMode="numeric"
+                value={value}
+                onChange={e => onSet(e.target.value === '' ? min : parseInt(e.target.value, 10))}
+                onFocus={e => e.target.select()}
+                className={`w-10 text-center text-sm font-medium bg-transparent rounded focus:outline-none focus:ring-1 focus:ring-[#8299A8] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${active ? 'text-[#5D5963]' : 'text-[#B3B0A6]'}`} />
+            <button type="button" onClick={onInc} disabled={incDisabled} className={btn}><Plus className="w-3 h-3" /></button>
+            {unit && <span className="text-xs text-[#B3B0A6] w-4">{unit}</span>}
+        </div>
+    );
+}
+
+// ── 自訂下拉選單（原生 select 的 hover 色由作業系統決定，無法改色）──────────
+function ThemedSelect({ value, options, onChange }) {
+    const [open, setOpen] = useState(false);
+    const ref = useRef(null);
+
+    useEffect(() => {
+        if (!open) return;
+        const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+        const onKey  = (e) => { if (e.key === 'Escape') setOpen(false); };
+        document.addEventListener('mousedown', onDown);
+        document.addEventListener('keydown', onKey);
+        return () => {
+            document.removeEventListener('mousedown', onDown);
+            document.removeEventListener('keydown', onKey);
+        };
+    }, [open]);
+
+    return (
+        <div ref={ref} className="relative">
+            <button type="button"
+                onClick={() => setOpen(o => !o)}
+                className={`w-full flex items-center justify-between border rounded-lg px-3 py-2 font-sans text-sm bg-white text-left text-[#5D5963] focus:outline-none transition-colors ${
+                    open ? 'border-[#8299A8]' : 'border-[#B3B0A6] hover:border-[#8299A8]'
+                }`}>
+                <span>{value}</span>
+                <ChevronDown className={`w-4 h-4 text-[#8299A8] transition-transform ${open ? 'rotate-180' : ''}`} />
+            </button>
+            {open && (
+                <ul className="absolute z-20 mt-1 w-full bg-white border border-[#E8E6E1] rounded-lg shadow-lg py-1 max-h-72 overflow-auto">
+                    {options.map(opt => (
+                        <li key={opt}>
+                            <button type="button"
+                                onClick={() => { onChange(opt); setOpen(false); }}
+                                className={`w-full text-left px-3 py-2 font-sans text-sm transition-colors hover:bg-[#8299A8] hover:text-white ${
+                                    opt === value ? 'bg-[#8299A8]/15 text-[#5D5963] font-medium' : 'text-[#5D5963]'
+                                }`}>
+                                {opt}
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
+    );
+}
 
 // ── #14 瀏覽器通知 ────────────────────────────────────────────────────────
 function requestNotificationPermission() {
@@ -60,10 +163,9 @@ export default function UploadView({ setCurrentView }) {
         subject:          '數學',
         grade:            '國二',
         topic:            '',
-        difficultyTarget: 2,
         bloomTarget:      '',
     });
-    const [typeCfg, setTypeCfg] = useState(DEFAULT_TYPE_CONFIG);
+    const [typeCfg, setTypeCfg] = useState(() => defaultSections('數學'));
 
     // #14 通知權限
     const [notifyEnabled, setNotifyEnabled] = useState(false);
@@ -87,22 +189,48 @@ export default function UploadView({ setCurrentView }) {
     };
 
     // ── 工具 ─────────────────────────────────────────────────────────────
-    const totalCount = typeCfg.reduce((s, t) => s + t.count, 0);
+    const totalCount = typeCfg.reduce((s, r) => s + rowCount(r), 0);
+    const totalScore = typeCfg.reduce((s, r) => s + rowCount(r) * r.points, 0);
 
-    const updateType = (type, field, value) => {
-        setTypeCfg(prev => prev.map(t =>
-            t.type === type ? { ...t, [field]: value } : t
-        ));
+    // 換科目時，試卷結構換成該科的段考範本
+    const handleSubjectChange = (subject) => {
+        setFormData(prev => ({ ...prev, subject }));
+        setTypeCfg(defaultSections(subject));
     };
 
-    const changeCount = (type, delta) => {
-        setTypeCfg(prev => {
-            const current  = prev.find(t => t.type === type)?.count ?? 0;
-            const newCount = Math.max(0, Math.min(current + delta, MAX_TOTAL));
-            const other    = prev.filter(t => t.type !== type).reduce((s, t) => s + t.count, 0);
-            if (newCount + other > MAX_TOTAL) return prev;
-            return prev.map(t => t.type === type ? { ...t, count: newCount } : t);
-        });
+    const updateType = (key, field, value) => {
+        setTypeCfg(prev => prev.map(r => r.key === key ? { ...r, [field]: value } : r));
+    };
+
+    // 題數不設上限
+    const setCount = (key, value) => {
+        const v = Number.isFinite(value) ? Math.max(0, value) : 0;
+        setTypeCfg(prev => prev.map(r => r.key === key ? { ...r, count: v } : r));
+    };
+
+    // 題組：每一組各自設定小題數（至少 1 題），可新增或刪除單一組
+    const setGroupSize = (key, gi, value) => {
+        const v = Number.isFinite(value) ? Math.max(1, value) : 1;
+        setTypeCfg(prev => prev.map(r => r.key === key
+            ? { ...r, sizes: r.sizes.map((n, i) => i === gi ? v : n) } : r));
+    };
+    const addGroupTo = (key) => {
+        setTypeCfg(prev => prev.map(r => r.key === key
+            ? { ...r, sizes: [...r.sizes, r.sizes.length ? r.sizes[r.sizes.length - 1] : DEFAULT_GROUP_SIZE] } : r));
+    };
+    const removeGroupFrom = (key, gi) => {
+        setTypeCfg(prev => prev.map(r => r.key === key
+            ? { ...r, sizes: r.sizes.filter((_, i) => i !== gi) } : r));
+    };
+
+    // 單題 ⇄ 題組：各自的題數分開保留；第一次切到題組時自動建立一組
+    const setMode = (key, mode) => {
+        setTypeCfg(prev => prev.map(r => {
+            if (r.key !== key || r.mode === mode) return r;
+            if (mode === 'group' && r.sizes.length === 0)
+                return { ...r, mode, sizes: [Math.max(1, r.count || DEFAULT_GROUP_SIZE)] };
+            return { ...r, mode };
+        }));
     };
 
     // ── 文件上傳（原有）────────────────────────────────────────────────
@@ -181,9 +309,15 @@ export default function UploadView({ setCurrentView }) {
         requestNotificationPermission();
 
         try {
-            const questionTypes = typeCfg
-                .filter(t => t.count > 0)
-                .map(t => ({ type: t.type, count: t.count, points: t.points }));
+            // 依大題順序送出；後端依序生成並記錄「一、二、三…」大題資訊
+            const sections = typeCfg
+                .filter(r => rowCount(r) > 0)
+                .map(r => r.mode === 'group'
+                    ? { kind: 'group', title: r.label, type: r.type, subType: r.subType,
+                        groupType: r.groupType, groupSizes: r.sizes, groupCount: r.sizes.length,
+                        points: r.points }
+                    : { kind: 'single', title: r.label, type: r.type, subType: r.subType,
+                        count: r.count, points: r.points });
 
             const req = {
                 subject:         formData.subject,
@@ -191,9 +325,8 @@ export default function UploadView({ setCurrentView }) {
                 topic:           formData.topic,
                 questionCount:   totalCount,
                 documentContext: scanResult,
-                difficultyLevel: formData.difficultyTarget,
                 bloomTarget:     formData.bloomTarget || '',
-                questionTypes,
+                sections,
             };
 
             let _savedCount = 0;
@@ -364,19 +497,13 @@ export default function UploadView({ setCurrentView }) {
                     <div className="grid grid-cols-2 gap-4">
                         <div>
                             <label className="block text-sm text-[#5D5963] font-sans mb-1">科目</label>
-                            <select className="w-full border border-[#B3B0A6] rounded-lg px-3 py-2 font-sans text-sm focus:outline-none focus:border-[#8299A8] bg-white"
-                                value={formData.subject}
-                                onChange={e => setFormData({ ...formData, subject: e.target.value })}>
-                                {SUBJECT_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                            </select>
+                            <ThemedSelect value={formData.subject} options={SUBJECT_OPTIONS}
+                                onChange={handleSubjectChange} />
                         </div>
                         <div>
                             <label className="block text-sm text-[#5D5963] font-sans mb-1">年級</label>
-                            <select className="w-full border border-[#B3B0A6] rounded-lg px-3 py-2 font-sans text-sm focus:outline-none focus:border-[#8299A8] bg-white"
-                                value={formData.grade}
-                                onChange={e => setFormData({ ...formData, grade: e.target.value })}>
-                                {GRADE_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
-                            </select>
+                            <ThemedSelect value={formData.grade} options={GRADE_OPTIONS}
+                                onChange={grade => setFormData(prev => ({ ...prev, grade }))} />
                         </div>
                     </div>
 
@@ -390,96 +517,117 @@ export default function UploadView({ setCurrentView }) {
                             required />
                     </div>
 
-                    {/* 題型配置 */}
+                    {/* 試卷結構（大題順序參考國中段考卷；題組為其中一個大題） */}
                     <div>
                         <div className="flex items-center justify-between mb-2">
                             <label className="block text-sm text-[#5D5963] font-sans">
                                 <BookOpen className="inline w-4 h-4 mr-1 text-[#8299A8]" />
-                                題型配置
+                                試卷結構
+                                <span className="text-xs text-[#B3B0A6] ml-2">依段考卷大題順序，題數設 0 即不出</span>
                             </label>
                             <span className={`text-xs font-sans font-medium px-2 py-0.5 rounded-full ${
                                 totalCount > 0 ? 'bg-[#8299A8] text-white' : 'bg-[#E8E6E1] text-[#B3B0A6]'
                             }`}>
-                                合計 {totalCount} 題{totalCount >= MAX_TOTAL ? '（已達上限）' : ''}
+                                合計 {totalCount} 題
                             </span>
                         </div>
 
                         <div className="border border-[#E8E6E1] rounded-lg overflow-hidden">
-                            <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-4 py-2 bg-[#F4F4F1] text-xs text-[#8299A8] font-sans uppercase tracking-wider">
-                                <span>題型</span>
-                                <span className="text-center w-24">題數</span>
+                            <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-4 py-2 bg-[#F4F4F1] text-xs text-[#8299A8] font-sans tracking-wider">
+                                <span>大題</span>
+                                <span className="text-center w-44">題數</span>
                                 <span className="text-right w-20">配分/題</span>
                             </div>
 
-                            {QUESTION_TYPES.map((qt, idx) => {
-                                const cfg = typeCfg.find(t => t.type === qt.type);
-                                const active = cfg && cfg.count > 0;
-                                return (
-                                    <div key={qt.type}
-                                        className={`grid grid-cols-[1fr_auto_auto] gap-2 items-center px-4 py-3 font-sans text-sm transition-colors ${
-                                            idx % 2 === 0 ? 'bg-white' : 'bg-[#FAFAF9]'
-                                        } ${active ? 'border-l-2 border-[#8299A8]' : 'border-l-2 border-transparent'}`}
-                                    >
-                                        <div>
-                                            <span className={`font-medium ${active ? 'text-[#5D5963]' : 'text-[#B3B0A6]'}`}>
-                                                {qt.label}
-                                            </span>
-                                            <span className="text-xs text-[#B3B0A6] ml-2 hidden sm:inline">{qt.desc}</span>
-                                        </div>
-                                        <div className="flex items-center gap-1 w-24 justify-center">
-                                            <button type="button"
-                                                onClick={() => changeCount(qt.type, -1)}
-                                                disabled={!cfg || cfg.count === 0}
-                                                className="w-7 h-7 rounded border border-[#B3B0A6] flex items-center justify-center text-[#8299A8] hover:border-[#5D5963] hover:text-[#5D5963] disabled:opacity-30 disabled:cursor-not-allowed transition-colors">
-                                                <Minus className="w-3 h-3" />
-                                            </button>
-                                            <span className={`w-6 text-center text-sm font-medium ${active ? 'text-[#5D5963]' : 'text-[#B3B0A6]'}`}>
-                                                {cfg?.count ?? 0}
-                                            </span>
-                                            <button type="button"
-                                                onClick={() => changeCount(qt.type, +1)}
-                                                disabled={totalCount >= MAX_TOTAL}
-                                                className="w-7 h-7 rounded border border-[#B3B0A6] flex items-center justify-center text-[#8299A8] hover:border-[#5D5963] hover:text-[#5D5963] disabled:opacity-30 disabled:cursor-not-allowed transition-colors">
-                                                <Plus className="w-3 h-3" />
-                                            </button>
-                                        </div>
-                                        <div className="flex items-center gap-1 w-20 justify-end">
-                                            <input
-                                                type="number" min="1" max="100"
-                                                disabled={!active}
-                                                className="w-12 border border-[#B3B0A6] rounded px-1.5 py-1 text-xs text-center focus:outline-none focus:border-[#8299A8] bg-white disabled:bg-[#F4F4F1] disabled:text-[#B3B0A6]"
-                                                value={cfg?.points ?? qt.defaultPoints}
-                                                onChange={e => updateType(qt.type, 'points', Number(e.target.value))}
-                                            />
-                                            <span className="text-xs text-[#B3B0A6]">分</span>
-                                        </div>
-                                    </div>
-                                );
-                            })}
+                            {(() => {
+                                let n = 0;
+                                return typeCfg.map((r, idx) => {
+                                    const cnt    = rowCount(r);
+                                    const active = cnt > 0;
+                                    const num    = active ? `${CN_NUM[n++] ?? n}、` : '';
+                                    const isGroup = r.mode === 'group';
+                                    return (
+                                        <div key={r.key}
+                                            className={`grid grid-cols-[1fr_auto_auto] gap-2 items-center px-4 py-3 font-sans text-sm transition-colors ${
+                                                idx % 2 === 0 ? 'bg-white' : 'bg-[#FAFAF9]'
+                                            } ${active ? 'border-l-2 border-[#8299A8]' : 'border-l-2 border-transparent'}`}
+                                        >
+                                            <div>
+                                                <span className={`font-medium ${active ? 'text-[#5D5963]' : 'text-[#B3B0A6]'}`}>
+                                                    {num}{r.label}
+                                                </span>
+                                                <span className="text-xs text-[#B3B0A6] ml-2 hidden sm:inline">{r.desc}</span>
+                                                <div className="flex items-center gap-2 mt-1.5">
+                                                    <div className="inline-flex rounded-full border border-[#B3B0A6] overflow-hidden text-[11px]">
+                                                        {[['single', '單題'], ['group', '題組']].map(([m, txt]) => (
+                                                            <button key={m} type="button" onClick={() => setMode(r.key, m)}
+                                                                className={`px-2.5 py-0.5 flex items-center gap-0.5 transition-colors ${
+                                                                    r.mode === m
+                                                                        ? 'bg-[#8299A8] text-white'
+                                                                        : 'bg-white text-[#8299A8] hover:bg-[#8299A8]/15'
+                                                                }`}>
+                                                                {m === 'group' && <Layers className="w-3 h-3" />}{txt}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                    {isGroup && active && (
+                                                        <span className="text-xs text-[#8299A8]">{r.sizes.length} 組，共 {cnt} 題</span>
+                                                    )}
+                                                </div>
+                                            </div>
 
-                            {/* 小計 */}
+                                            <div className="w-44 flex flex-col items-end gap-1.5">
+                                                {isGroup ? (
+                                                    <>
+                                                        {r.sizes.map((n, gi) => (
+                                                            <div key={gi} className="flex items-center gap-1.5">
+                                                                <span className="text-xs text-[#8299A8] whitespace-nowrap">第 {gi + 1} 組</span>
+                                                                <Stepper value={n} unit="題" active min={1}
+                                                                    onDec={() => setGroupSize(r.key, gi, n - 1)}
+                                                                    onInc={() => setGroupSize(r.key, gi, n + 1)}
+                                                                    onSet={v => setGroupSize(r.key, gi, v)}
+                                                                    decDisabled={n <= 1} />
+                                                                <button type="button" onClick={() => removeGroupFrom(r.key, gi)}
+                                                                    className="text-[#B3B0A6] hover:text-[#5D5963] transition-colors" title="刪除這一組">
+                                                                    <X className="w-3.5 h-3.5" />
+                                                                </button>
+                                                            </div>
+                                                        ))}
+                                                        <button type="button" onClick={() => addGroupTo(r.key)}
+                                                            className="flex items-center gap-1 text-xs font-sans px-2.5 py-1 rounded-full border border-[#8299A8] text-[#8299A8] hover:bg-[#8299A8] hover:text-white transition-colors">
+                                                            <Plus className="w-3 h-3" /> 新增一組
+                                                        </button>
+                                                    </>
+                                                ) : (
+                                                    <Stepper value={r.count} unit="題" active={active}
+                                                        onDec={() => setCount(r.key, r.count - 1)}
+                                                        onInc={() => setCount(r.key, r.count + 1)}
+                                                        onSet={v => setCount(r.key, v)}
+                                                        decDisabled={r.count === 0} />
+                                                )}
+                                            </div>
+
+                                            <div className="flex items-center gap-1 w-20 justify-end">
+                                                <input
+                                                    type="number" min="1" max="100"
+                                                    disabled={!active}
+                                                    className="w-12 border border-[#B3B0A6] rounded px-1.5 py-1 text-xs text-center focus:outline-none focus:border-[#8299A8] bg-white disabled:bg-[#F4F4F1] disabled:text-[#B3B0A6]"
+                                                    value={r.points}
+                                                    onChange={e => updateType(r.key, 'points', Number(e.target.value))}
+                                                />
+                                                <span className="text-xs text-[#B3B0A6]">分</span>
+                                            </div>
+                                        </div>
+                                    );
+                                });
+                            })()}
+
                             {totalCount > 0 && (
                                 <div className="px-4 py-2 bg-[#F4F4F1] border-t border-[#E8E6E1] flex justify-between items-center">
                                     <span className="text-xs text-[#8299A8] font-sans">預估總分</span>
-                                    <span className="text-sm font-bold text-[#5D5963] font-sans">
-                                        {typeCfg.reduce((s, t) => s + t.count * t.points, 0)} 分
-                                    </span>
+                                    <span className="text-sm font-bold text-[#5D5963] font-sans">{totalScore} 分</span>
                                 </div>
                             )}
-                        </div>
-                    </div>
-
-                    {/* 難度 */}
-                    <div>
-                        <label className="block text-sm text-[#5D5963] font-sans mb-1">
-                            難度：{'★'.repeat(formData.difficultyTarget)}{'☆'.repeat(5 - formData.difficultyTarget)}
-                        </label>
-                        <input type="range" min="1" max="5" step="1"
-                            className="w-full accent-[#E5D298]"
-                            value={formData.difficultyTarget}
-                            onChange={e => setFormData({ ...formData, difficultyTarget: parseInt(e.target.value) })} />
-                        <div className="flex justify-between text-xs text-[#B3B0A6] font-sans mt-0.5">
-                            <span>基礎</span><span>進階</span>
                         </div>
                     </div>
 
