@@ -5,6 +5,7 @@ import UploadView from '../components/UploadView';
 import DashboardView from '../components/DashboardView';
 import TemplateEditorView from '../components/TemplateEditorView';
 import EditorView from './views/EditorView';
+import AiTutorView from './views/AiTutorView';
 
 function App() {
     const [currentView, setCurrentView] = useState('upload');
@@ -61,7 +62,7 @@ function App() {
 
                 {/* Main Content */}
                 <main className={`flex-1 min-h-0 ${
-                    currentView === 'editor' || currentView === 'template'
+                    currentView === 'editor' || currentView === 'template' || currentView === 'ai-tutor'
                         ? 'overflow-hidden'
                         : 'overflow-auto p-4 sm:p-6'
                 }`}>
@@ -79,6 +80,9 @@ function App() {
                     )}
                     {currentView === 'template' && (
                         <TemplateEditorView />
+                    )}
+                    {currentView === 'ai-tutor' && (
+                        <AiTutorView />
                     )}
                 </main>
             </div>
