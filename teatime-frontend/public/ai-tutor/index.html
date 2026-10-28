@@ -542,6 +542,7 @@ async function askClaude({ system, messages, effort = "low", schema = null, maxT
 const obj = (props, req) => ({ type: "object", additionalProperties: false, required: req || Object.keys(props), properties: props });
 const S_STR = { type: "string" }, S_STRS = { type: "array", items: { type: "string" } };
 const QUESTIONS_SCHEMA = obj({
+  mismatch: { type: "boolean" }, mismatchReason: S_STR,
   title: S_STR,
   questions: { type: "array", items: obj({
     type: { type: "string", enum: ["choice", "fill"] }, q: S_STR, options: S_STRS, answer: { type: "integer" },
@@ -556,6 +557,10 @@ const REPORT_SCHEMA = obj({
 });
 
 const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上課的教材，出一份學生課後要寫的練習題。只能使用教材裡的內容，題目要集中在老師說明的今天教學重點上。
+
+出題前先檢查：老師說明的今天教學重點，必須在教材內容裡找得到對應的內容。
+- 找不到對應（例如教學重點是第一章，教材卻是第二章的內容；或教學重點提到的觀念，教材完全沒有講）：mismatch 填 true，mismatchReason 用一兩句繁體中文告訴老師哪裡對不上，title 給空字串，questions 給空陣列，不要出題。
+- 對應得到：mismatch 填 false，mismatchReason 給空字串，照下面的說明出題。
 
 請填：
 - title：這份作業的名稱，簡短，例如「一元一次方程式 課後練習」。
@@ -930,13 +935,17 @@ function busy(statusId, buttons, text) {
   const s = $(statusId); s.className = "status"; s.replaceChildren();
   if (text) { s.append(el("span", "spinner"), document.createTextNode(" " + text)); }
 }
+class MismatchError extends Error {}
 const retryNote = statusId => (n, t) => { const s = $(statusId); if (s.lastChild) s.lastChild.textContent = ` AI 回傳的格式不正確，自動重試中（第 ${n} / ${t} 次）…`; };
 async function generateQuestions(statusId) {
   const { subject, material, focus } = WZ.d;
-  const res = hasAI()
-    ? normalizeQuestions(await askAI({ system: QUESTIONS_SYSTEM, effort: "medium", schema: QUESTIONS_SCHEMA, maxTokens: 2048,
-        messages: [{ role: "user", content: `科目：${subject}\n老師說明的今天教學重點：${focus}\n今天的教材：\n<material>\n${material}\n</material>` }], onRetry: retryNote(statusId) }))
-    : normalizeQuestions(demoQuestions(subject, material));
+  const raw = hasAI()
+    ? await askAI({ system: QUESTIONS_SYSTEM, effort: "medium", schema: QUESTIONS_SCHEMA, maxTokens: 2048,
+        messages: [{ role: "user", content: `科目：${subject}\n老師說明的今天教學重點：${focus}\n今天的教材：\n<material>\n${material}\n</material>` }], onRetry: retryNote(statusId) })
+    : demoQuestions(subject, material);
+  // the model reports when the teaching focus is not in the material; then nothing is generated
+  if (raw && raw.mismatch === true) throw new MismatchError(str(raw.mismatchReason) || "今天的教學重點在教材裡找不到對應的內容");
+  const res = normalizeQuestions(raw);
   if (!res.questions.length) throw new Error("AI 沒有產生任何題目");
   WZ.d.questions = res.questions;
   WZ.d.title = res.title || `${subject} 課後練習`;
@@ -950,7 +959,12 @@ $("ok2").addEventListener("click", async () => {
   if (WZ.d.questions.length && WZ.qsFor === qsKey(WZ.d)) return showStep(3);
   busy("st2", ["ok2", "back2"], "AI 正在依教材出題，約需 10～30 秒…");
   try { await generateQuestions("st2"); busy("st2", ["ok2", "back2"], ""); showStep(3); }
-  catch (err) { console.error(err); busy("st2", ["ok2", "back2"], ""); $("st2").className = "status err"; $("st2").textContent = "出題失敗：" + String(err.message || err).replace(/[。.]$/, "") + "。請再按一次「確認，產生題目」。"; }
+  catch (err) {
+    console.error(err); busy("st2", ["ok2", "back2"], ""); $("st2").className = "status err";
+    $("st2").textContent = err instanceof MismatchError
+      ? "教學重點和教材對不上：" + err.message.replace(/[。.]$/, "") + "。請確認是否上傳了正確的教材檔案，或修改教學重點。"
+      : "出題失敗：" + String(err.message || err).replace(/[。.]$/, "") + "。請再按一次「確認，產生題目」。";
+  }
 });
 
 // step 3: review questions
