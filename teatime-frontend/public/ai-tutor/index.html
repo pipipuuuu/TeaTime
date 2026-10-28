@@ -480,8 +480,11 @@ const STATUS_LABEL = { upcoming: ["未開始", "info"], active: ["進行中", "g
    AI: a Cloudflare Worker running Workers AI, or the Claude API
    ====================================================================== */
 // The class Worker is the default, so a fresh clone works without config.js; blank values in config.js keep the default.
-const CFG = Object.assign({ provider: "cloudflare", workerUrl: "https://tutor.sapple0403.workers.dev", apiKey: "", model: "claude-opus-5-5" },
+const CFG = Object.assign({ provider: "cloudflare", workerUrl: "https://tutor.sapple0403.workers.dev", apiKey: "", model: "claude-opus-5-5", mode: "sys1" },
   Object.fromEntries(Object.entries(window.TUTOR_CONFIG || {}).filter(([, v]) => v !== "")));
+// "sys1" = the course's System 1 baseline: the model's output is trusted as is (it even grades the homework).
+// "sys2" turns on every check the system runs on AI output; each one is marked with SYS2 below.
+const SYS2 = CFG.mode === "sys2";
 const useClaude = () => CFG.provider === "claude";
 const hasAI = () => useClaude() ? !!CFG.apiKey : !!CFG.workerUrl;
 async function askAI(opts) { return useClaude() ? askClaude(opts) : askWorker(opts); }
@@ -494,7 +497,7 @@ async function askWorker({ system, messages, schema = null, maxTokens = 1024, on
     if (m.role === "system") { const prev = msgs[msgs.length - 1]; if (prev && prev.role === "user") prev.content += `\n\n(System note: ${m.content})`; continue; }
     msgs.push({ role: m.role, content: m.content });
   }
-  const tries = schema ? 3 : 1;
+  const tries = schema && SYS2 ? 3 : 1;
   for (let attempt = 1; ; attempt++) {
     let res;
     try {
@@ -625,6 +628,10 @@ const REPORT_SYSTEM = `你為台灣國中老師寫一份簡短、客觀的學生
 - suggestions：最多 3 個老師下次上課可以加強的地方。
 - chatSummary：3 到 5 點，概述學生和助教的對話過程。
 只描述資料裡看得到的事情，不要誇大。分數由系統計算並提供給你，不要重新計算。`;
+// sys1 only: the model grades the homework
+const GRADE_SCHEMA = obj({ results: { type: "array", items: obj({ correct: { type: "boolean" } }) } });
+const GRADE_SYSTEM = `你幫台灣國中老師批改學生的課後練習。依照題目的順序，每一題判斷學生的答案對不對：
+- results：每題一個，correct 是 true（答對）或 false（答錯）。沒寫的算錯。`;
 
 /* ---------- demo stand-ins, so every screen works without an AI ---------- */
 function demoQuestions(subject, material) {
@@ -672,6 +679,7 @@ function normalizeQuestions(x) {
 const SIMPLIFIED = /[们这个说时为么还没过来对开关见间问题学习应该与数将会让从发经变确实现识读写课练讲试]/;
 function checkQuestions(qs) {
   const warns = [], blocks = [];
+  if (!SYS2) return { warns, blocks };
   if (!qs.length) blocks.push("至少要有一題。");
   const words = t => new Set(String(t).toLowerCase().match(/[a-z0-9']+|[一-鿿]/g) || []);
   const optKey = q => q.options.map(o => o.toLowerCase()).sort().join("|");
@@ -698,7 +706,7 @@ function checkReport(rep, sub) {
   const norm = s => String(s).toLowerCase().replace(/[^a-z0-9一-鿿]/g, "");
   const said = [...sub.chat.filter(m => m.role === "student").map(m => m.text), ...sub.results.map(r => r.given || "")].map(norm).filter(Boolean);
   const kept = [], dropped = [];
-  for (const p of arr(rep.problems)) { const ev = norm(p.evidence || ""); (ev && said.some(s => s.includes(ev))) ? kept.push(p) : dropped.push(p); }
+  for (const p of arr(rep.problems)) { const ev = norm(p.evidence || ""); (!SYS2 || (ev && said.some(s => s.includes(ev)))) ? kept.push(p) : dropped.push(p); }
   return { summary: str(rep.summary), problems: kept, suggestions: arr(rep.suggestions).map(str).filter(Boolean), chatSummary: arr(rep.chatSummary).map(str).filter(Boolean), droppedCount: dropped.length };
 }
 // the tutor replies in plain text and ends with a line like "[已懂：2, 4]" that only the system reads
@@ -712,7 +720,7 @@ function cleanSpoken(text) {
   return str(text).replace(/_{2,}/g, "＿＿").replace(/[*_#`>]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/^(星星助教|助教|Apple|Tutor)\s*[:：]\s*/i, "").replace(/[ \t]+/g, " ").trim();
 }
 
-/* ---------- grading (done by code, never by the model) ---------- */
+/* ---------- grading (by code in sys2; by the model in sys1) ---------- */
 const answerText = q => q.type === "choice" ? `${"ABCD"[q.answer]}. ${q.options[q.answer]}` : q.accept.join(" 或 ");
 const normAns = s => String(s).normalize("NFKC").toLowerCase().replace(/\s+/g, "").replace(/[。．.，,、！!？?]+$/, "");
 function grade(a, given) {
@@ -721,6 +729,15 @@ function grade(a, given) {
     if (q.type === "choice") return { given: g == null ? "" : `${"ABCD"[g]}. ${q.options[g]}`, chosen: g, correct: g === q.answer };
     return { given: str(g), correct: !!str(g) && q.accept.some(x => normAns(x) === normAns(g)) };
   });
+  return { results, score: results.filter(r => r.correct).length };
+}
+// sys1: same results shape as grade(), but whether each answer is right comes from the model
+async function gradeByAI(a, given) {
+  const { results } = grade(a, given);
+  const res = await askAI({ system: GRADE_SYSTEM, effort: "low", schema: GRADE_SCHEMA, maxTokens: 1024,
+    messages: [{ role: "user", content: a.questions.map((q, i) => `第 ${i + 1} 題：${q.q}\n${q.type === "choice" ? q.options.map((o, j) => `${"ABCD"[j]}. ${o}`).join("\n") + "\n" : ""}正確答案：${answerText(q)}\n學生的答案：${results[i].given || "（沒寫）"}`).join("\n\n") }] });
+  const marks = arr(res && res.results);
+  results.forEach((r, i) => { r.correct = !!(marks[i] && marks[i].correct); });
   return { results, score: results.filter(r => r.correct).length };
 }
 function quickFeedback(a, results) {
@@ -1015,7 +1032,7 @@ function renderPlans() {
     }
     return c;
   }));
-  const simp = WZ.d.plans.map((p, i) => SIMPLIFIED.test(p.remind + p.guide + p.check) ? i + 1 : 0).filter(Boolean);
+  const simp = SYS2 ? WZ.d.plans.map((p, i) => SIMPLIFIED.test(p.remind + p.guide + p.check) ? i + 1 : 0).filter(Boolean) : [];
   $("st4").className = "status"; $("st4").replaceChildren();
   if (simp.length) $("st4").append(el("span", "warn", `系統檢查：第 ${simp.join("、")} 題的教學方式可能有簡體字，請檢查。`));
 }
@@ -1421,15 +1438,17 @@ function showQuestions() {
     });
     const blank = given.map((g, i) => (g == null || g === "") ? i + 1 : 0).filter(Boolean);
     if (blank.length && !submit.dataset.sure) { note.textContent = `第 ${blank.join("、")} 題還沒寫，沒寫的會算錯。確定要交卷就再按一次。`; submit.dataset.sure = "1"; return; }
-    submitHomework(given);
+    submit.disabled = true; note.textContent = SYS2 || !hasAI() ? "" : "AI 正在對答案…";
+    submitHomework(given).catch(err => { submit.disabled = false; note.textContent = "對答案失敗：" + String(err.message || err).replace(/[。.]$/, "") + "。請再按一次。"; });
   });
   foot.append(note, submit);
   sayBubble("題目在右邊，寫完按「交卷」，我馬上幫你對答案！");
 }
-function submitHomework(given) {
+async function submitHomework(given) {
   const a = HW.a;
   if (subFor(a.id)) return;                                    // one attempt per assignment
-  const { results, score } = grade(a, given);
+  const { results, score } = SYS2 || !hasAI() ? grade(a, given) : await gradeByAI(a, given);
+  if (subFor(a.id)) return;
   const allRight = score === results.length;
   const sub = { assignmentId: a.id, submittedAt: Date.now(), results, score, chat: [], resolved: [], done: allRight, finishedAt: allRight ? Date.now() : null };
   saveSub(sub);
@@ -1529,14 +1548,16 @@ async function tutorTurn(studentText) {
   sub = subFor(a.id);
   let say = cleanSpoken(out && out.say) || "我們繼續看下一個地方吧，你覺得呢？";
   // the first reply always opens on the weak knowledge point, never on what the student answered
-  if (!sub.chat.length && !say.startsWith("我們來鞏固")) {
+  if (SYS2 && !sub.chat.length && !say.startsWith("我們來鞏固")) {
     const i = wrongList(sub).find(x => !sub.resolved.includes(x));
     if (i != null) say = `我們來鞏固一下你偏弱的知識點，先從${a.questions[i].point || "這一題的重點"}開始！` + say;
   }
   // only questions the student actually got wrong can be marked understood, and an understood question stays understood
   const wrong = wrongList(sub);
-  const claimed = arr(out && out.understood).map(n => Number(n) - 1).filter(i => wrong.includes(i));
-  sub.resolved = [...new Set([...sub.resolved, ...claimed])].sort((x, y) => x - y);
+  const claimed = arr(out && out.understood).map(n => Number(n) - 1).filter(i => Number.isInteger(i) && i >= 0);
+  // sys1 takes the model's list as it is: any question number, and it can drop one it marked before
+  sub.resolved = SYS2 ? [...new Set([...sub.resolved, ...claimed.filter(i => wrong.includes(i))])].sort((x, y) => x - y)
+    : [...new Set(claimed)].sort((x, y) => x - y);
   sub.chat.push({ role: "tutor", text: say });
   saveSub(sub);                                                // kept even if the student already left this page
   if (run !== studentRun || current !== "s-hw") { HW.busy = false; return; }

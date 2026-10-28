@@ -15,10 +15,15 @@
 //   "cloud"  ：透過 Worker 使用 Azure 雲端語音，比較像真人（設定方式見 cloudflare/設定教學.md 第 7 步）
 //              還沒設定或額度用完時，會自動改用瀏覽器的聲音
 //   "browser"：只用瀏覽器內建的聲音
+//
+// mode 決定系統要不要檢查 AI 的輸出（課程的 System 1 / System 2）：
+//   "sys1"：完全相信 AI，連作業都由 AI 批改；格式重試、題目檢查、報告引用檢查、「懂了」限制都關閉
+//   "sys2"：打開上面所有檢查，作業由程式批改
 window.TUTOR_CONFIG = {
   provider: "cloudflare",
   workerUrl: "",
   apiKey: "",
   model: "claude-opus-5-5",
-  voice: "cloud"
+  voice: "cloud",
+  mode: "sys1"
 };

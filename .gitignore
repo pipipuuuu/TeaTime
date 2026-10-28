@@ -41,6 +41,7 @@ src/main/resources/application-local.properties
 
 ### Python backend ###
 backend-py/.env
+backend-py/.venv/
 backend-py/__pycache__/
 backend-py/**/__pycache__/
 backend-py/*.pyc
