@@ -337,13 +337,16 @@ summary { cursor: pointer; font-weight: 700; }
       <div class="field"><label for="wSubject">科目</label>
         <select id="wSubject"><option>國文</option><option>英文</option><option selected>數學</option><option>自然</option><option>社會</option><option>其他</option></select>
       </div>
-      <div class="field"><label for="wMaterial">教材內容</label>
-        <textarea id="wMaterial" rows="10" placeholder="貼上今天上課的重點、課文或講義內容，或上傳檔案（.txt、.md、.pdf、.docx）。"></textarea>
+      <div class="field"><label>教材檔案（必填）</label>
+        <div class="row">
+          <label class="small-btn" style="position:relative;overflow:hidden;border:1.5px solid var(--line);border-radius:999px;cursor:pointer;background:var(--panel)"><input type="file" id="wFile" accept=".txt,.md,.pdf,.docx" style="position:absolute;inset:0;opacity:0;cursor:pointer">上傳檔案</label>
+          <span class="hint" id="wFileInfo">還沒有上傳（.txt、.md、.pdf、.docx）</span>
+        </div>
       </div>
-      <div class="row">
-        <label class="small-btn" style="position:relative;overflow:hidden;border:1.5px solid var(--line);border-radius:999px;cursor:pointer;background:var(--panel)"><input type="file" id="wFile" accept=".txt,.md,.pdf,.docx" style="position:absolute;inset:0;opacity:0;cursor:pointer">上傳檔案</label>
-        <span class="status" id="st2"></span>
+      <div class="field"><label for="wFocus">今天的教學重點</label>
+        <textarea id="wFocus" rows="5" placeholder="說明今天上課教了哪些重點，例如：「去」在文言文中是「離開」的意思（如：去國懷鄉）。"></textarea>
       </div>
+      <div class="row"><span class="status" id="st2"></span></div>
       <div class="row end"><button type="button" id="back2">上一步</button><button type="button" class="primary" id="ok2">確認，產生題目</button></div>
     </section>
 
@@ -552,7 +555,7 @@ const REPORT_SCHEMA = obj({
   chatSummary: S_STRS
 });
 
-const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上課的教材，出一份學生課後要寫的練習題。只能使用教材裡的內容。
+const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上課的教材，出一份學生課後要寫的練習題。只能使用教材裡的內容，題目要集中在老師說明的今天教學重點上。
 
 請填：
 - title：這份作業的名稱，簡短，例如「一元一次方程式 課後練習」。
@@ -579,6 +582,7 @@ function tutorSystem(a, sub) {
   return `你是「星星助教」，陪一位台灣國中生把今天作業寫錯的題目弄懂。你說的話會被語音朗讀，所以用口語、簡短的繁體中文，不要用 Markdown、條列或表情符號。${a.subject === "英文" ? "這是英文科，可以中英混用。" : ""}
 
 科目：${a.subject}
+老師說明的今天教學重點：${a.focus || "（沒有填寫）"}
 今天的教材：
 <material>
 ${a.material.slice(0, 6000)}
@@ -810,11 +814,12 @@ $("newPublish").addEventListener("click", () => openWizard(null, false));
 function openWizard(existing, readOnly) {
   const now = Date.now(), startDefault = Math.ceil(now / 600000) * 600000;
   WZ.readOnly = readOnly; WZ.editingId = existing ? existing.id : null;
-  WZ.d = existing ? JSON.parse(JSON.stringify(existing)) : { start: startDefault, end: startDefault + 3 * 86400000, subject: "數學", material: "", title: "", questions: [], plans: [] };
-  WZ.qsFor = existing ? existing.material + "|" + existing.subject : "";
+  WZ.d = existing ? JSON.parse(JSON.stringify(existing)) : { start: startDefault, end: startDefault + 3 * 86400000, subject: "數學", material: "", fileName: "", focus: "", title: "", questions: [], plans: [] };
+  WZ.d.focus = WZ.d.focus || ""; WZ.d.fileName = WZ.d.fileName || "";
+  WZ.qsFor = existing ? qsKey(WZ.d) : "";
   WZ.plansFor = existing ? JSON.stringify(existing.questions) : "";
   $("wStart").value = toLocalInput(WZ.d.start); $("wEnd").value = toLocalInput(WZ.d.end);
-  $("wSubject").value = WZ.d.subject; $("wMaterial").value = WZ.d.material; $("wTitle").value = WZ.d.title;
+  $("wSubject").value = WZ.d.subject; $("wFocus").value = WZ.d.focus; $("wTitle").value = WZ.d.title;
   // ── 教材庫橋接：若 localStorage 有注入的教材，自動填入並跳到教材步驟 ──
   if (!existing) {
     try {
@@ -822,8 +827,8 @@ function openWizard(existing, readOnly) {
       if (injected) {
         const mat = JSON.parse(injected);
         if (mat.content) {
-          $("wMaterial").value = mat.content;
           WZ.d.material = mat.content;
+          WZ.d.fileName = mat.filename || "教材庫的教材";
           if (mat.subject) {
             const sel = $("wSubject");
             for (let i = 0; i < sel.options.length; i++) {
@@ -839,6 +844,7 @@ function openWizard(existing, readOnly) {
   }
   $("wizTitle").textContent = readOnly ? "查看發布內容" : existing ? "修改發布內容" : "新發布";
   ["err1", "st2", "warn3", "st3", "st4", "err5"].forEach(id => $(id).replaceChildren());
+  showFileInfo();
   WZ.reached = Math.max(WZ.reached, existing ? 5 : 1);
   go("t-wizard");
   showStep(readOnly ? 5 : (WZ.d.material ? 2 : 1));
@@ -902,13 +908,19 @@ async function fileToText(file) {
   }
   return file.text();
 }
+// the material is always the uploaded file's text; the teacher writes only the teaching focus
+const qsKey = d => [d.material, d.focus, d.subject].join("|");
+function showFileInfo() {
+  const d = WZ.d;
+  $("wFileInfo").textContent = d.material ? `已上傳「${d.fileName || "教材"}」，共 ${d.material.length} 字` : "還沒有上傳（.txt、.md、.pdf、.docx）";
+}
 $("wFile").addEventListener("change", async e => {
   const f = e.target.files[0]; if (!f) return;
   $("st2").className = "status"; $("st2").textContent = `讀取「${f.name}」中…`;
   try {
     const text = (await fileToText(f)).trim();
-    $("wMaterial").value = text;
-    $("st2").textContent = text ? `已讀入「${f.name}」，共 ${text.length} 字，請確認內容。` : "檔案裡沒有讀到文字（可能是掃描的圖片 PDF）。";
+    if (!text) { $("st2").className = "status err"; $("st2").textContent = "檔案裡沒有讀到文字（可能是掃描的圖片 PDF），請換一個檔案。"; }
+    else { WZ.d.material = text; WZ.d.fileName = f.name; $("st2").textContent = ""; showFileInfo(); }
   } catch (err) { $("st2").className = "status err"; $("st2").textContent = "讀取檔案失敗：" + err.message; }
   e.target.value = "";
 });
@@ -920,21 +932,22 @@ function busy(statusId, buttons, text) {
 }
 const retryNote = statusId => (n, t) => { const s = $(statusId); if (s.lastChild) s.lastChild.textContent = ` AI 回傳的格式不正確，自動重試中（第 ${n} / ${t} 次）…`; };
 async function generateQuestions(statusId) {
-  const { subject, material } = WZ.d;
+  const { subject, material, focus } = WZ.d;
   const res = hasAI()
     ? normalizeQuestions(await askAI({ system: QUESTIONS_SYSTEM, effort: "medium", schema: QUESTIONS_SCHEMA, maxTokens: 2048,
-        messages: [{ role: "user", content: `科目：${subject}\n今天的教材：\n<material>\n${material}\n</material>` }], onRetry: retryNote(statusId) }))
+        messages: [{ role: "user", content: `科目：${subject}\n老師說明的今天教學重點：${focus}\n今天的教材：\n<material>\n${material}\n</material>` }], onRetry: retryNote(statusId) }))
     : normalizeQuestions(demoQuestions(subject, material));
   if (!res.questions.length) throw new Error("AI 沒有產生任何題目");
   WZ.d.questions = res.questions;
   WZ.d.title = res.title || `${subject} 課後練習`;
-  WZ.qsFor = material + "|" + subject;
+  WZ.qsFor = qsKey(WZ.d);
   WZ.plansFor = "";
 }
 $("ok2").addEventListener("click", async () => {
-  WZ.d.subject = $("wSubject").value; WZ.d.material = str($("wMaterial").value);
-  if (!WZ.d.material) { $("st2").className = "status err"; $("st2").textContent = "請先輸入或上傳教材。"; return; }
-  if (WZ.d.questions.length && WZ.qsFor === WZ.d.material + "|" + WZ.d.subject) return showStep(3);
+  WZ.d.subject = $("wSubject").value; WZ.d.focus = str($("wFocus").value);
+  const missing = [!WZ.d.material && "上傳教材檔案", !WZ.d.focus && "填寫今天的教學重點"].filter(Boolean);
+  if (missing.length) { $("st2").className = "status err"; $("st2").textContent = `請先${missing.join("，並")}。`; return; }
+  if (WZ.d.questions.length && WZ.qsFor === qsKey(WZ.d)) return showStep(3);
   busy("st2", ["ok2", "back2"], "AI 正在依教材出題，約需 10～30 秒…");
   try { await generateQuestions("st2"); busy("st2", ["ok2", "back2"], ""); showStep(3); }
   catch (err) { console.error(err); busy("st2", ["ok2", "back2"], ""); $("st2").className = "status err"; $("st2").textContent = "出題失敗：" + String(err.message || err).replace(/[。.]$/, "") + "。請再按一次「確認，產生題目」。"; }
@@ -1000,7 +1013,7 @@ async function generatePlans(statusId) {
   const qs = WZ.d.questions;
   const res = hasAI()
     ? await askAI({ system: PLANS_SYSTEM, effort: "medium", schema: PLANS_SCHEMA, maxTokens: 2048,
-        messages: [{ role: "user", content: `科目：${WZ.d.subject}\n教材：\n<material>\n${WZ.d.material.slice(0, 6000)}\n</material>\n\n題目：\n${qs.map((q, i) => `${i + 1}. ${q.q}\n   正確答案：${answerText(q)}\n   知識點：${q.point}`).join("\n")}` }],
+        messages: [{ role: "user", content: `科目：${WZ.d.subject}\n老師說明的今天教學重點：${WZ.d.focus}\n教材：\n<material>\n${WZ.d.material.slice(0, 6000)}\n</material>\n\n題目：\n${qs.map((q, i) => `${i + 1}. ${q.q}\n   正確答案：${answerText(q)}\n   知識點：${q.point}`).join("\n")}` }],
         onRetry: retryNote(statusId) })
     : demoPlans(qs);
   const plans = arr(res && res.plans).map(p => ({ remind: str(p && p.remind), guide: str(p && p.guide), check: str(p && p.check) }));
@@ -1056,7 +1069,7 @@ function renderSummary() {
   $("wTitle").value = d.title; $("wTitle").disabled = WZ.readOnly;
   const s = $("sumBox"); s.replaceChildren();
   const dl = el("dl");
-  for (const [k, v] of [["開放時間", `${fmtTime(d.start)} ～ ${fmtTime(d.end)}`], ["科目", d.subject], ["教材", d.material.length > 300 ? d.material.slice(0, 300) + "…" : d.material]]) dl.append(el("dt", null, k), el("dd", null, v));
+  for (const [k, v] of [["開放時間", `${fmtTime(d.start)} ～ ${fmtTime(d.end)}`], ["科目", d.subject], ["教材檔案", `${d.fileName || "教材"}（${d.material.length} 字）`], ["教學重點", d.focus || "（沒有填寫）"]]) dl.append(el("dt", null, k), el("dd", null, v));
   s.append(dl);
   s.append(el("b", null, `題目與教學方式（共 ${d.questions.length} 題）`));
   const ol = el("ol");
