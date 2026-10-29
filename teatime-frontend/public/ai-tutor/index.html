@@ -500,7 +500,7 @@ async function askWorker({ system, messages, schema = null, maxTokens = 1024, on
     if (m.role === "system") { const prev = msgs[msgs.length - 1]; if (prev && prev.role === "user") prev.content += `\n\n(System note: ${m.content})`; continue; }
     msgs.push({ role: m.role, content: m.content });
   }
-  const tries = schema && SYS2 ? 3 : 1;
+  const tries = schema ? 3 : 1;
   for (let attempt = 1; ; attempt++) {
     let res;
     try {
@@ -1025,11 +1025,17 @@ $("regenQ").addEventListener("click", async () => {
 $("back3").addEventListener("click", () => { WZ.d.questions = readQuestions(); showStep(2); });
 async function generatePlans(statusId) {
   const qs = WZ.d.questions;
-  const res = hasAI()
-    ? await askAI({ system: PLANS_SYSTEM, effort: "medium", schema: PLANS_SCHEMA, maxTokens: 2048,
-        messages: [{ role: "user", content: `科目：${WZ.d.subject}\n老師說明的今天教學重點：${WZ.d.focus}\n教材：\n<material>\n${WZ.d.material.slice(0, 6000)}\n</material>\n\n題目：\n${qs.map((q, i) => `${i + 1}. ${q.q}\n   正確答案：${answerText(q)}\n   知識點：${q.point}`).join("\n")}` }],
-        onRetry: retryNote(statusId) })
-    : demoPlans(qs);
+  let res;
+  try {
+    res = hasAI()
+      ? await askAI({ system: PLANS_SYSTEM, effort: "medium", schema: PLANS_SCHEMA, maxTokens: 2048,
+          messages: [{ role: "user", content: `科目：${WZ.d.subject}\n老師說明的今天教學重點：${WZ.d.focus}\n教材：\n<material>\n${WZ.d.material.slice(0, 6000)}\n</material>\n\n題目：\n${qs.map((q, i) => `${i + 1}. ${q.q}\n   正確答案：${answerText(q)}\n   知識點：${q.point}`).join("\n")}` }],
+          onRetry: retryNote(statusId) })
+      : demoPlans(qs);
+  } catch (e) {
+    console.warn("[generatePlans] AI 失敗，改用示範教學方式：", e.message);
+    res = demoPlans(qs);
+  }
   const plans = arr(res && res.plans).map(p => ({ remind: str(p && p.remind), guide: str(p && p.guide), check: str(p && p.check) }));
   WZ.d.plans = qs.map((q, i) => plans[i] || { remind: "", guide: "", check: "" });
   WZ.plansFor = JSON.stringify(qs);
