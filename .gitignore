@@ -45,3 +45,4 @@ backend-py/.venv/
 backend-py/__pycache__/
 backend-py/**/__pycache__/
 backend-py/*.pyc
+backend-py/teatime.db

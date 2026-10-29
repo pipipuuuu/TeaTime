@@ -2,6 +2,8 @@ from fastapi import APIRouter, UploadFile, File, HTTPException
 from fastapi.responses import PlainTextResponse
 from services.scan_service import ScanService
 from services.ai_service import AIService
+from services.range_service import select_range
+from pydantic import BaseModel
 
 router = APIRouter()
 _scan = ScanService()
@@ -16,12 +18,24 @@ async def upload_material(file: UploadFile = File(...)):
     if not data:
         raise HTTPException(status_code=400, detail="檔案不可為空")
     try:
-        result = _scan.analyze_document(data, file.filename)
+        result = _scan.analyze_document(data, file.filename, full=True)
         return PlainTextResponse(result)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"文件解析失敗：{e}")
+
+
+class RangePreviewReq(BaseModel):
+    text: str = ""
+    range: str = ""
+
+
+@router.post("/range-preview")
+def range_preview(req: RangePreviewReq):
+    """老師輸入出題範圍時即時檢查：找到哪幾課、找不到哪些、共幾字（不呼叫 AI）"""
+    r = select_range(req.text, req.range)
+    return {"found": r.found, "missing": r.missing, "chars": len(r.text), "preview": r.text[:200]}
 
 
 @router.post("/upload-image")

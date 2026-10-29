@@ -34,7 +34,10 @@ def get_exam(exam_id: uuid.UUID, db: Session = Depends(get_db)):
 
 @router.post("/generate")
 def generate_exam(req: ExamGenerateReq, db: Session = Depends(get_db)):
-    exams = _service.generate_and_save(req, db)
+    try:
+        exams = _service.generate_and_save(req, db)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     return [_to_out(e) for e in exams]
 
 

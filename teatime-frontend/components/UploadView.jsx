@@ -2,11 +2,11 @@ import React, { useRef, useState, useEffect, useCallback } from 'react';
 import {
     UploadCloud, Play, CheckCircle, XCircle, AlertTriangle, Loader,
     ChevronDown, ChevronUp, FileText, Plus, Minus, BookOpen, Image,
-    AlignLeft, Bell, BellOff, Camera, Layers, X,
+    AlignLeft, Bell, BellOff, Camera, Layers, X, Crosshair,
 } from 'lucide-react';
 import { ExamService, MaterialService } from '../services/api.js';
 
-const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會'];
+const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會', '其他'];
 const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
 const BLOOM_OPTIONS   = ['記憶', '理解', '應用', '分析', '評鑑', '創作'];
 
@@ -57,6 +57,14 @@ const SUBJECT_SECTIONS = {
         R('soc_single', 'single', 'single', '單選題', '四選一，唯一正解',                 { count: 15, groupType: 'soc_source_group' }),
         R('soc_group',  'single', 'single', '題組題', '史料、統計表或地圖文字描述＋數題', { mode: 'group', count: 3, sizes: [3, 3], groupType: 'soc_source_group' }),
         R('soc_short',  'short',  'short',  '簡答題', '文字說明作答',                     { count: 2, points: 4, groupType: 'soc_source_group' }),
+    ],
+    // 其他科目（作業系統、會計、程式設計…）：通用題型
+    '其他': [
+        R('gen_single',   'single',      'single',      '選擇題', '四選一，唯一正解',   { count: 8, points: 3 }),
+        R('gen_multiple', 'multiple',    'multiple',    '多選題', '答案 2～4 個',       { count: 0, points: 4 }),
+        R('gen_fill',     'fill',        'fill',        '填充題', '填入答案',           { count: 4, points: 3 }),
+        R('gen_short',    'short',       'short',       '簡答題', '文字說明作答',       { count: 2, points: 6 }),
+        R('gen_calc',     'calculation', 'calculation', '計算題', '列式求解',           { count: 0, points: 8 }),
     ],
 };
 
@@ -200,8 +208,12 @@ export default function UploadView({ setCurrentView }) {
         grade:            '國二',
         topic:            '',
         bloomTarget:      '',
+        materialRange:    '',
+        customSubject:    '',   // 科目選「其他」時自己填，例如：作業系統
     });
     const [typeCfg, setTypeCfg] = useState(() => defaultSections('數學'));
+    // 出題範圍的即時檢查結果：null＝還沒檢查；{ found, missing, chars } 或 { error }
+    const [rangeCheck, setRangeCheck] = useState(null);
 
     // #14 通知權限
     const [notifyEnabled, setNotifyEnabled] = useState(false);
@@ -269,6 +281,23 @@ export default function UploadView({ setCurrentView }) {
         }));
     };
 
+    // ── 出題範圍：停止打字 0.5 秒後檢查（只用程式找，不花 AI 額度）───────
+    useEffect(() => {
+        const range = formData.materialRange.trim();
+        if (!range || !scanResult) { setRangeCheck(null); return; }
+        let alive = true;
+        setRangeCheck({ checking: true });
+        const t = setTimeout(async () => {
+            try {
+                const r = await ExamService.previewRange(scanResult, range);
+                if (alive) setRangeCheck(r);
+            } catch (err) {
+                if (alive) setRangeCheck({ error: err.message || '檢查失敗' });
+            }
+        }, 500);
+        return () => { alive = false; clearTimeout(t); };
+    }, [formData.materialRange, scanResult]);
+
     // ── 文件上傳（原有）────────────────────────────────────────────────
     const handleUploadClick = () => fileInputRef.current?.click();
 
@@ -334,7 +363,12 @@ export default function UploadView({ setCurrentView }) {
     // ── 出題 ─────────────────────────────────────────────────────────────
     const handleGenerate = useCallback(async (e) => {
         if (e?.preventDefault) e.preventDefault();
+        if (status === 'generating') return;
         if (!formData.topic.trim()) { setError('請填寫主題'); return; }
+        if (formData.subject === '其他' && !formData.customSubject.trim()) { setError('請填寫科目名稱'); return; }
+        if (formData.materialRange.trim() && rangeCheck && !rangeCheck.checking && rangeCheck.chars === 0) {
+            setError('出題範圍在教材裡找不到，請修改或清空「出題範圍」'); return;
+        }
         if (totalCount === 0)       { setError('請至少設定一種題型的題數'); return; }
 
         setStatus('generating');
@@ -356,11 +390,12 @@ export default function UploadView({ setCurrentView }) {
                         count: r.count, points: r.points });
 
             const req = {
-                subject:         formData.subject,
+                subject:         formData.subject === '其他' ? formData.customSubject.trim() : formData.subject,
                 grade:           formData.grade,
                 topic:           formData.topic,
                 questionCount:   totalCount,
                 documentContext: scanResult,
+                materialRange:   formData.materialRange.trim(),
                 bloomTarget:     formData.bloomTarget || '',
                 sections,
             };
@@ -390,7 +425,7 @@ export default function UploadView({ setCurrentView }) {
             setError(err.message || '出題失敗，請稍後再試。');
             setStatus('error');
         }
-    }, [formData, totalCount, typeCfg, scanResult, notifyEnabled, setCurrentView]);
+    }, [formData, totalCount, typeCfg, scanResult, notifyEnabled, setCurrentView, rangeCheck, status]);
 
     // ── #17 鍵盤快捷鍵 ────────────────────────────────────────────────
     useEffect(() => {
@@ -412,6 +447,7 @@ export default function UploadView({ setCurrentView }) {
         setImagePreview(null);
         setDirectText('');
         setError('');
+        setFormData(prev => ({ ...prev, materialRange: '' }));
         if (fileInputRef.current)  fileInputRef.current.value  = '';
         if (imageInputRef.current) imageInputRef.current.value = '';
     };
@@ -449,7 +485,7 @@ export default function UploadView({ setCurrentView }) {
                                 : `${failCount} 道題目因 AI 驗證失敗而略過`}
                         </p>
                         <p className="text-amber-600 text-xs leading-relaxed">
-                            常見原因：AI 回應格式不符合規範、網路逾時、Gemini API 配額耗盡。
+                            常見原因：AI 回應格式不符合規範、網路逾時、AI 今日免費額度用完（台灣時間早上 8 點重置）。
                             建議減少單次出題數量（10 題以下）後重試，或稍後再試。
                         </p>
                         {savedCount > 0 && (
@@ -529,12 +565,22 @@ export default function UploadView({ setCurrentView }) {
                         </button>
                     </div>
 
+                    {/* 出題中鎖定：fieldset disabled 會停用裡面所有按鈕與輸入框 */}
+                    <fieldset disabled={status === 'generating'}
+                        className={`space-y-5 min-w-0 transition-opacity ${status === 'generating' ? 'opacity-55 pointer-events-none select-none' : ''}`}>
+
                     {/* 科目 + 年級 */}
                     <div className="grid grid-cols-2 gap-4">
                         <div>
                             <label className="block text-sm text-[#5D5963] font-sans mb-1">科目</label>
                             <ThemedSelect value={formData.subject} options={SUBJECT_OPTIONS}
                                 onChange={handleSubjectChange} />
+                            {formData.subject === '其他' && (
+                                <input className="mt-2 w-full border border-[#B3B0A6] rounded-lg px-3 py-2 font-sans text-sm focus:outline-none focus:border-[#8299A8] bg-white"
+                                    placeholder="科目名稱，例如：作業系統、會計、程式設計"
+                                    value={formData.customSubject}
+                                    onChange={e => setFormData({ ...formData, customSubject: e.target.value })} />
+                            )}
                         </div>
                         <div>
                             <label className="block text-sm text-[#5D5963] font-sans mb-1">年級</label>
@@ -552,6 +598,50 @@ export default function UploadView({ setCurrentView }) {
                             onChange={e => setFormData({ ...formData, topic: e.target.value })}
                             required />
                     </div>
+
+                    {/* 出題範圍：教材很大但只要其中幾課／某個觀念 */}
+                    {scanResult && (
+                        <div>
+                            <label className="block text-sm text-[#5D5963] font-sans mb-1">
+                                <Crosshair className="inline w-4 h-4 mr-1 text-[#8299A8]" />
+                                出題範圍
+                                <span className="text-xs text-[#B3B0A6] ml-2">選填，不填就用整份教材</span>
+                            </label>
+                            <input className="w-full border border-[#B3B0A6] rounded-lg px-3 py-2 font-sans text-sm focus:outline-none focus:border-[#8299A8] bg-white"
+                                placeholder="例如：第 3 課、第 5 課　／　論語選　／　一元一次方程式"
+                                value={formData.materialRange}
+                                onChange={e => setFormData({ ...formData, materialRange: e.target.value })} />
+                            <div className="mt-1.5 text-xs font-sans min-h-[1.25rem]">
+                                {!formData.materialRange.trim() ? (
+                                    scanResult.length > 4000 && (
+                                        <span className="text-[#C49A5A]">
+                                            這份教材約 {scanResult.length.toLocaleString()} 字，不填範圍時 AI 只會看到其中一小部分，建議填上要考的課。
+                                        </span>
+                                    )
+                                ) : rangeCheck?.checking ? (
+                                    <span className="text-[#B3B0A6] inline-flex items-center gap-1"><Loader className="w-3 h-3 animate-spin" />尋找中…</span>
+                                ) : rangeCheck?.error ? (
+                                    <span className="text-red-500">無法檢查範圍：{rangeCheck.error}</span>
+                                ) : rangeCheck && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        {rangeCheck.found.map(f => (
+                                            <span key={f} className="inline-flex items-center gap-1 rounded-full bg-[#9CB39E]/15 text-[#5E7D61] px-2 py-0.5">
+                                                <CheckCircle className="w-3 h-3" />{f}
+                                            </span>
+                                        ))}
+                                        {rangeCheck.missing.map(m => (
+                                            <span key={m} className="inline-flex items-center gap-1 rounded-full bg-red-50 text-red-500 px-2 py-0.5">
+                                                <XCircle className="w-3 h-3" />找不到「{m}」
+                                            </span>
+                                        ))}
+                                        {rangeCheck.chars > 0 && (
+                                            <span className="text-[#B3B0A6]">共 {rangeCheck.chars.toLocaleString()} 字{rangeCheck.chars > 8000 ? '（太長，AI 只會看濃縮後的 8,000 字）' : ''}</span>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    )}
 
                     {/* 試卷結構（大題順序參考國中段考卷；題組為其中一個大題） */}
                     <div>
@@ -606,34 +696,14 @@ export default function UploadView({ setCurrentView }) {
                                                             </button>
                                                         ))}
                                                     </div>
-                                                    {isGroup && active && (
-                                                        <span className="text-xs text-[#8299A8]">{r.sizes.length} 組，共 {cnt} 題</span>
-                                                    )}
                                                 </div>
                                             </div>
 
                                             <div className="w-44 flex flex-col items-end gap-1.5">
                                                 {isGroup ? (
-                                                    <>
-                                                        {r.sizes.map((n, gi) => (
-                                                            <div key={gi} className="flex items-center gap-1.5">
-                                                                <span className="text-xs text-[#8299A8] whitespace-nowrap">第 {gi + 1} 組</span>
-                                                                <Stepper value={n} unit="題" active min={1}
-                                                                    onDec={() => setGroupSize(r.key, gi, n - 1)}
-                                                                    onInc={() => setGroupSize(r.key, gi, n + 1)}
-                                                                    onSet={v => setGroupSize(r.key, gi, v)}
-                                                                    decDisabled={n <= 1} />
-                                                                <button type="button" onClick={() => removeGroupFrom(r.key, gi)}
-                                                                    className="text-[#B3B0A6] hover:text-[#5D5963] transition-colors" title="刪除這一組">
-                                                                    <X className="w-3.5 h-3.5" />
-                                                                </button>
-                                                            </div>
-                                                        ))}
-                                                        <button type="button" onClick={() => addGroupTo(r.key)}
-                                                            className="flex items-center gap-1 text-xs font-sans px-2.5 py-1 rounded-full border border-[#8299A8] text-[#8299A8] hover:bg-[#8299A8] hover:text-white transition-colors">
-                                                            <Plus className="w-3 h-3" /> 新增一組
-                                                        </button>
-                                                    </>
+                                                    <span className={`text-sm font-medium pr-1 ${active ? 'text-[#5D5963]' : 'text-[#B3B0A6]'}`}>
+                                                        {active ? `${r.sizes.length} 組・共 ${cnt} 題` : '尚未新增'}
+                                                    </span>
                                                 ) : (
                                                     <Stepper value={r.count} unit="題" active={active}
                                                         onDec={() => setCount(r.key, r.count - 1)}
@@ -653,6 +723,30 @@ export default function UploadView({ setCurrentView }) {
                                                 />
                                                 <span className="text-xs text-[#B3B0A6]">分</span>
                                             </div>
+
+                                            {isGroup && (
+                                                <div className="col-span-3 mt-1 flex flex-wrap items-center gap-2">
+                                                    {r.sizes.map((n, gi) => (
+                                                        <div key={gi}
+                                                            className="flex items-center gap-2 rounded-lg border border-[#E8E6E1] bg-white pl-3 pr-1.5 py-1.5 shadow-[0_1px_2px_rgba(93,89,99,0.06)]">
+                                                            <span className="text-xs font-medium text-[#8299A8] whitespace-nowrap">第 {gi + 1} 組</span>
+                                                            <Stepper value={n} unit="題" active min={1}
+                                                                onDec={() => setGroupSize(r.key, gi, n - 1)}
+                                                                onInc={() => setGroupSize(r.key, gi, n + 1)}
+                                                                onSet={v => setGroupSize(r.key, gi, v)}
+                                                                decDisabled={n <= 1} />
+                                                            <button type="button" onClick={() => removeGroupFrom(r.key, gi)}
+                                                                className="w-6 h-6 rounded flex items-center justify-center text-[#B3B0A6] hover:bg-[#F4F4F1] hover:text-[#5D5963] transition-colors" title="刪除這一組">
+                                                                <X className="w-3.5 h-3.5" />
+                                                            </button>
+                                                        </div>
+                                                    ))}
+                                                    <button type="button" onClick={() => addGroupTo(r.key)}
+                                                        className="flex items-center gap-1 rounded-lg border border-dashed border-[#8299A8]/60 px-3 py-[11px] text-xs font-sans text-[#8299A8] hover:bg-[#8299A8]/10 hover:border-[#8299A8] transition-colors">
+                                                        <Plus className="w-3 h-3" /> 新增一組
+                                                    </button>
+                                                </div>
+                                            )}
                                         </div>
                                     );
                                 });
@@ -684,6 +778,7 @@ export default function UploadView({ setCurrentView }) {
                             ))}
                         </div>
                     </div>
+                    </fieldset>
 
                     {/* 錯誤提示 */}
                     {error && (
@@ -694,8 +789,8 @@ export default function UploadView({ setCurrentView }) {
 
                     {/* 操作按鈕 */}
                     <div className="flex gap-3">
-                        <button type="button" onClick={reset}
-                            className="px-5 py-2.5 rounded-lg font-sans text-sm text-[#8299A8] border border-[#B3B0A6] hover:bg-[#F4F4F1] transition-colors">
+                        <button type="button" onClick={reset} disabled={status === 'generating'}
+                            className="px-5 py-2.5 rounded-lg font-sans text-sm text-[#8299A8] border border-[#B3B0A6] hover:bg-[#F4F4F1] transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
                             重新上傳
                         </button>
                         <button type="submit" disabled={status === 'generating' || totalCount === 0}

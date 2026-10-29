@@ -11,15 +11,34 @@ class QuestionTypeEntry(BaseModel):
     points: int = 5
 
 
+class ExamSectionEntry(BaseModel):
+    """試卷中的一個大題（和 Java 的 ExamSectionEntry 相同）。
+    kind = single：type / subType / count / points
+    kind = group ：groupType / type（小題題型）/ groupSizes（每組小題數）/ points
+    """
+    kind: str = "single"
+    title: Optional[str] = None
+    type: Optional[str] = "single"
+    subType: Optional[str] = None
+    count: int = 0
+    groupType: Optional[str] = None
+    groupSizes: Optional[List[int]] = None
+    groupCount: int = 0
+    itemsPerGroup: int = 0
+    points: int = 2
+
+
 class ExamGenerateReq(BaseModel):
     subject: Optional[str] = None
     grade: Optional[str] = None
     topic: Optional[str] = None
     questionCount: int = 5
     documentContext: Optional[str] = None
+    materialRange: Optional[str] = None   # 出題範圍：第3課、論語選、一元一次方程式…
     difficultyLevel: int = 2
     bloomTarget: Optional[str] = None
     questionTypes: Optional[List[QuestionTypeEntry]] = None
+    sections: Optional[List[ExamSectionEntry]] = None   # 試卷結構（出題頁的大題設定）
 
 
 class ExamUpdateReq(BaseModel):

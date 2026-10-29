@@ -150,6 +150,17 @@ export const ExamService = {
         return res.text();
     },
 
+    // 出題範圍：即時檢查找到哪幾課（不呼叫 AI）
+    previewRange: async (text, range) => {
+        const res = await fetch(`${API_BASE_URL}/documents/range-preview`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text, range }),
+        });
+        await handleResponse(res);
+        return res.json();
+    },
+
     // #8 AI 修題建議
     improveExam: async (id) => {
         const res = await fetch(`${API_BASE_URL}/exams/${id}/improve`, {

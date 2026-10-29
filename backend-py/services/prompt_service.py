@@ -1,5 +1,9 @@
 from typing import Optional, Dict, Any
 
+from services.prompt_catalog import SUB_TYPES, GROUP_TYPES
+
+CONTEXT_LIMIT = 8000  # 給 AI 的教材上限（字）；exam_service 會先依「出題範圍」或濃縮縮到這以內
+
 
 class PromptService:
 
@@ -54,13 +58,79 @@ class PromptService:
         "single": "此為單選題，請確保唯一正確答案且鑑別度高。explanation 請說明正確答案理由，若有計算推導請完整列出，並解釋干擾選項的錯誤所在。\n",
     }
 
+    # ── 子題型（字音字形、注釋、克漏字…）──────────────────────────────────
+    def sub_type_instruction(self, sub_type: Optional[str]) -> str:
+        return SUB_TYPES[sub_type][1] if sub_type in SUB_TYPES else ""
+
+    def resolve_label(self, q_type: str, sub_type: Optional[str]) -> str:
+        return SUB_TYPES[sub_type][0] if sub_type in SUB_TYPES else self.type_label(q_type)
+
+    # ── 題組 ────────────────────────────────────────────────────────────────
+    def group_label(self, group_type: Optional[str], title: Optional[str] = None) -> str:
+        if group_type in GROUP_TYPES:
+            return GROUP_TYPES[group_type][0]
+        return f"{title}題組" if title else "題組"
+
+    def build_group_system_prompt(self, subject: str, grade: str) -> str:
+        return (self._intro(subject, grade)
+                + "題組由一段共用題材（context）與數個小題（questions）組成，所有小題都必須依據題材作答，彼此考點不重複。\n"
+                + "只輸出符合指定 JSON 格式的內容，不要附加任何說明文字。")
+
+    def build_group_user_prompt(self, subject, grade, topic, group_type, sub_type, title,
+                                item_types, document_context, bloom_target, concise=False) -> str:
+        parts = [f"請為{grade}{subject}學生出一個「{self.group_label(group_type, title)}」，主題為「{topic}」。\n"]
+        if group_type in GROUP_TYPES:
+            parts.append(GROUP_TYPES[group_type][1] + "\n")
+        else:
+            parts.append("context 撰寫一段與主題相關、適合該年級程度的共用題材（短文、對話、生活情境或資料，依題型選擇最合適的形式），"
+                         "所有小題都必須依據此題材作答，彼此考點不重複。\n")
+            rule = self.sub_type_instruction(sub_type)
+            if rule:
+                parts.append("每個小題沿用以下出題規則，但題材改由 context 提供（小題中不要再另附短文）：\n" + rule)
+        if bloom_target:
+            parts.append(f"目標認知層次：{bloom_target}\n")
+        parts.append(f"\n先把共用題材寫在 context，再依序出以下 {len(item_types)} 個小題放進 questions 陣列（數量與順序必須完全一致）：\n")
+        for i, t in enumerate(item_types):
+            parts.append(f"  第 {i + 1} 小題：{self.type_label(t)}（type 填 \"{t}\"）\n")
+        parts.append("\n各題型欄位規則：\n"
+                     "‧ single：options 為 4 個字串，依序以 A. / B. / C. / D. 開頭；answer 填單一字母\n"
+                     "‧ multiple：options 為 4–5 個選項；answers 為 2–4 個正確選項字母\n"
+                     "‧ fill：stem 以 ___ 標示每個填空；answers 陣列依序對應每個 ___\n"
+                     "‧ calculation：solution_steps 逐步列式計算；answer 為最終答案（含單位）\n"
+                     "‧ short：model_answer 為完整參考答案；scoring_points 為評分要點陣列\n"
+                     "‧ 每個小題都要有 explanation，說明答案依據（引用題材中的內容）\n"
+                     "‧ 小題的 stem 不要重複貼上題材全文，直接針對題材發問（可引用段落、句子或數據）\n")
+        if concise:
+            parts.append("‧ 回覆長度有限：context 控制在 250 字以內，每個 explanation 控制在 60 字以內\n")
+        if document_context:
+            trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
+            parts.append(f"\n【講義內容節錄，請依此設計題材與題目】\n{trimmed}\n")
+        return "".join(parts)
+
+    def get_group_schema(self) -> Dict[str, Any]:
+        s, arr = {"type": "string"}, {"type": "array", "items": {"type": "string"}}
+        item = {"type": "object",
+                "properties": {"type": s, "stem": s, "options": arr, "answer": s, "answers": arr,
+                               "solution_steps": s, "model_answer": s, "scoring_points": arr, "explanation": s},
+                "required": ["type", "stem", "explanation"]}
+        return {"type": "object",
+                "properties": {"context": s, "questions": {"type": "array", "items": item}},
+                "required": ["context", "questions"]}
+
     def type_label(self, q_type: str) -> str:
         return {"multiple": "多選題", "fill": "填充題", "calculation": "計算題", "short": "簡答題"}.get(
             q_type, "單選題"
         )
 
+    def _intro(self, subject: str, grade: str) -> str:
+        if grade in ("國一", "國二", "國三", "高一", "高二", "高三") and subject in ("國文", "數學", "英文", "自然科學", "社會"):
+            intro = f"你是一位台灣{grade}{subject}的資深命題教師，擅長仿照歷屆學測、統測、會考風格出題。\n\n"
+        else:
+            intro = f"你是一位台灣{grade}「{subject}」課程的資深命題教師，題目要符合這門課的專業內容與用語。\n\n"
+        return intro
+
     def build_system_prompt(self, subject: str, grade: str, q_type: str = "single") -> str:
-        intro = f"你是一位台灣{grade}{subject}的資深命題教師，擅長仿照歷屆學測、統測、會考風格出題。\n\n"
+        intro = self._intro(subject, grade)
         rules = self.TYPE_RULES.get(q_type, self.TYPE_RULES["single"])
         return intro + rules + "\n只輸出符合指定 JSON 格式的內容，不要附加任何說明文字。"
 
@@ -74,17 +144,19 @@ class PromptService:
         q_type: str,
         difficulty_level: int,
         bloom_target: Optional[str],
+        sub_type: Optional[str] = None,
     ) -> str:
         diff_desc = self.DIFF_DESC.get(difficulty_level, "中等（理解與應用）")
         parts = [
-            f"請為{grade}{subject}學生出第 {question_number} 道{self.type_label(q_type)}，主題為「{topic}」。\n",
+            f"請為{grade}{subject}學生出第 {question_number} 道{self.resolve_label(q_type, sub_type)}，主題為「{topic}」。\n",
             f"難度：{diff_desc}\n",
         ]
         if bloom_target:
             parts.append(f"目標認知層次：{bloom_target}\n")
         parts.append(self.TYPE_SUFFIX.get(q_type, self.TYPE_SUFFIX["single"]))
+        parts.append(self.sub_type_instruction(sub_type))
         if document_context:
-            trimmed = document_context[:3000] + "…（節錄）" if len(document_context) > 3000 else document_context
+            trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
             parts.append(f"\n【講義內容節錄，請依此設計題目與選項】\n{trimmed}\n")
         return "".join(parts)
 
@@ -98,6 +170,7 @@ class PromptService:
         q_type: str,
         difficulty_level: int,
         bloom_target: Optional[str],
+        sub_type: Optional[str] = None,
     ) -> str:
         diff_desc = self.DIFF_DESC.get(difficulty_level, "中等（理解與應用）")
         batch_suffix = {
@@ -108,16 +181,17 @@ class PromptService:
             "single": "每道為單選題，唯一正確答案，鑑別度高。explanation 說明正確答案理由，若有計算推導請完整列出，並解釋干擾選項的錯誤所在。\n",
         }
         parts = [
-            f"請為{grade}{subject}學生出 {count} 道{self.type_label(q_type)}，主題為「{topic}」。\n",
+            f"請為{grade}{subject}學生出 {count} 道{self.resolve_label(q_type, sub_type)}，主題為「{topic}」。\n",
             f"請回傳包含 {count} 道題目的 JSON 陣列（questions 欄位），每道題目格式一致。\n",
             f"難度：{diff_desc}\n",
         ]
         if bloom_target:
             parts.append(f"目標認知層次：{bloom_target}\n")
         parts.append(batch_suffix.get(q_type, batch_suffix["single"]))
+        parts.append(self.sub_type_instruction(sub_type))
         parts.append("各題目之間題幹與選項須有明顯差異，避免重複。\n")
         if document_context:
-            trimmed = document_context[:3000] + "…（節錄）" if len(document_context) > 3000 else document_context
+            trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
             parts.append(f"\n【講義內容節錄，請依此設計題目與選項】\n{trimmed}\n")
         return "".join(parts)
 

@@ -1,8 +1,16 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import Column, String, Integer, Boolean, DateTime, Text
-from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy import Column, String, Integer, Boolean, DateTime, Text, JSON, Uuid
+from sqlalchemy.dialects.postgresql import JSONB
 from database import Base
+
+
+# PostgreSQL 用原本的 UUID / JSONB；SQLite 自動改用通用型別
+def UUID(as_uuid=True):
+    return Uuid(as_uuid=as_uuid)
+
+
+JSONB = JSON().with_variant(JSONB(), "postgresql")
 
 
 class MaterialEntity(Base):

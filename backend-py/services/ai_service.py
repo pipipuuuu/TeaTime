@@ -16,18 +16,76 @@ MOCK_SINGLE = (
 )
 
 
+DEFAULT_WORKER_URL = "https://tutor.sapple0403.workers.dev"  # 和 AI 助教共用的 Cloudflare Worker
+
+
+class AIQuotaError(Exception):
+    """Cloudflare Workers AI 今日免費額度用完。"""
+
+
 class AIService:
     def __init__(self):
+        # AI_PROVIDER：cloudflare（預設，和 AI 助教共用，不需要金鑰）或 gemini（需要 GEMINI_API_KEY）
+        self.provider = (os.getenv("AI_PROVIDER") or "cloudflare").strip().lower()
+        self.worker_url = (os.getenv("WORKER_URL") or DEFAULT_WORKER_URL).rstrip("/")
+        self.last_error: Optional[str] = None
+
         self.api_key = os.getenv("GEMINI_API_KEY", "")
         self.model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-        self.throttle_ms = int(os.getenv("GEMINI_THROTTLE_MS", "7000"))
+        if self.provider == "cloudflare":
+            self.throttle_ms = int(os.getenv("WORKER_THROTTLE_MS", "0"))
+            # Worker 單次回覆上限約 2048 tokens，一次只出幾題，避免題目被截斷
+            self.batch_size = 3
+        else:
+            self.throttle_ms = int(os.getenv("GEMINI_THROTTLE_MS", "7000"))
+            self.batch_size = 10
         self._last_call = 0.0
         self._lock = threading.Lock()
         self.api_url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{self.model}:generateContent?key="
         )
-        logger.info("AIService 初始化：model=%s, throttle=%dms", self.model, self.throttle_ms)
+        logger.info("AIService 初始化：provider=%s, throttle=%dms", self.provider, self.throttle_ms)
+
+    def _ready(self) -> bool:
+        return bool(self.worker_url) if self.provider == "cloudflare" else bool(self.api_key)
+
+    # ── Cloudflare Worker（和 AI 助教同一個）────────────────────────────────
+
+    def _call_worker(
+        self, system: str, user: str, schema: Optional[Dict] = None, max_tokens: int = 2048, timeout: int = 120
+    ) -> Optional[str]:
+        self._throttle()
+        payload: Dict[str, Any] = {
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+            "maxTokens": max_tokens,
+        }
+        if schema:
+            payload["schema"] = schema
+        try:
+            resp = requests.post(self.worker_url, json=payload, timeout=timeout)
+            self._last_call = time.time() * 1000
+            try:
+                data = resp.json()
+            except Exception:
+                data = {}
+            if resp.status_code == 429:
+                msg = data.get("error") or "今天的 Workers AI 免費額度已用完，台灣時間早上 8 點會重置。"
+                self.last_error = msg
+                raise AIQuotaError(msg)
+            if resp.status_code != 200 or "result" not in data:
+                self.last_error = data.get("error") or f"AI 服務錯誤（{resp.status_code}）"
+                logger.error("Worker 錯誤 %d: %s", resp.status_code, str(data)[:500])
+                return None
+            result = data["result"]
+            return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
+        except AIQuotaError:
+            raise
+        except Exception as e:
+            self.last_error = f"連不到 AI 服務：{e}"
+            logger.error("呼叫 Worker 例外：%s", e)
+            return None
 
     # ── 節流 ─────────────────────────────────────────────────────────────────
 
@@ -88,9 +146,16 @@ class AIService:
         question_type: str,
         response_schema: Optional[Dict] = None,
     ) -> str:
-        if not self.api_key:
-            logger.warning("GEMINI_API_KEY 未設定，使用示範題")
+        if not self._ready():
+            logger.warning("AI 未設定，使用示範題")
             return self._mock(subject, topic, question_number, question_type)
+
+        if self.provider == "cloudflare":
+            result = self._call_worker(system_prompt, user_prompt, response_schema, max_tokens=2048)
+            if result is None:
+                return self._mock(subject, topic, question_number, question_type)
+            logger.info("題目產生成功，題號=%d", question_number)
+            return result
 
         body: Dict[str, Any] = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
@@ -124,8 +189,16 @@ class AIService:
         question_type: str,
         batch_schema: Optional[Dict] = None,
     ) -> str:
-        if not self.api_key:
+        if not self._ready():
             return self._mock_batch(subject, topic, batch_start, count, question_type)
+
+        if self.provider == "cloudflare":
+            # 失敗時回傳空字串，讓 exam_service 重試、必要時改成逐題出題
+            result = self._call_worker(system_prompt, user_prompt, batch_schema, max_tokens=2048, timeout=180)
+            if result is None:
+                return ""
+            logger.info("批次出題成功：type=%s count=%d", question_type, count)
+            return result
 
         body: Dict[str, Any] = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
@@ -150,7 +223,8 @@ class AIService:
 
     def analyze_image(self, image_bytes: bytes, mime_type: str) -> str:
         if not self.api_key:
-            return "（示範模式）圖片分析功能需要設定 GEMINI_API_KEY。"
+            # Cloudflare 上的 Llama 看不懂圖片，圖片分析仍需要 Gemini
+            return "（示範模式）圖片分析需要 Gemini：請在 .env 設定 GEMINI_API_KEY；或改用「文件上傳」「直接輸入」。"
         self._throttle()
         b64 = base64.b64encode(image_bytes).decode()
         body: Dict[str, Any] = {
@@ -181,8 +255,8 @@ class AIService:
         answer: str,
         explanation: str,
     ) -> str:
-        if not self.api_key:
-            return "AI 修題功能需要設定 GEMINI_API_KEY。"
+        if not self._ready():
+            return "AI 修題功能尚未設定 AI 服務。"
         type_label = {"multiple": "多選題", "fill": "填充題", "calculation": "計算題", "short": "簡答題"}.get(
             q_type or "single", "單選題"
         )
@@ -208,6 +282,12 @@ class AIService:
             "4. 若有改寫空間，請直接提供改寫後的題幹或選項建議\n"
         )
         prompt = "".join(lines)
+        if self.provider == "cloudflare":
+            try:
+                result = self._call_worker("你是一位資深教師兼命題委員，請用繁體中文回答。", prompt, None, max_tokens=1024, timeout=60)
+            except AIQuotaError as e:
+                return str(e)
+            return result or "AI 修題建議暫時無法使用，請稍後再試。"
         body: Dict[str, Any] = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {"maxOutputTokens": 1024, "temperature": 0.5},

@@ -11,7 +11,8 @@ MAX_PARA = 800
 
 class ScanService:
 
-    def analyze_document(self, file_bytes: bytes, filename: str) -> str:
+    def analyze_document(self, file_bytes: bytes, filename: str, full: bool = False) -> str:
+        """full=True 時回傳整份教材的文字（給「出題範圍」用）；否則回傳濃縮後約 4000 字。"""
         name = filename.lower()
         if name.endswith(".pdf"):
             raw = self._extract_pdf(file_bytes)
@@ -23,7 +24,7 @@ class ScanService:
             raise ValueError("不支援的格式，請上傳 PDF、DOCX 或 TXT")
 
         logger.info("文件 %s，原始字數=%d", filename, len(raw))
-        return self._smart_extract(raw)
+        return raw if full else self._smart_extract(raw)
 
     def _extract_pdf(self, data: bytes) -> str:
         from pdfminer.high_level import extract_text_to_fp
@@ -56,7 +57,8 @@ class ScanService:
         text = re.sub(r"\n{3,}", "\n\n", text)
         return text.strip()
 
-    def _smart_extract(self, raw: str) -> str:
+    def _smart_extract(self, raw: str, limit: int = MAX_CONTEXT) -> str:
+        MAX_CONTEXT = limit
         flat = re.sub(r"\s+", " ", raw).strip()
         if len(flat) <= MAX_CONTEXT:
             return flat

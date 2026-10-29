@@ -53,7 +53,7 @@ async def upload_material(
         raise HTTPException(status_code=400, detail="檔案不能超過 20 MB")
 
     try:
-        content = _scan.analyze_document(raw, file.filename or "")
+        content = _scan.analyze_document(raw, file.filename or "", full=True)
     except Exception as e:
         logger.warning("教材掃描失敗: %s", e)
         content = ""
