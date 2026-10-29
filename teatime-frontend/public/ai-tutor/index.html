@@ -1166,8 +1166,14 @@ async function analyze(a, sub) {
     if (hasAI()) {
       const answers = a.questions.map((q, i) => `${i + 1}. ${q.q}\n   學生答：${sub.results[i].given || "（沒寫）"}（${sub.results[i].correct ? "對" : "錯，正確是 " + answerText(q)}）`).join("\n");
       const chat = sub.chat.map(m => `${m.role === "tutor" ? "助教" : "學生"}：${m.text}`).join("\n") || "（沒有對話，學生全對）";
-      rep = await askAI({ system: REPORT_SYSTEM, effort: "medium", schema: REPORT_SCHEMA, maxTokens: 1500,
-        messages: [{ role: "user", content: `科目：${a.subject}\n作業：${a.title}\n分數（系統計算）：${sub.score} / ${sub.results.length}\n\n作答：\n${answers}\n\n學生和助教的對話：\n${chat}` }] });
+      try {
+        rep = await askAI({ system: REPORT_SYSTEM, effort: "medium", schema: REPORT_SCHEMA, maxTokens: 1500,
+          messages: [{ role: "user", content: `科目：${a.subject}\n作業：${a.title}\n分數（系統計算）：${sub.score} / ${sub.results.length}\n\n作答：\n${answers}\n\n學生和助教的對話：\n${chat}` }] });
+      } catch (aiErr) {
+        console.warn("[analyze] AI 暫時無法分析，改用示範分析：", aiErr.message);
+        const fb = quickFeedback(a, sub.results);
+        rep = { summary: `學生答對 ${sub.score} / ${sub.results.length} 題。`, problems: [], suggestions: fb.weak.length ? [`可再加強：${fb.weak.join("、")}`] : ["這次全部答對。"], chatSummary: sub.chat.length ? [`學生和助教對話 ${sub.chat.filter(m => m.role === "student").length} 回合。`] : [] };
+      }
     } else {
       const fb = quickFeedback(a, sub.results);
       rep = { summary: `學生答對 ${sub.score} / ${sub.results.length} 題。（示範分析）`, problems: [], suggestions: fb.weak.length ? [`可再加強：${fb.weak.join("、")}`] : ["這次全部答對。"], chatSummary: sub.chat.length ? [`學生和助教對話 ${sub.chat.filter(m => m.role === "student").length} 回合。（示範摘要）`] : [] };

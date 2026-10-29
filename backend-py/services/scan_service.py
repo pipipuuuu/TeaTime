@@ -48,13 +48,15 @@ class ScanService:
                     t = cell.text.strip()
                     if t:
                         parts.append(t)
-        return "\n".join(parts)
+        return self._clean("\n\n".join(parts))
 
     def _clean(self, text: str) -> str:
         text = re.sub(r"[ˇˉ-ˋ˙ㄅ-ㄯㆠ-ㆿ]", "", text)
         text = re.sub(r"[ \t]+", " ", text)
         text = re.sub(r"(?m)^\s+$", "", text)
         text = re.sub(r"\n{3,}", "\n\n", text)
+        # 把不是段落分隔的單個換行折疊為空格（修正 PDF 逐字換行問題）
+        text = re.sub(r"(?<!\n)\n(?!\n)", " ", text)
         return text.strip()
 
     def _smart_extract(self, raw: str, limit: int = MAX_CONTEXT) -> str:

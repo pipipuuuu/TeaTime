@@ -151,7 +151,12 @@ class AIService:
             return self._mock(subject, topic, question_number, question_type)
 
         if self.provider == "cloudflare":
-            result = self._call_worker(system_prompt, user_prompt, response_schema, max_tokens=2048)
+            try:
+                result = self._call_worker(system_prompt, user_prompt, response_schema, max_tokens=2048)
+            except AIQuotaError as e:
+                self.last_error = str(e)
+                logger.warning("Workers AI 額度用完，單題改用 mock：%s", e)
+                return self._mock(subject, topic, question_number, question_type)
             if result is None:
                 return self._mock(subject, topic, question_number, question_type)
             logger.info("題目產生成功，題號=%d", question_number)
@@ -193,8 +198,12 @@ class AIService:
             return self._mock_batch(subject, topic, batch_start, count, question_type)
 
         if self.provider == "cloudflare":
-            # 失敗時回傳空字串，讓 exam_service 重試、必要時改成逐題出題
-            result = self._call_worker(system_prompt, user_prompt, batch_schema, max_tokens=2048, timeout=180)
+            try:
+                result = self._call_worker(system_prompt, user_prompt, batch_schema, max_tokens=2048, timeout=180)
+            except AIQuotaError as e:
+                self.last_error = str(e)
+                logger.warning("Workers AI 額度用完，批次改用 mock：%s", e)
+                return self._mock_batch(subject, topic, batch_start, count, question_type)
             if result is None:
                 return ""
             logger.info("批次出題成功：type=%s count=%d", question_type, count)

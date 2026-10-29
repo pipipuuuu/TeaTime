@@ -50,14 +50,35 @@ public class ScanService {
             rawText = extractPdfText(file);
         } else if (filename.endsWith(".docx")) {
             rawText = extractDocxText(file);
-        } else if (filename.endsWith(".txt")) {
+        } else if (filename.endsWith(".txt") || filename.endsWith(".md")) {
             rawText = new String(file.getBytes(), StandardCharsets.UTF_8);
         } else {
-            throw new IllegalArgumentException("不支援的格式，請上傳 PDF、DOCX 或 TXT");
+            throw new IllegalArgumentException("不支援的格式，請上傳 PDF、DOCX、TXT 或 MD");
         }
 
         log.info("[ScanService] 檔案={}, 原始字數={}", filename, rawText.length());
         return smartExtract(rawText);
+    }
+
+    /**
+     * 萃取文件的完整文字（不截斷），供教材庫儲存使用。
+     */
+    public String extractFullText(MultipartFile file) throws IOException {
+        if (file == null || file.isEmpty())
+            throw new IllegalArgumentException("上傳檔案不可為空");
+
+        String filename = Objects.requireNonNull(
+                file.getOriginalFilename(), "檔名不可為空").toLowerCase();
+
+        if (filename.endsWith(".pdf")) {
+            return extractPdfText(file);
+        } else if (filename.endsWith(".docx")) {
+            return extractDocxText(file);
+        } else if (filename.endsWith(".txt") || filename.endsWith(".md")) {
+            return new String(file.getBytes(), StandardCharsets.UTF_8);
+        } else {
+            throw new IllegalArgumentException("不支援的格式，請上傳 PDF、DOCX、TXT 或 MD");
+        }
     }
 
     // ── 文字萃取 ─────────────────────────────────────────────────────────────

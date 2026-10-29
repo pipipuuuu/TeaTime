@@ -543,8 +543,8 @@ export default function UploadView({ setCurrentView }) {
                             <img src={imagePreview} alt="上傳圖片"
                                 className="w-full max-h-40 object-contain rounded-lg mb-3 border border-[#E8E6E1]" />
                         )}
-                        <p className={`text-[#8299A8] font-sans text-sm whitespace-pre-wrap leading-relaxed ${showScanFull ? '' : 'line-clamp-4'}`}>
-                            {scanResult}
+                        <p className={`text-[#8299A8] font-sans text-sm leading-relaxed ${showScanFull ? '' : 'line-clamp-4'}`}>
+                            {scanResult.replace(/[\n\r]+/g, ' ').replace(/ {2,}/g, ' ').trim()}
                         </p>
                     </div>
                 )}
