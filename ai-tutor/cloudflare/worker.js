@@ -24,6 +24,39 @@ function reply(obj, status = 200) {
   });
 }
 
+async function callGemini(env, system, messages, schema, maxTokens) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${env.GEMINI_API_KEY}`;
+  const body = {
+    system_instruction: { parts: [{ text: system }] },
+    contents: messages.map(m => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }]
+    })),
+    generationConfig: { maxOutputTokens: maxTokens, temperature: 0.7 }
+  };
+  if (schema) {
+    body.generationConfig.responseMimeType = "application/json";
+    body.generationConfig.responseSchema = schema;
+  }
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) throw new Error(`Gemini API 錯誤 ${res.status}`);
+  const json = await res.json();
+  const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) throw new Error("Gemini 沒有回傳內容");
+  if (schema) {
+    try { return JSON.parse(text); }
+    catch {
+      const s = text.indexOf("{"), e = text.lastIndexOf("}");
+      return JSON.parse(text.slice(s, e + 1));
+    }
+  }
+  return text;
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
@@ -70,8 +103,18 @@ export default {
       return reply({ result, usage: out.usage || null, model: MODEL });
     } catch (err) {
       const msg = String((err && err.message) || err);
-      // 免費額度用完時，Workers AI 會回傳錯誤；把原因轉成看得懂的說明
-      if (/neuron|quota|limit|4006/i.test(msg)) return reply({ error: "今天的 Workers AI 免費額度已用完，台灣時間早上 8 點會重置。" }, 429);
+      if (/neuron|quota|limit|4006/i.test(msg)) {
+        // Workers AI 額度用完，自動切換到 Gemini 備用
+        if (env.GEMINI_API_KEY) {
+          try {
+            const result = await callGemini(env, system, clean, schema || null, Math.min(MAX_TOKENS, Number(maxTokens) || 1024));
+            return reply({ result, model: "gemini-2.5-flash" });
+          } catch (gErr) {
+            return reply({ error: "Workers AI 額度已用完，Gemini 備用也失敗：" + String((gErr && gErr.message) || gErr) }, 502);
+          }
+        }
+        return reply({ error: "今天的 Workers AI 免費額度已用完，台灣時間早上 8 點會重置。" }, 429);
+      }
       return reply({ error: "Workers AI 發生錯誤：" + msg }, 502);
     }
   }
