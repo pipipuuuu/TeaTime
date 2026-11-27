@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Database, UploadCloud, Layout, Settings, ChevronDown, Sliders, GraduationCap, BookOpen } from 'lucide-react';
+import { Database, UploadCloud, Layout, Settings, ChevronDown, Sliders, BookOpen, CalendarDays, Users, Bot, MessageCircle, Smartphone, LogOut, ExternalLink } from 'lucide-react';
+import { STAR_TUTOR_URL } from '../src/views/LoginView.jsx';
 
 const LS_KEY = 'teatime_export_settings';
 
@@ -27,14 +28,22 @@ function patchExportField(key, value) {
     } catch {}
 }
 
-export default function Sidebar({ currentView, setCurrentView }) {
-    const navItems = [
-        { id: 'materials', icon: BookOpen,        label: '教材庫',     desc: '管理課本講義' },
-        { id: 'upload',    icon: UploadCloud,    label: '智能出題',   desc: 'AI 命題' },
-        { id: 'dashboard', icon: Database,       label: '個人題庫',   desc: '瀏覽與管理' },
-        { id: 'editor',    icon: Layout,         label: 'Typst 排版', desc: '美化出卷' },
-        { id: 'template',  icon: Sliders,        label: '版型設定',   desc: '預覽與儲存範本' },
-        { id: 'ai-tutor',  icon: GraduationCap,  label: 'AI 助教',    desc: '課後智慧輔導' },
+export default function Sidebar({ currentView, setCurrentView, user, onLogout }) {
+    // 老師端：上面是新的「教學管理」，下面是原本的「出題工具」
+    const navGroups = [
+        { title: '教學管理', items: [
+            { id: 'calendar',  icon: CalendarDays,  label: '行事曆',     desc: '排課・Google 日曆' },
+            { id: 'students',  icon: Users,         label: '管理學生',   desc: '成效・開始上課' },
+            { id: 'materials', icon: BookOpen,      label: '教材庫',     desc: '管理課本講義' },
+            { id: 'assistant', icon: Bot,           label: 'AI 助理',    desc: 'MCP 工具・稽核' },
+            { id: 'parents',   icon: MessageCircle, label: '家長通知',   desc: '成效・繳費提醒' },
+        ]},
+        { title: '出題工具', items: [
+            { id: 'upload',    icon: UploadCloud,   label: '智能出題',   desc: 'AI 命題' },
+            { id: 'dashboard', icon: Database,      label: '個人題庫',   desc: '瀏覽與管理' },
+            { id: 'editor',    icon: Layout,        label: 'Typst 排版', desc: '美化出卷' },
+            { id: 'template',  icon: Sliders,       label: '版型設定',   desc: '預覽與儲存範本' },
+        ]},
     ];
 
     const [showExport, setShowExport] = useState(false);
@@ -58,26 +67,37 @@ export default function Sidebar({ currentView, setCurrentView }) {
             </div>
 
             {/* Nav */}
-            <nav className="py-6 space-y-2 px-4">
-                {navItems.map(item => (
-                    <button
-                        key={item.id}
-                        onClick={() => setCurrentView(item.id)}
-                        className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg transition-all duration-300 text-left ${
-                            currentView === item.id
-                                ? 'bg-[#8299A8] text-white shadow-[0_0_10px_rgba(130,153,168,0.4)]'
-                                : 'text-[#5D5963] hover:bg-[#F4F4F1]'
-                        }`}
-                    >
-                        <item.icon className="w-5 h-5 flex-shrink-0" />
-                        <div>
-                            <div className="font-sans font-medium tracking-wide text-sm">{item.label}</div>
-                            <div className={`font-sans text-xs mt-0.5 ${currentView === item.id ? 'text-white/70' : 'text-[#B3B0A6]'}`}>
-                                {item.desc}
-                            </div>
+            <nav className="py-4 px-4 space-y-4 overflow-y-auto">
+                {navGroups.map(group => (
+                    <div key={group.title}>
+                        <div className="px-2 mb-1.5 text-[11px] font-sans tracking-widest text-[#B3B0A6]">{group.title}</div>
+                        <div className="space-y-1">
+                            {group.items.map(item => (
+                                <button
+                                    key={item.id}
+                                    onClick={() => setCurrentView(item.id)}
+                                    className={`w-full flex items-center space-x-3 px-4 py-2.5 rounded-lg transition-all duration-300 text-left ${
+                                        currentView === item.id
+                                            ? 'bg-[#8299A8] text-white shadow-[0_0_10px_rgba(130,153,168,0.4)]'
+                                            : 'text-[#5D5963] hover:bg-[#F4F4F1]'
+                                    }`}
+                                >
+                                    <item.icon className="w-5 h-5 flex-shrink-0" />
+                                    <div>
+                                        <div className="font-sans font-medium tracking-wide text-sm">{item.label}</div>
+                                        <div className={`font-sans text-xs mt-0.5 ${currentView === item.id ? 'text-white/70' : 'text-[#B3B0A6]'}`}>
+                                            {item.desc}
+                                        </div>
+                                    </div>
+                                </button>
+                            ))}
                         </div>
-                    </button>
+                    </div>
                 ))}
+                <a href={STAR_TUTOR_URL} target="_blank" rel="noreferrer"
+                   className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-sans text-[#8299A8] border border-dashed border-[#B3B0A6] hover:bg-[#F4F4F1]">
+                    <Smartphone className="w-4 h-4" />開啟星星助教 APP（學生端）<ExternalLink className="w-3 h-3 ml-auto" />
+                </a>
             </nav>
 
             {/* 分隔線 */}
@@ -155,6 +175,18 @@ export default function Sidebar({ currentView, setCurrentView }) {
                     </div>
                 )}
             </div>
+            {/* 登入身分 */}
+            {user && (
+                <div className="border-t border-[#E8E6E1] px-4 py-3 flex items-center justify-between flex-shrink-0">
+                    <div className="min-w-0">
+                        <div className="text-sm font-sans text-[#5D5963] truncate">{user.name}</div>
+                        <div className="text-[11px] font-sans text-[#B3B0A6]">{user.guest ? '訪客模式' : '老師'}</div>
+                    </div>
+                    <button onClick={onLogout} title="登出" className="p-1.5 rounded text-[#B3B0A6] hover:text-[#5D5963] hover:bg-[#F4F4F1]">
+                        <LogOut className="w-4 h-4" />
+                    </button>
+                </div>
+            )}
         </div>
     );
 }

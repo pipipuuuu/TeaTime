@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
-import { BookOpen, Eye, EyeOff, Loader } from 'lucide-react';
+import { BookOpen, Eye, EyeOff, Loader, UserRound, Users, Smartphone } from 'lucide-react';
+
+// 星星助教 APP 的網址（獨立的 PWA，見 ai-tutor/）
+export const STAR_TUTOR_URL = import.meta.env.VITE_STAR_TUTOR_URL || 'http://localhost:5174';
 import { AuthService } from '../../services/api.js';
 
-export default function LoginView({ onLogin, onGoRegister }) {
+export default function LoginView({ onLogin, onGoRegister, onGuest }) {
     const [form, setForm] = useState({ username: '', password: '' });
     const [showPw, setShowPw] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -98,6 +101,28 @@ export default function LoginView({ onLogin, onGoRegister }) {
                             )}
                         </button>
                     </form>
+
+                    {/* 訪客登入：正式帳號系統做好前先用這個進入各端 */}
+                    {onGuest && (
+                        <div className="mt-6 border-t border-[#E8E6E1] pt-4">
+                            <p className="text-xs font-sans text-[#8299A8] text-center mb-3">或先用訪客身分體驗</p>
+                            <div className="grid grid-cols-3 gap-2">
+                                <button type="button" onClick={() => onGuest('teacher')}
+                                        className="flex flex-col items-center gap-1 py-3 rounded-lg border border-[#8299A8] text-[#5D5963] hover:bg-[#8299A8] hover:text-white transition-colors">
+                                    <UserRound className="w-5 h-5" /><span className="text-xs font-sans">老師</span>
+                                </button>
+                                <a href={STAR_TUTOR_URL} target="_blank" rel="noreferrer"
+                                   className="flex flex-col items-center gap-1 py-3 rounded-lg border border-[#E5D298] text-[#5D5963] hover:bg-[#E5D298] transition-colors">
+                                    <Smartphone className="w-5 h-5" /><span className="text-xs font-sans">學生</span>
+                                </a>
+                                <button type="button" onClick={() => onGuest('parent')}
+                                        className="flex flex-col items-center gap-1 py-3 rounded-lg border border-[#9CB39E] text-[#5D5963] hover:bg-[#9CB39E] hover:text-white transition-colors">
+                                    <Users className="w-5 h-5" /><span className="text-xs font-sans">家長</span>
+                                </button>
+                            </div>
+                            <p className="text-[11px] font-sans text-[#B3B0A6] text-center mt-2">學生請用「星星助教 APP」，家長之後改用 LINE 接收</p>
+                        </div>
+                    )}
 
                     <div className="mt-6 text-center border-t border-[#B3B0A6] pt-4">
                         <p className="text-sm font-sans text-[#8299A8]">

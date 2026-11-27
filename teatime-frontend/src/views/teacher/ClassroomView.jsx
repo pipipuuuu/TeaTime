@@ -1,0 +1,183 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { MonitorUp, BookOpen, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud } from 'lucide-react';
+import { callTool } from '../../mcp/client.js';
+import { useTool } from '../../mcp/useTool.js';
+import { ErrorBox, Btn, ToolBadge } from './ui.jsx';
+
+// 上課視訊頁。
+// 畫面主要顯示「教材」或「老師分享的畫面」。
+// 真正和學生連線的部分之後用 Jitsi / WebRTC 做，視訊本身不需要是 MCP server；
+// MCP 只負責記錄上課（records/start_class_session、end_class_session）。
+export default function ClassroomView({ studentId, classId, materialId, onExit }) {
+    const profile = useTool('records', 'get_student_profile', { student_id: studentId });
+    const mats = useTool('library', 'search_materials', { query: '*' });
+
+    const [session, setSession] = useState(null);
+    const [error, setError] = useState(null);
+    const [stage, setStage] = useState('material');
+    const [matId, setMatId] = useState(materialId || '');
+    const [material, setMaterial] = useState(null);
+    const [screenStream, setScreenStream] = useState(null);
+    const [camStream, setCamStream] = useState(null);
+    const [elapsed, setElapsed] = useState(0);
+    const [ending, setEnding] = useState(false);
+    const [note, setNote] = useState('');
+    const [summary, setSummary] = useState(null);
+
+    const screenRef = useRef(null);
+    const camRef = useRef(null);
+
+    // 開始上課：寫一筆上課紀錄（冪等：同一堂課重複按不會多一筆）
+    useEffect(() => {
+        callTool('records', 'start_class_session', { class_id: classId, student_id: studentId })
+            .then(r => setSession(r.session))
+            .catch(setError);
+    }, [classId, studentId]);
+
+    useEffect(() => {
+        if (!session) return;
+        const t = setInterval(() => setElapsed(Math.floor((Date.now() - new Date(session.startedAt)) / 1000)), 1000);
+        return () => clearInterval(t);
+    }, [session]);
+
+    useEffect(() => {
+        if (!matId && mats.data?.materials?.length) setMatId(mats.data.materials[0].id);
+    }, [mats.data, matId]);
+
+    useEffect(() => {
+        if (!matId) return;
+        callTool('library', 'get_material', { material_id: matId }).then(r => setMaterial(r)).catch(setError);
+    }, [matId]);
+
+    useEffect(() => { if (screenRef.current) screenRef.current.srcObject = screenStream; }, [screenStream, stage]);
+    useEffect(() => { if (camRef.current) camRef.current.srcObject = camStream; }, [camStream]);
+
+    // 離開頁面時關掉鏡頭和分享
+    const streamsRef = useRef({});
+    streamsRef.current = { screenStream, camStream };
+    useEffect(() => () => {
+        Object.values(streamsRef.current).forEach(s => s?.getTracks().forEach(t => t.stop()));
+    }, []);
+
+    const shareScreen = async () => {
+        try {
+            const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+            s.getVideoTracks()[0].addEventListener('ended', () => { setScreenStream(null); setStage('material'); });
+            setScreenStream(s);
+            setStage('screen');
+        } catch {
+            setError({ message: '沒有開始分享畫面（被取消或瀏覽器不支援）' });
+        }
+    };
+
+    const toggleCam = async () => {
+        if (camStream) { camStream.getTracks().forEach(t => t.stop()); setCamStream(null); return; }
+        try {
+            setCamStream(await navigator.mediaDevices.getUserMedia({ video: true, audio: false }));
+        } catch {
+            setError({ message: '無法開啟鏡頭，請確認瀏覽器權限' });
+        }
+    };
+
+    const endClass = async () => {
+        try {
+            const r = await callTool('records', 'end_class_session', { session_id: session.id, note });
+            screenStream?.getTracks().forEach(t => t.stop());
+            camStream?.getTracks().forEach(t => t.stop());
+            setSummary(r);
+        } catch (e) { setError(e); }
+    };
+
+    const mm = String(Math.floor(elapsed / 60)).padStart(2, '0');
+    const ss = String(elapsed % 60).padStart(2, '0');
+    const studentName = profile.data?.student?.name || '學生';
+
+    if (summary) {
+        return (
+            <div className="h-full flex items-center justify-center p-6">
+                <div className="morandi-card p-6 max-w-sm w-full text-center">
+                    <div className="text-xl font-bold text-[#5D5963] mb-2">下課了</div>
+                    <p className="text-sm font-sans text-[#8299A8] mb-4">和 {studentName} 上了 {summary.minutes} 分鐘，已記錄到學習紀錄。</p>
+                    <Btn onClick={onExit} className="w-full">回到管理學生</Btn>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div className="h-full flex flex-col bg-[#2F2D33] text-white">
+            <div className="h-12 flex items-center justify-between px-4 border-b border-white/10 flex-shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                    <button onClick={onExit} className="p-1 rounded hover:bg-white/10"><ArrowLeft className="w-4 h-4" /></button>
+                    <span className="font-sans text-sm truncate">與 {studentName} 上課中</span>
+                    <span className="font-mono text-xs bg-[#BA8781] rounded px-1.5 py-0.5">● {mm}:{ss}</span>
+                </div>
+                <select value={matId} onChange={e => { setMatId(e.target.value); setStage('material'); }}
+                        className="bg-white/10 text-white text-xs font-sans rounded px-2 py-1 max-w-[50%]">
+                    {(mats.data?.materials || []).map(m => <option key={m.id} value={m.id} className="text-black">{m.title}</option>)}
+                </select>
+            </div>
+
+            {error && <div className="p-2"><ErrorBox error={error} /></div>}
+
+            <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-3 p-3">
+                {/* 主畫面：教材 或 分享的畫面 */}
+                <div className="flex-1 min-h-0 rounded-xl bg-black/30 overflow-hidden flex items-center justify-center">
+                    {stage === 'screen' && screenStream ? (
+                        <video ref={screenRef} autoPlay playsInline muted className="w-full h-full object-contain" />
+                    ) : material ? (
+                        <div className="w-full h-full overflow-auto bg-[#FDFCF8] text-[#5D5963] p-6 sm:p-10">
+                            <div className="flex items-center gap-2 mb-4 text-xs font-sans text-[#8299A8]">
+                                {material.material.source === 'drive' ? <Cloud className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
+                                {material.material.source === 'drive' ? '雲端教材（示範）' : '教材庫'}
+                                <ToolBadge server="library" tool="get_material" />
+                            </div>
+                            <h3 className="text-2xl font-bold mb-4">{material.material.title}</h3>
+                            <pre className="whitespace-pre-wrap font-serif text-lg leading-relaxed">{material.material.content}</pre>
+                        </div>
+                    ) : <span className="text-white/50 text-sm font-sans">請選擇教材</span>}
+                </div>
+
+                {/* 右側：鏡頭 */}
+                <div className="md:w-56 flex md:flex-col gap-3 flex-shrink-0">
+                    <div className="flex-1 md:flex-none aspect-video rounded-xl bg-black/40 overflow-hidden relative flex items-center justify-center">
+                        {camStream ? <video ref={camRef} autoPlay playsInline muted className="w-full h-full object-cover" /> : <CameraOff className="w-6 h-6 text-white/40" />}
+                        <span className="absolute bottom-1 left-2 text-[11px] font-sans text-white/80">老師（你）</span>
+                    </div>
+                    <div className="flex-1 md:flex-none aspect-video rounded-xl bg-black/40 relative flex flex-col items-center justify-center text-center p-2">
+                        <User className="w-6 h-6 text-white/40" />
+                        <span className="text-[11px] font-sans text-white/50 mt-1">等待 {studentName} 從星星助教 APP 加入</span>
+                        <span className="absolute bottom-1 left-2 text-[11px] font-sans text-white/80">{studentName}</span>
+                    </div>
+                    <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="上課備註（下課時一起存）"
+                              className="hidden md:block w-full flex-1 min-h-20 bg-white/10 rounded-lg p-2 text-xs font-sans text-white placeholder-white/40 focus:outline-none" />
+                </div>
+            </div>
+
+            <div className="h-16 flex items-center justify-center gap-3 border-t border-white/10 flex-shrink-0">
+                <CtrlBtn active={stage === 'material'} onClick={() => setStage('material')} icon={BookOpen} label="教材" />
+                <CtrlBtn active={stage === 'screen'} onClick={shareScreen} icon={MonitorUp} label="分享畫面" />
+                <CtrlBtn active={!!camStream} onClick={toggleCam} icon={camStream ? Camera : CameraOff} label="鏡頭" />
+                {ending ? (
+                    <div className="flex gap-2">
+                        <Btn variant="pink" onClick={endClass} disabled={!session}>確定下課</Btn>
+                        <Btn variant="ghost" onClick={() => setEnding(false)}>繼續上課</Btn>
+                    </div>
+                ) : (
+                    <button onClick={() => setEnding(true)} className="flex flex-col items-center text-[11px] font-sans">
+                        <span className="w-10 h-10 rounded-full bg-[#BA8781] flex items-center justify-center"><PhoneOff className="w-4 h-4" /></span>下課
+                    </button>
+                )}
+            </div>
+        </div>
+    );
+}
+
+function CtrlBtn({ active, onClick, icon: Icon, label }) {
+    return (
+        <button onClick={onClick} className="flex flex-col items-center text-[11px] font-sans">
+            <span className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${active ? 'bg-[#8299A8]' : 'bg-white/10 hover:bg-white/20'}`}><Icon className="w-4 h-4" /></span>
+            {label}
+        </button>
+    );
+}

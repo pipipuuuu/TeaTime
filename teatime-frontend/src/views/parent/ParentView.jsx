@@ -1,0 +1,85 @@
+import React, { useState } from 'react';
+import { LogOut, ShieldAlert, TrendingUp, TrendingDown, Minus } from 'lucide-react';
+import { callTool, getSentMessages } from '../../mcp/client.js';
+import { useTool } from '../../mcp/useTool.js';
+import { ToolBadge, Loading, ErrorBox, ScoreBar, fmtDate } from '../teacher/ui.jsx';
+
+// 家長端預覽（訪客模式）。
+// 正式版會改成 LINE 官方帳號：家長在 LINE 收到老師核准過的報告和繳費提醒。
+// 這頁用來展示「家長只看得到自己孩子的資料」（第 9 週 RBAC／資料最小化）。
+const CHILD_ID = 's01';
+
+export default function ParentView({ onLogout }) {
+    const perf = useTool('records', 'get_student_performance', { student_id: CHILD_ID });
+    const [denied, setDenied] = useState(null);
+    const messages = getSentMessages(CHILD_ID);
+
+    const tryForbidden = async () => {
+        try { await callTool('records', 'list_students', {}); }
+        catch (e) { setDenied(e); }
+    };
+
+    const p = perf.data;
+    const TrendIcon = p?.trend === 'up' ? TrendingUp : p?.trend === 'down' ? TrendingDown : Minus;
+
+    return (
+        <div className="min-h-screen bg-[#EAF0E6] flex justify-center font-sans">
+            <div className="w-full max-w-md bg-[#F4F4F1] min-h-screen flex flex-col shadow-lg">
+                <div className="h-14 bg-[#06C755] text-white flex items-center justify-between px-4 flex-shrink-0">
+                    <div>
+                        <div className="font-bold text-sm">TeaTime 家教班</div>
+                        <div className="text-[11px] opacity-80">LINE 官方帳號（示範畫面）</div>
+                    </div>
+                    <button onClick={onLogout} className="p-1.5 rounded hover:bg-white/20"><LogOut className="w-4 h-4" /></button>
+                </div>
+
+                <div className="flex-1 overflow-auto p-4 space-y-3">
+                    <div className="bg-white rounded-2xl p-4 shadow-sm">
+                        <div className="flex items-center justify-between mb-2">
+                            <div className="font-bold text-[#5D5963]">林小明的學習成效</div>
+                            <ToolBadge server="records" tool="get_student_performance" />
+                        </div>
+                        <ErrorBox error={perf.error} />
+                        {perf.loading && !p ? <Loading /> : p && (
+                            <>
+                                <div className="flex items-end gap-2 mb-3">
+                                    <span className="text-3xl font-bold text-[#5D5963]">{p.average}</span>
+                                    <span className="text-sm text-[#8299A8] mb-1 flex items-center gap-1"><TrendIcon className="w-4 h-4" />平均分數</span>
+                                </div>
+                                <div className="space-y-2">
+                                    {p.history.slice().reverse().map((h, i) => (
+                                        <div key={i} className="grid grid-cols-[88px_1fr_30px] gap-2 items-center text-xs text-[#5D5963]">
+                                            <span className="text-[#B3B0A6]">{fmtDate(h.date)}</span>
+                                            <ScoreBar score={h.score} />
+                                            <span className="text-right">{h.score}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </>
+                        )}
+                    </div>
+
+                    <div className="text-center text-[11px] text-[#B3B0A6]">老師傳來的訊息</div>
+                    {messages.length === 0 ? (
+                        <div className="text-center text-xs text-[#B3B0A6] py-2">還沒有訊息（老師在「家長通知」核准送出後會出現在這裡）</div>
+                    ) : messages.map((m, i) => (
+                        <div key={i} className="flex">
+                            <div className="bg-white rounded-2xl rounded-tl-sm px-3 py-2 text-sm text-[#5D5963] whitespace-pre-wrap max-w-[85%] shadow-sm">
+                                {m.kind === 'payment' && <div className="text-[11px] text-[#BA8781] mb-0.5">繳費提醒</div>}
+                                {m.text}
+                                <div className="text-[10px] text-[#B3B0A6] mt-1 text-right">{new Date(m.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}</div>
+                            </div>
+                        </div>
+                    ))}
+
+                    <div className="bg-white/60 rounded-xl p-3 text-xs text-[#5D5963]">
+                        <div className="flex items-center gap-1 font-medium mb-1"><ShieldAlert className="w-3.5 h-3.5" />權限測試</div>
+                        家長角色只能看自己孩子的資料。按下面的按鈕試著讀全班名單，MCP Server 會拒絕。
+                        <button onClick={tryForbidden} className="block mt-2 text-[#8299A8] underline">試著呼叫 records/list_students</button>
+                        {denied && <div className="mt-2"><ErrorBox error={denied} /></div>}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
