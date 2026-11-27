@@ -1,4 +1,10 @@
-# 課後 AI 助教（After-Class AI Tutor）
+# 星星助教 APP（學生端 PWA）
+
+> 2026-11 起：這個資料夾是 TeaTime 三端架構裡的**學生端**，獨立成一個可以安裝到手機桌面的 PWA。老師端是 `teatime-frontend/`，家長端之後接 LINE。三端共用同一組 MCP Server，規劃見 [`docs/MCP_架構規劃.md`](../docs/MCP_架構規劃.md)。
+>
+> 新增：首頁的「下一堂課」和「我的成效」（`reminder.js`，目前是示範資料，之後改呼叫 MCP 的 `calendar/get_upcoming_reminders` 和 `records/get_student_performance`），以及上課前 10 分鐘的通知。
+
+## 課後 AI 助教（After-Class AI Tutor）
 
 > 這個資料夾是 TeaTime 專案裡的 AI 助教，可以單獨執行，和 TeaTime 的 Java 後端、React 前端互不影響。
 
@@ -39,10 +45,12 @@ AI 會出錯，所以能用程式確定的事情都不交給 AI：
 
    ```bash
    cd ai-tutor
-   python -m http.server 8000
+   python -m http.server 5174
    ```
 
-   然後打開 http://localhost:8000 。用 IntelliJ / WebStorm 的話，打開 `index.html` 後點右上角的瀏覽器圖示也可以。
+   然後打開 http://localhost:5174 。（用 5174 是為了不和 Python 後端的 8000 衝突；TeaTime 老師端的「開啟星星助教 APP」按鈕預設連到這裡，可用 `VITE_STAR_TUTOR_URL` 改。）
+
+5. 安裝到手機：部署到 https 網址（例如 Cloudflare Pages）後，用手機瀏覽器打開，選「加到主畫面」。用 IntelliJ / WebStorm 的話，打開 `index.html` 後點右上角的瀏覽器圖示也可以。
 
 > 目前資料存在瀏覽器的 localStorage，老師和學生要用**同一台電腦的同一個瀏覽器**才會看到同一份資料。
 
@@ -53,6 +61,8 @@ AI 會出錯，所以能用程式確定的事情都不交給 AI：
 | `index.html` | 整個網頁（畫面、出題、對答案、助教對話、報告） |
 | `config.example.js` | 設定範本，複製成 `config.js` 使用（`config.js` 不會上傳） |
 | `star-idle.png`、`star-talk.png` | 星星助教的閉嘴和張嘴圖，說話時交替 |
+| `reminder.js` | 首頁的「下一堂課」「我的成效」和上課通知（示範資料，之後改接 MCP） |
+| `manifest.webmanifest`、`sw.js`、`icon-192.png`、`icon-512.png` | PWA 設定：可安裝到手機桌面、離線也能打開畫面 |
 | `cloudflare/worker.js` | Cloudflare Worker 後端：呼叫 Workers AI（Llama 3.3 70B），以及 Azure 語音 |
 | `cloudflare/設定教學.md` | Worker 和語音的設定步驟 |
 
