@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { BookOpen, Eye, EyeOff, Loader, UserRound, Users, Smartphone } from 'lucide-react';
 
-// 星星助教 APP 的網址（獨立的 PWA，見 ai-tutor/）
-export const STAR_TUTOR_URL = import.meta.env.VITE_STAR_TUTOR_URL || 'http://localhost:5174';
+// 星星助教 APP 的網址（PWA，見 ai-tutor/）。
+// 預設和 TeaTime 同一個網址，學生才讀得到老師在「課後作業」發布的內容（資料存在同一個瀏覽器的 localStorage）。
+export const STAR_TUTOR_URL = import.meta.env.VITE_STAR_TUTOR_URL || '/ai-tutor/index.html';
 import { AuthService } from '../../services/api.js';
 
 export default function LoginView({ onLogin, onGoRegister, onGuest }) {

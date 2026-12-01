@@ -14,6 +14,7 @@ import ClassroomView from './views/teacher/ClassroomView';
 import AssistantView from './views/teacher/AssistantView';
 import ParentNotifyView from './views/teacher/ParentNotifyView';
 import ParentView from './views/parent/ParentView';
+import AiTutorView from './views/AiTutorView';
 import { setRole } from './mcp/client.js';
 
 // 三端架構：
@@ -37,7 +38,7 @@ function loadUser() {
 }
 
 // 不需要內距、要佔滿整個畫面的頁面
-const FULL_BLEED = ['editor', 'template', 'classroom', 'assistant'];
+const FULL_BLEED = ['editor', 'template', 'classroom', 'assistant', 'homework'];
 
 function App() {
     const [user, setUser] = useState(loadUser);
@@ -149,6 +150,7 @@ function App() {
                     {currentView === 'students' && <StudentsView onStartClass={startClass} onDraftReport={draftReport} />}
                     {currentView === 'assistant' && <AssistantView />}
                     {currentView === 'parents' && <ParentNotifyView initialStudentId={reportStudent} />}
+                    {currentView === 'homework' && <AiTutorView />}
                     {currentView === 'materials' && (
                         <MaterialsView />
                     )}

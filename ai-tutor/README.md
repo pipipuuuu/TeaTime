@@ -2,7 +2,7 @@
 
 > 2026-11 起：這個資料夾是 TeaTime 三端架構裡的**學生端**，獨立成一個可以安裝到手機桌面的 PWA。老師端是 `teatime-frontend/`，家長端之後接 LINE。三端共用同一組 MCP Server，規劃見 [`docs/MCP_架構規劃.md`](../docs/MCP_架構規劃.md)。
 >
-> 新增：首頁的「下一堂課」和「我的成效」（`reminder.js`，目前是示範資料，之後改呼叫 MCP 的 `calendar/get_upcoming_reminders` 和 `records/get_student_performance`），以及上課前 10 分鐘的通知。
+> 學生首頁（`home.js`）：登入／註冊／訪客、行事曆（可連接 Google 日曆，規劃中）、我的進度、作業完成狀況、右上角個人檔案，以及上課前 10 分鐘的通知。行事曆和成績目前是示範資料，之後改呼叫 MCP 的 `calendar/list_classes` 和 `records/get_student_performance`；帳號目前存在瀏覽器裡，之後改接後端。
 
 ## 課後 AI 助教（After-Class AI Tutor）
 
@@ -16,11 +16,12 @@
 
 ## 功能
 
-**老師端**
+**老師端**（放在 TeaTime 側邊欄的「課後作業」，網址加上 `?mode=teacher`）
 - 發布內容：五個步驟（日期 → 教材 → 確認題目 → 確認助教怎麼教 → 發布）。開始時間還沒到可以修改，開始後只能查看。
 - 學生成效：分數、錯題、簡短分析，以及學生和助教的完整對話。
 
-**學生端**
+**學生端**（直接打開 `index.html`，只看得到學生的功能）
+- 首頁：下一堂課、我的成效、上課提醒。
 - 教師作業：先寫題目，馬上看到分數和強弱項。有錯題就和星星助教對話，直到助教判斷學生懂了。每份作業只能寫一次。
 - 助教詢問：隨時可以問課堂內容，只回答老師發布過的教材範圍。
 - 可以用說的（語音輸入，中文／英文可切換），助教會用語音回答。
@@ -41,18 +42,24 @@ AI 會出錯，所以能用程式確定的事情都不交給 AI：
 1. 不用任何設定就能連上 AI：沒有 `config.js` 時，會使用班上共用的 Cloudflare Worker（網址寫在 `index.html` 裡）。
 2. 想改用自己的 Worker 或 Claude API：把 `config.example.js` 複製一份，改名為 `config.js` 再填寫（`config.js` 不會上傳）。
 3. 架自己的 Worker：照 [`cloudflare/設定教學.md`](cloudflare/設定教學.md) 操作，再把網址填進 `config.js` 的 `workerUrl`。
-4. 在 `ai-tutor` 資料夾裡用本機伺服器打開（語音輸入需要 `localhost` 或 `https`）：
+4. 和 TeaTime 一起用（建議）：`teatime-frontend/public/ai-tutor/` 是這個資料夾的複本，TeaTime 跑起來後：
+   - 學生端：http://localhost:5173/ai-tutor/index.html
+   - 老師端：TeaTime 側邊欄的「課後作業」
+
+   兩邊在同一個網址底下，學生才讀得到老師發布的作業。改了這個資料夾的檔案後，要複製一份到 `teatime-frontend/public/ai-tutor/`。
+
+5. 單獨打開（只看學生端畫面時用；資料和 TeaTime 不互通）：
 
    ```bash
    cd ai-tutor
    python -m http.server 5174
    ```
 
-   然後打開 http://localhost:5174 。（用 5174 是為了不和 Python 後端的 8000 衝突；TeaTime 老師端的「開啟星星助教 APP」按鈕預設連到這裡，可用 `VITE_STAR_TUTOR_URL` 改。）
+   然後打開 http://localhost:5174 ，老師端是 http://localhost:5174/?mode=teacher 。
 
-5. 安裝到手機：部署到 https 網址（例如 Cloudflare Pages）後，用手機瀏覽器打開，選「加到主畫面」。用 IntelliJ / WebStorm 的話，打開 `index.html` 後點右上角的瀏覽器圖示也可以。
+6. 安裝到手機：部署到 https 網址（例如 Cloudflare Pages）後，用手機瀏覽器打開，選「加到主畫面」。用 IntelliJ / WebStorm 的話，打開 `index.html` 後點右上角的瀏覽器圖示也可以。
 
-> 目前資料存在瀏覽器的 localStorage，老師和學生要用**同一台電腦的同一個瀏覽器**才會看到同一份資料。
+> 目前資料存在瀏覽器的 localStorage，老師和學生要用**同一台電腦的同一個瀏覽器、同一個網址**才會看到同一份資料。之後搬到 Cloudflare D1 就能跨裝置。
 
 ## 檔案
 
@@ -61,7 +68,7 @@ AI 會出錯，所以能用程式確定的事情都不交給 AI：
 | `index.html` | 整個網頁（畫面、出題、對答案、助教對話、報告） |
 | `config.example.js` | 設定範本，複製成 `config.js` 使用（`config.js` 不會上傳） |
 | `star-idle.png`、`star-talk.png` | 星星助教的閉嘴和張嘴圖，說話時交替 |
-| `reminder.js` | 首頁的「下一堂課」「我的成效」和上課通知（示範資料，之後改接 MCP） |
+| `home.js` | 學生首頁：登入註冊、行事曆、進度、作業完成狀況、個人檔案、上課通知（示範資料，之後改接 MCP） |
 | `manifest.webmanifest`、`sw.js`、`icon-192.png`、`icon-512.png` | PWA 設定：可安裝到手機桌面、離線也能打開畫面 |
 | `cloudflare/worker.js` | Cloudflare Worker 後端：呼叫 Workers AI（Llama 3.3 70B），以及 Azure 語音 |
 | `cloudflare/設定教學.md` | Worker 和語音的設定步驟 |

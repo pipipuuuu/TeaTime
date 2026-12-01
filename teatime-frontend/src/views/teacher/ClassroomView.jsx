@@ -1,12 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { MonitorUp, BookOpen, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { MonitorUp, BookOpen, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { ErrorBox, Btn, ToolBadge } from './ui.jsx';
 
 // 上課視訊頁。
 // 畫面主要顯示「教材」或「老師分享的畫面」。
-// 真正和學生連線的部分之後用 Jitsi / WebRTC 做，視訊本身不需要是 MCP server；
+// 和學生的視訊用 WebRTC：學生從星星助教 APP 按「加入視訊」，兩邊用同一堂課的 id 當教室。
+// 連線訊號（offer／answer／ICE）目前用 BroadcastChannel 傳，所以要在同一台電腦、同一個瀏覽器開兩個視窗；
+// 之後換成伺服器轉送（例如 Cloudflare Worker）就能跨裝置。視訊本身不需要是 MCP server；
 // MCP 只負責記錄上課（records/start_class_session、end_class_session）。
 export default function ClassroomView({ studentId, classId, materialId, onExit }) {
     const profile = useTool('records', 'get_student_profile', { student_id: studentId });
@@ -24,8 +26,68 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
     const [note, setNote] = useState('');
     const [summary, setSummary] = useState(null);
 
+    const [micStream, setMicStream] = useState(null);
+    const [remoteStream, setRemoteStream] = useState(null);
+    const [peerState, setPeerState] = useState('waiting');
+
     const screenRef = useRef(null);
     const camRef = useRef(null);
+    const remoteRef = useRef(null);
+    const pcRef = useRef(null);
+    const hangUpRef = useRef(() => {});
+
+    // 傳給學生的畫面：分享畫面時傳分享的畫面，否則傳鏡頭
+    const outRef = useRef({});
+    outRef.current = {
+        video: (stage === 'screen' && screenStream?.getVideoTracks()[0]) || camStream?.getVideoTracks()[0] || null,
+        audio: micStream?.getAudioTracks()[0] || null,
+    };
+    const syncTracks = useCallback(() => {
+        for (const t of pcRef.current?.getTransceivers() || []) {
+            t.sender.replaceTrack(outRef.current[t.receiver.track.kind] || null).catch(() => {});
+        }
+    }, []);
+    useEffect(() => { syncTracks(); }, [camStream, screenStream, stage, micStream, syncTracks]);
+
+    // 等學生從星星助教 APP 加入；學生一加入就由老師這邊發起連線
+    const room = classId || studentId;
+    useEffect(() => {
+        const ch = new BroadcastChannel(`teatime-class-${room}`);
+        const send = (m) => ch.postMessage({ ...m, role: 'teacher' });
+        let pending = [];
+        const closePeer = () => { pcRef.current?.close(); pcRef.current = null; pending = []; setRemoteStream(null); };
+        const call = async () => {
+            closePeer();
+            const pc = new RTCPeerConnection();
+            pcRef.current = pc;
+            pc.addTransceiver('video', { direction: 'sendrecv' });
+            pc.addTransceiver('audio', { direction: 'sendrecv' });
+            syncTracks();
+            pc.onicecandidate = (e) => { if (e.candidate) send({ type: 'ice', candidate: e.candidate.toJSON() }); };
+            pc.ontrack = (e) => setRemoteStream(e.streams[0] || new MediaStream([e.track]));
+            pc.onconnectionstatechange = () => setPeerState(pc.connectionState);
+            setPeerState('connecting');
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            send({ type: 'offer', sdp: { type: offer.type, sdp: offer.sdp } });
+        };
+        ch.onmessage = async ({ data }) => {
+            if (data.role !== 'student') return;
+            const pc = pcRef.current;
+            if (data.type === 'join') call();
+            else if (data.type === 'answer' && pc) {
+                await pc.setRemoteDescription(data.sdp);
+                for (const c of pending.splice(0)) await pc.addIceCandidate(c).catch(() => {});
+            } else if (data.type === 'ice' && pc) {
+                if (pc.remoteDescription) await pc.addIceCandidate(data.candidate).catch(() => {});
+                else pending.push(data.candidate);
+            } else if (data.type === 'leave') { closePeer(); setPeerState('left'); }
+        };
+        send({ type: 'join' });
+        hangUpRef.current = () => { send({ type: 'leave' }); closePeer(); };
+        return () => { send({ type: 'leave' }); ch.close(); closePeer(); };
+    }, [room, syncTracks]);
+    useEffect(() => { if (remoteRef.current) remoteRef.current.srcObject = remoteStream; }, [remoteStream]);
 
     // 開始上課：寫一筆上課紀錄（冪等：同一堂課重複按不會多一筆）
     useEffect(() => {
@@ -54,7 +116,7 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
 
     // 離開頁面時關掉鏡頭和分享
     const streamsRef = useRef({});
-    streamsRef.current = { screenStream, camStream };
+    streamsRef.current = { screenStream, camStream, micStream };
     useEffect(() => () => {
         Object.values(streamsRef.current).forEach(s => s?.getTracks().forEach(t => t.stop()));
     }, []);
@@ -79,11 +141,22 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
         }
     };
 
+    const toggleMic = async () => {
+        if (micStream) { micStream.getTracks().forEach(t => t.stop()); setMicStream(null); return; }
+        try {
+            setMicStream(await navigator.mediaDevices.getUserMedia({ audio: true }));
+        } catch {
+            setError({ message: '無法開啟麥克風，請確認瀏覽器權限' });
+        }
+    };
+
     const endClass = async () => {
         try {
             const r = await callTool('records', 'end_class_session', { session_id: session.id, note });
+            hangUpRef.current();
             screenStream?.getTracks().forEach(t => t.stop());
             camStream?.getTracks().forEach(t => t.stop());
+            micStream?.getTracks().forEach(t => t.stop());
             setSummary(r);
         } catch (e) { setError(e); }
     };
@@ -144,10 +217,20 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
                         {camStream ? <video ref={camRef} autoPlay playsInline muted className="w-full h-full object-cover" /> : <CameraOff className="w-6 h-6 text-white/40" />}
                         <span className="absolute bottom-1 left-2 text-[11px] font-sans text-white/80">老師（你）</span>
                     </div>
-                    <div className="flex-1 md:flex-none aspect-video rounded-xl bg-black/40 relative flex flex-col items-center justify-center text-center p-2">
-                        <User className="w-6 h-6 text-white/40" />
-                        <span className="text-[11px] font-sans text-white/50 mt-1">等待 {studentName} 從星星助教 APP 加入</span>
-                        <span className="absolute bottom-1 left-2 text-[11px] font-sans text-white/80">{studentName}</span>
+                    <div className="flex-1 md:flex-none aspect-video rounded-xl bg-black/40 overflow-hidden relative flex flex-col items-center justify-center text-center p-2">
+                        {remoteStream ? (
+                            <video ref={remoteRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
+                        ) : (
+                            <>
+                                <User className="w-6 h-6 text-white/40" />
+                                <span className="text-[11px] font-sans text-white/50 mt-1">
+                                    {peerState === 'left' ? `${studentName} 離開了`
+                                        : peerState === 'connected' ? '已連線（學生沒有開鏡頭）'
+                                        : peerState === 'connecting' ? '連線中…' : `等待 ${studentName} 從星星助教 APP 加入`}
+                                </span>
+                            </>
+                        )}
+                        <span className="absolute bottom-1 left-2 text-[11px] font-sans text-white/80">{studentName}{peerState === 'connected' && '・已連線'}</span>
                     </div>
                     <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="上課備註（下課時一起存）"
                               className="hidden md:block w-full flex-1 min-h-20 bg-white/10 rounded-lg p-2 text-xs font-sans text-white placeholder-white/40 focus:outline-none" />
@@ -158,6 +241,7 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
                 <CtrlBtn active={stage === 'material'} onClick={() => setStage('material')} icon={BookOpen} label="教材" />
                 <CtrlBtn active={stage === 'screen'} onClick={shareScreen} icon={MonitorUp} label="分享畫面" />
                 <CtrlBtn active={!!camStream} onClick={toggleCam} icon={camStream ? Camera : CameraOff} label="鏡頭" />
+                <CtrlBtn active={!!micStream} onClick={toggleMic} icon={micStream ? Mic : MicOff} label="麥克風" />
                 {ending ? (
                     <div className="flex gap-2">
                         <Btn variant="pink" onClick={endClass} disabled={!session}>確定下課</Btn>

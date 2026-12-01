@@ -1,0 +1,564 @@
+// 星星助教 APP 的學生端外框：登入／註冊／訪客、上方導覽列、個人檔案，以及三個頁面：
+//   首頁：問候、下一堂課（加入視訊）、尚未完成的作業、隨時問星星助教
+//   學習分析：成績、完成率、要再練習的觀念、作業與發問紀錄
+//   行事曆：月曆、連接 Google 日曆、上課提醒
+//
+// 之後這些資料會透過 MCP 拿（和 TeaTime 老師端用同一組 server）：
+//   calendar/list_classes、calendar/get_upcoming_reminders → 行事曆、上課提醒
+//   records/get_student_performance                       → 學習分析
+// 帳號之後改接後端；現在先存在這台裝置的瀏覽器裡（示範用）。
+// 作業和發問紀錄讀的是星星助教本身存的資料（tutor2.assignments／tutor2.submissions／tutor2.asks）。
+(function () {
+  "use strict";
+  if (new URLSearchParams(location.search).get("mode") === "teacher") return;
+
+  // 和 TeaTime 前端 src/mcp/mockData.js 一樣的示範學生和課表（課程 id 相同，視訊才會進到同一間教室）
+  const STUDENTS = {
+    s01: { id: "s01", name: "林小明", grade: "國一", school: "輔大附中" },
+    s02: { id: "s02", name: "陳怡君", grade: "國一", school: "新莊國中" },
+    s03: { id: "s03", name: "王大同", grade: "國二", school: "泰山國中" },
+    s04: { id: "s04", name: "張雅婷", grade: "國一", school: "輔大附中" },
+    s05: { id: "s05", name: "李志豪", grade: "國二", school: "新莊國中" },
+  };
+  const at = (days, h, m = 0) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, m, 0, 0); return d; };
+  const MOCK_CLASSES = [
+    { id: "c01", studentId: "s01", subject: "數學", title: "分數的運算（續）", start: at(0, 19), minutes: 90, mode: "online" },
+    { id: "c02", studentId: "s03", subject: "數學", title: "二元一次方程式", start: at(1, 20), minutes: 90, mode: "online" },
+    { id: "c03", studentId: "s02", subject: "國文", title: "論語選 第二課", start: at(2, 18), minutes: 90, mode: "offline" },
+    { id: "c04", studentId: "s04", subject: "社會", title: "臺灣的氣候", start: at(3, 17), minutes: 60, mode: "online" },
+    { id: "c05", studentId: "s05", subject: "社會", title: "臺灣的氣候 複習", start: at(4, 19), minutes: 60, mode: "online" },
+    { id: "c06", studentId: "s01", subject: "國文", title: "夏夜 修辭複習", start: at(6, 19), minutes: 60, mode: "online" },
+  ];
+  const MOCK_PERF = {
+    s01: { average: 76, trend: "up", weak: ["負數乘法", "括號"], history: [["整數的運算", 60], ["整數的運算", 72], ["分數的運算", 80], ["夏夜", 90]] },
+    s02: { average: 92, trend: "up", weak: ["修辭：轉化"], history: [["夏夜", 88], ["論語選", 95]] },
+    s03: { average: 58, trend: "flat", weak: ["移項", "去括號"], history: [["一元一次方程式", 55], ["一元一次方程式", 62], ["二元一次方程式", 58]] },
+    s04: { average: 80, trend: "up", weak: ["等高線判讀"], history: [["臺灣的地形", 76], ["夏夜", 84]] },
+    s05: { average: 69, trend: "flat", weak: ["應用題列式", "季風"], history: [["一元一次方程式", 70], ["臺灣的氣候", 68]] },
+  };
+  const SUBJECT_COLOR = { 數學: "#3b5bdb", 國文: "#e5484d", 社會: "#2f9e5b", 英文: "#b7791f" };
+
+  const K_USER = "star_user", K_ACCOUNTS = "star_accounts", K_NOTIFIED = "star_notified";
+  const REMIND_BEFORE_MIN = 10;
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 無痕模式 */ } },
+    del(k) { try { localStorage.removeItem(k); } catch { /* 無痕模式 */ } },
+  };
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const pad = (n) => String(n).padStart(2, "0");
+  const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const sameDay = (a, b) => a.toDateString() === b.toDateString();
+  const endOf = (c) => new Date(c.start.getTime() + c.minutes * 60e3);
+  function fmtWhen(d) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const diff = Math.round((new Date(d).setHours(0, 0, 0, 0) - today) / 86400e3);
+    const day = diff === 0 ? "今天" : diff === 1 ? "明天" : diff === 2 ? "後天" : `${d.getMonth() + 1}/${d.getDate()}`;
+    return `${day} ${hhmm(d)}`;
+  }
+  const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 11 ? "早安" : h >= 11 && h < 18 ? "午安" : "晚安"; };
+  async function hash(text) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  // ---- 之後換成 MCP ----
+  const classesOf = (id) => MOCK_CLASSES.filter((c) => c.studentId === id).sort((a, b) => a.start - b.start);
+  const perfOf = (id) => MOCK_PERF[id] || null;
+  function homework() {
+    const assigns = store.get("tutor2.assignments", []), subs = store.get("tutor2.submissions", []);
+    const now = Date.now();
+    return assigns.map((a) => {
+      const sub = subs.find((s) => s.assignmentId === a.id);
+      const state = sub?.done ? "done" : sub ? "review" : now < a.start ? "upcoming" : now <= a.end ? "todo" : "missed";
+      return { a, sub, state };
+    }).sort((x, y) => y.a.start - x.a.start);
+  }
+  const STATE_LABEL = { done: ["已完成", "good"], review: ["複習錯題中", "mid"], todo: ["待完成", "low"], upcoming: ["還沒開始", "info"], missed: ["已截止", ""] };
+
+  /* ======================= styles ======================= */
+  const css = `
+  #starApp{width:min(920px,100%)}
+  body.st-in .page#v-home{padding-top:0}
+  .st-auth{width:min(420px,100%);margin:0 auto;padding-top:5vh;display:grid;gap:18px}
+  .st-brand{text-align:center;display:grid;justify-items:center;gap:6px}
+  .st-logo{width:64px;height:64px;border-radius:20px;background:var(--accent);display:grid;place-items:center;box-shadow:0 8px 20px rgba(229,72,77,.3)}
+  .st-logo svg{width:38px;height:38px;color:#fff}
+  .st-brand h1{font-size:30px;font-weight:900}
+  .st-brand p{color:var(--muted);font-size:14px}
+  .st-form{display:grid;gap:12px}
+  .st-form label{display:grid;gap:5px;font-weight:700;font-size:14px}
+  .st-form input,.st-form select{width:100%;border:1.5px solid var(--line);border-radius:12px;background:#fff;padding:9px 12px}
+  .st-form .primary{width:100%;padding:10px}
+  .st-guest{border-top:1px solid var(--line);padding-top:14px;display:grid;gap:8px;text-align:center}
+  .st-guest small,.st-switch{color:var(--muted);font-size:13px;text-align:center}
+  .st-link{border:0;background:none;padding:0;color:var(--blue);font-weight:700;text-decoration:underline}
+  .st-nav{position:sticky;top:0;z-index:15;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 -16px 18px;padding:10px 16px;background:rgba(233,230,220,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  .st-tabs{display:flex;gap:4px;overflow-x:auto}
+  .st-tabs button{border:0;background:none;padding:8px 14px;border-radius:999px;font-weight:700;white-space:nowrap;color:var(--muted)}
+  .st-tabs button[aria-current="page"]{background:var(--ink);color:#fff}
+  .st-me{position:relative;flex:none}
+  .st-avatar{width:40px;height:40px;padding:0;border-radius:50%;background:var(--blue);border-color:var(--blue);color:#fff;font-weight:900;font-size:16px}
+  .st-menu{position:absolute;right:0;top:48px;z-index:20;width:250px;background:var(--panel);border:1.5px solid var(--line);border-radius:16px;padding:16px;display:grid;gap:10px;box-shadow:0 12px 30px rgba(38,38,31,.15)}
+  .st-menu .who{font-weight:900;font-size:17px}
+  .st-menu dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:13px}
+  .st-menu dt{color:var(--muted)} .st-menu dd{margin:0}
+  .st-grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  .st-hello h2{font-size:28px;font-weight:900}
+  .st-next{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+  .st-next .when{font:900 22px var(--font-round)}
+  .st-next .sub{color:var(--muted);font-size:14px}
+  .st-next .primary{padding:10px 18px}
+  .st-ask{display:flex;align-items:center;gap:14px}
+  .st-ask img{width:72px;height:72px;object-fit:contain;flex:none}
+  .st-ask p{color:var(--muted);font-size:14px}
+  .st-list{margin:0;padding:0;display:grid;gap:8px}
+  .st-list li{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1.5px solid var(--line);border-radius:14px;background:#fff}
+  .st-list .t{font-weight:700} .st-list .m{display:block;color:var(--muted);font-size:12px}
+  .st-list button{font-size:13px;padding:6px 12px;flex:none}
+  .st-stat .big-num{font:900 32px var(--font-round);line-height:1.1}
+  .st-stat .sub{color:var(--muted);font-size:13px}
+  .st-bar{height:10px;border-radius:999px;background:var(--soft);border:1px solid var(--line);overflow:hidden}
+  .st-bar span{display:block;height:100%;background:var(--green);border-radius:999px}
+  .st-tags{display:flex;flex-wrap:wrap;gap:6px}
+  .st-chart{display:grid;gap:8px}
+  .st-chart .r{display:grid;grid-template-columns:7em 1fr 2.5em;gap:8px;align-items:center;font-size:13px}
+  .st-chart .r .n{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .st-chart .r .v{text-align:right;font-weight:800;font-variant-numeric:tabular-nums}
+  .st-cal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .st-cal-head .nav{display:flex;align-items:center;gap:6px}
+  .st-cal-head .nav button{padding:4px 10px}
+  .st-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+  .st-cal .wd{font:800 12px var(--font-round);color:var(--muted);padding:4px 0}
+  .st-cal button{padding:6px 0 12px;border-radius:12px;border:1.5px solid transparent;background:none;position:relative;font-variant-numeric:tabular-nums}
+  .st-cal button.out{color:#b9b6ab}
+  .st-cal button.today{border-color:var(--accent)}
+  .st-cal button.sel{background:var(--soft)}
+  .st-cal .dots{position:absolute;left:0;right:0;bottom:3px;display:flex;justify-content:center;gap:2px}
+  .st-cal .dots i{width:5px;height:5px;border-radius:50%}
+  .st-class{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:14px;background:#fff;border:1.5px solid var(--line)}
+  .st-class .bar{width:5px;align-self:stretch;border-radius:4px}
+  .st-class .t{font-weight:700} .st-class .m{display:block;color:var(--muted);font-size:12px}
+  .st-note{font-size:13px;color:#2f46a8;background:#e5ebff;border-radius:10px;padding:8px 12px}
+  .st-actions{display:flex;flex-wrap:wrap;gap:8px}
+  .st-actions button{font-size:13px;padding:6px 12px}
+  .st-room{position:fixed;inset:0;z-index:50;background:#26252b;color:#fff;display:flex;flex-direction:column}
+  .st-room header{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid rgba(255,255,255,.12);font-size:14px}
+  .st-room header .live{font:800 12px var(--font-round);background:var(--accent);border-radius:6px;padding:2px 8px}
+  .st-room .stage{flex:1;min-height:0;position:relative;display:grid;place-items:center;padding:12px}
+  .st-room .stage video.remote{width:100%;height:100%;object-fit:contain;border-radius:14px;background:#000}
+  .st-room .wait{color:rgba(255,255,255,.6);text-align:center;font-size:14px;display:grid;gap:8px;justify-items:center}
+  .st-room .self{position:absolute;right:22px;bottom:22px;width:min(32vw,200px);aspect-ratio:4/3;border-radius:12px;background:#000;object-fit:cover;border:2px solid rgba(255,255,255,.3)}
+  .st-room footer{display:flex;justify-content:center;gap:12px;padding:12px;border-top:1px solid rgba(255,255,255,.12)}
+  .st-room footer button{background:rgba(255,255,255,.12);border-color:transparent;color:#fff;min-width:84px}
+  .st-room footer button[aria-pressed="true"]{background:var(--blue)}
+  .st-room footer .leave{background:var(--accent)}
+  `;
+
+  /* ======================= auth ======================= */
+  const STAR_SVG = '<svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true"><path d="M24 5l5.9 12 13.2 1.9-9.6 9.3 2.3 13.1L24 35.1l-11.8 6.2 2.3-13.1-9.6-9.3L18.1 17z"/></svg>';
+
+  function renderAuth(root, mode, error = "") {
+    const login = mode === "login";
+    root.innerHTML = `
+      <div class="st-auth">
+        <div class="st-brand">
+          <div class="st-logo">${STAR_SVG}</div>
+          <h1>星星助教</h1>
+          <p>TeaTime 學生 APP・課後複習的好夥伴</p>
+        </div>
+        <div class="card">
+          <h3>${login ? "登入帳號" : "註冊帳號"}</h3>
+          <form class="st-form" novalidate>
+            ${login ? "" : `
+              <label>姓名<input name="name" type="text" autocomplete="name" placeholder="例如：林小明"></label>
+              <label>年級<select name="grade"><option>國一</option><option>國二</option><option>國三</option></select></label>`}
+            <label>帳號<input name="account" type="text" autocomplete="username" placeholder="請輸入帳號"></label>
+            <label>密碼<input name="password" type="password" autocomplete="${login ? "current-password" : "new-password"}" placeholder="${login ? "請輸入密碼" : "至少 6 個字"}"></label>
+            ${login ? "" : `<label>確認密碼<input name="password2" type="password" autocomplete="new-password" placeholder="再輸入一次密碼"></label>`}
+            ${error ? `<div class="err-box">${esc(error)}</div>` : ""}
+            <button type="submit" class="primary">${login ? "登入" : "註冊並登入"}</button>
+          </form>
+          ${login ? `
+            <div class="st-guest">
+              <small>或先用訪客身分體驗</small>
+              <button type="button" id="stGuest">以訪客身分進入（林小明）</button>
+            </div>` : ""}
+          <div class="st-switch">${login ? "還沒有帳號？" : "已經有帳號了？"}
+            <button type="button" class="st-link" id="stSwitch">${login ? "立即註冊" : "回到登入"}</button>
+          </div>
+        </div>
+      </div>`;
+
+    root.querySelector("#stSwitch").addEventListener("click", () => renderAuth(root, login ? "register" : "login"));
+    root.querySelector("#stGuest")?.addEventListener("click", () => signIn({ ...STUDENTS.s01, guest: true }));
+    root.querySelector("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      const account = (f.account || "").trim();
+      const accounts = store.get(K_ACCOUNTS, []);
+      if (!account || !f.password) return renderAuth(root, mode, "請填寫帳號與密碼");
+      if (login) {
+        const acc = accounts.find((a) => a.account === account);
+        if (!acc || acc.hash !== await hash(account + ":" + f.password)) return renderAuth(root, mode, "帳號或密碼不正確");
+        return signIn({ id: acc.id, name: acc.name, grade: acc.grade, school: acc.school || "", account: acc.account });
+      }
+      const name = (f.name || "").trim();
+      if (!name) return renderAuth(root, mode, "請填寫姓名");
+      if (f.password.length < 6) return renderAuth(root, mode, "密碼至少要 6 個字");
+      if (f.password !== f.password2) return renderAuth(root, mode, "兩次輸入的密碼不一樣");
+      if (accounts.some((a) => a.account === account)) return renderAuth(root, mode, "這個帳號已經有人用了");
+      const acc = { id: "u" + Date.now(), account, name, grade: f.grade, school: "", hash: await hash(account + ":" + f.password) };
+      store.set(K_ACCOUNTS, [...accounts, acc]);
+      signIn({ id: acc.id, name, grade: acc.grade, school: "", account });
+    });
+  }
+
+  function signIn(user) { store.set(K_USER, user); page = "home"; render(); }
+  function signOut() { store.del(K_USER); render(); }
+
+  /* ======================= shell: nav + profile ======================= */
+  const PAGES = [["home", "首頁"], ["stats", "學習分析"], ["calendar", "行事曆"]];
+  let page = "home";
+  let month = new Date(); month.setDate(1);
+  let picked = new Date();
+  let note = "";
+
+  function renderShell(root, user) {
+    root.innerHTML = `
+      <nav class="st-nav" aria-label="星星助教">
+        <div class="st-tabs">${PAGES.map(([id, label]) => `<button type="button" data-page="${id}"${id === page ? ' aria-current="page"' : ""}>${label}</button>`).join("")}</div>
+        <div class="st-me">
+          <button type="button" class="st-avatar" id="stAvatar" aria-haspopup="true" aria-expanded="false" aria-label="個人檔案">${esc(user.name.slice(-1))}</button>
+          <div class="st-menu" id="stMenu" hidden>
+            <div class="who">${esc(user.name)}${user.guest ? "（訪客）" : ""}</div>
+            <dl>
+              <dt>年級</dt><dd>${esc(user.grade || "—")}</dd>
+              <dt>學校</dt><dd>${esc(user.school || "—")}</dd>
+              <dt>帳號</dt><dd>${esc(user.account || "訪客")}</dd>
+            </dl>
+            <button type="button" id="stLogout">登出</button>
+          </div>
+        </div>
+      </nav>
+      <div class="wrap" id="stPage" style="width:100%"></div>`;
+
+    root.querySelectorAll("[data-page]").forEach((b) => b.addEventListener("click", () => { page = b.dataset.page; render(); window.scrollTo(0, 0); }));
+    const menu = root.querySelector("#stMenu"), avatar = root.querySelector("#stAvatar");
+    avatar.addEventListener("click", (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; avatar.setAttribute("aria-expanded", String(!menu.hidden)); });
+    menu.addEventListener("click", (e) => e.stopPropagation());
+    root.querySelector("#stLogout").addEventListener("click", signOut);
+
+    const body = root.querySelector("#stPage");
+    ({ home: renderHome, stats: renderStats, calendar: renderCalendar })[page](body, user);
+  }
+
+  /* ======================= page 1: home ======================= */
+  function renderHome(body, user) {
+    const now = new Date();
+    const next = classesOf(user.id).find((c) => endOf(c) > now);
+    const joinable = next && next.mode === "online" && sameDay(next.start, now);
+    const todo = homework().filter((h) => h.state === "todo" || h.state === "review");
+    const first = user.name.length > 2 ? user.name.slice(-2) : user.name;
+
+    body.innerHTML = `
+      <div class="st-hello"><h2>${greeting()}，${esc(first)}！</h2></div>
+
+      <section class="card">
+        <h3>下一堂課</h3>
+        ${next ? `
+          <div class="st-next">
+            <div>
+              <div class="when">${fmtWhen(next.start)}–${hhmm(endOf(next))}</div>
+              <div class="sub">${esc(next.subject)}・${esc(next.title)}・${next.mode === "online" ? "線上" : "實體"}</div>
+            </div>
+            ${next.mode === "online" ? `<button type="button" class="primary" id="stJoin"${joinable ? "" : " disabled"}>加入視訊</button>` : ""}
+          </div>
+          ${next.mode === "online" && !joinable ? `<div class="hint">上課當天就可以加入視訊</div>` : ""}`
+          : `<div class="hint">最近沒有排課，好好休息～</div>`}
+      </section>
+
+      <div class="st-grid">
+        <section class="card">
+          <h3>尚未完成的作業</h3>
+          ${todo.length ? `<ul class="st-list">${todo.map(({ a, sub, state }) => `
+            <li><span><span class="t">${esc(a.subject)}｜${esc(a.title)}</span>
+              <span class="m">${fmtWhen(new Date(a.end))} 截止${sub ? `・答對 ${sub.score} / ${sub.results.length} 題` : ""}</span></span>
+              <button type="button" class="${state === "todo" ? "primary" : ""}" data-hw="${esc(a.id)}">${state === "todo" ? "開始寫" : "繼續複習"}</button></li>`).join("")}</ul>`
+            : `<div class="hint">${homework().length ? "老師的作業你都完成了！" : "老師還沒有指派作業"}</div>`}
+          <div class="hint">寫完後，錯的題目星星助教會馬上一步一步教你。</div>
+        </section>
+
+        <section class="card">
+          <h3>星星助教</h3>
+          <div class="st-ask">
+            <img src="star-idle.png" alt="">
+            <p>上課聽不懂的地方，隨時都可以問我喔！</p>
+          </div>
+          <button type="button" id="stAsk">問星星助教</button>
+          <div class="hint" id="stAskHint" hidden>老師還沒有發布課堂內容，發布後就可以問了。</div>
+        </section>
+      </div>`;
+
+    body.querySelector("#stJoin")?.addEventListener("click", () => openClassroom(next, user));
+    body.querySelectorAll("[data-hw]").forEach((b) => b.addEventListener("click", () => window.tutorOpenHomework?.(b.dataset.hw)));
+    body.querySelector("#stAsk").addEventListener("click", () => { if (!window.tutorOpenAsk?.()) body.querySelector("#stAskHint").hidden = false; });
+  }
+
+  /* ======================= page 2: learning analysis ======================= */
+  function renderStats(body, user) {
+    const perf = perfOf(user.id);
+    const hw = homework();
+    const counted = hw.filter((h) => h.state !== "upcoming");
+    const done = counted.filter((h) => h.state === "done").length;
+    const pct = counted.length ? Math.round(done / counted.length * 100) : 0;
+    const trend = { up: "進步中 ↗", down: "要加油 ↘", flat: "持平 →" }[perf?.trend] || "";
+    const asks = store.get("tutor2.asks", []).flatMap((s) => s.messages.filter((m) => m.role === "student").map((m) => ({ text: m.text, at: s.startedAt }))).reverse().slice(0, 5);
+    const color = (s) => s >= 85 ? "var(--green)" : s >= 70 ? "var(--amber)" : "var(--accent)";
+
+    body.innerHTML = `
+      <div class="st-hello"><h2>學習分析</h2></div>
+      <div class="st-grid">
+        <section class="card st-stat">
+          <h3>平均分數</h3>
+          ${perf ? `<div class="big-num">${perf.average} <span class="sub">分・${trend}</span></div>
+            <div class="sub">最近 ${perf.history.length} 次作業</div>` : `<div class="sub">還沒有成績紀錄</div>`}
+        </section>
+        <section class="card st-stat">
+          <h3>作業完成率</h3>
+          <div class="big-num">${pct}%</div>
+          <div class="st-bar"><span style="width:${pct}%"></span></div>
+          <div class="sub">${counted.length ? `完成 ${done} / ${counted.length} 份` : "老師還沒有指派作業"}</div>
+        </section>
+        <section class="card st-stat">
+          <h3>要再練習</h3>
+          ${perf?.weak?.length ? `<div class="st-tags">${perf.weak.map((w) => `<span class="chip low">${esc(w)}</span>`).join("")}</div>
+            <div class="sub">星星助教會陪你複習這些觀念</div>` : `<div class="sub">目前沒有需要加強的觀念</div>`}
+        </section>
+      </div>
+
+      <section class="card">
+        <h3>成績紀錄</h3>
+        ${perf ? `<div class="st-chart">${perf.history.map(([unit, s]) => `
+          <div class="r"><span class="n">${esc(unit)}</span><div class="st-bar"><span style="width:${s}%;background:${color(s)}"></span></div><span class="v">${s}</span></div>`).join("")}</div>`
+          : `<div class="hint">寫完第一份作業就會出現喔！</div>`}
+      </section>
+
+      <section class="card">
+        <h3>作業紀錄</h3>
+        ${hw.length ? `<ul class="st-list">${hw.map(({ a, sub, state }) => {
+          const [label, cls] = STATE_LABEL[state];
+          return `<li><span><span class="t">${esc(a.subject)}｜${esc(a.title)}</span>
+            <span class="m">${state === "upcoming" ? `${fmtWhen(new Date(a.start))} 開放` : `${fmtWhen(new Date(a.end))} 截止`}${sub ? `・答對 ${sub.score} / ${sub.results.length} 題` : ""}</span></span>
+            <span class="chip ${cls}">${label}</span></li>`;
+        }).join("")}</ul>` : `<div class="hint">老師還沒有指派作業</div>`}
+      </section>
+
+      <section class="card">
+        <h3>最近問星星助教的問題</h3>
+        ${asks.length ? `<ul class="st-list">${asks.map((q) => `<li><span><span class="t">${esc(q.text)}</span><span class="m">${fmtWhen(new Date(q.at))}</span></span></li>`).join("")}</ul>`
+          : `<div class="hint">還沒有問過問題</div>`}
+      </section>
+      <div class="hint" style="text-align:center">成績紀錄目前是示範資料，之後改由 MCP records server 提供</div>`;
+  }
+
+  /* ======================= page 3: calendar ======================= */
+  function renderCalendar(body, user) {
+    const classes = classesOf(user.id);
+    const canNotify = "Notification" in window;
+    const granted = canNotify && Notification.permission === "granted";
+    const next = classes.find((c) => endOf(c) > new Date());
+
+    body.innerHTML = `
+      <div class="st-hello"><h2>行事曆</h2></div>
+      <section class="card">
+        <div class="st-cal-head">
+          <div class="nav">
+            <button type="button" id="stPrev" aria-label="上個月">‹</button>
+            <b>${month.getFullYear()} 年 ${month.getMonth() + 1} 月</b>
+            <button type="button" id="stNext" aria-label="下個月">›</button>
+          </div>
+          <button type="button" id="stToday" style="font-size:13px;padding:4px 12px">回到今天</button>
+        </div>
+        <div class="st-cal">${calendarCells(classes)}</div>
+        <div style="display:grid;gap:8px">${dayList(classes, user)}</div>
+        <div class="st-actions">
+          <button type="button" id="stGoogle">連接 Google 日曆</button>
+          ${canNotify ? `<button type="button" id="stNotify">${granted ? `✓ 上課前 ${REMIND_BEFORE_MIN} 分鐘會提醒你` : "開啟上課提醒"}</button>` : ""}
+        </div>
+        ${note ? `<div class="st-note">${esc(note)}</div>` : ""}
+      </section>
+      <div class="hint" style="text-align:center">課表目前是示範資料，之後改由 MCP calendar server 提供（和老師的行事曆同一份）</div>`;
+
+    body.querySelector("#stPrev").addEventListener("click", () => { month = new Date(month.getFullYear(), month.getMonth() - 1, 1); render(); });
+    body.querySelector("#stNext").addEventListener("click", () => { month = new Date(month.getFullYear(), month.getMonth() + 1, 1); render(); });
+    body.querySelector("#stToday").addEventListener("click", () => { month = new Date(); month.setDate(1); picked = new Date(); render(); });
+    body.querySelectorAll(".st-cal button[data-day]").forEach((b) => b.addEventListener("click", () => { picked = new Date(+b.dataset.day); render(); }));
+    body.querySelectorAll("[data-join]").forEach((b) => b.addEventListener("click", () => openClassroom(classes.find((c) => c.id === b.dataset.join), user)));
+    body.querySelector("#stGoogle").addEventListener("click", () => { note = "Google 日曆同步還在規劃中，之後會請你用 Google 帳號授權，課表就會自動出現在你的日曆裡。"; render(); });
+    const nb = body.querySelector("#stNotify");
+    if (nb && !granted) nb.addEventListener("click", async () => { await Notification.requestPermission(); render(); });
+    if (granted && next) schedule(next);
+  }
+
+  function calendarCells(classes) {
+    const start = new Date(month);
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    const today = new Date();
+    let html = ["一", "二", "三", "四", "五", "六", "日"].map((w) => `<div class="wd">${w}</div>`).join("");
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start); d.setDate(d.getDate() + i);
+      const list = classes.filter((c) => sameDay(c.start, d));
+      const cls = [d.getMonth() !== month.getMonth() && "out", sameDay(d, today) && "today", sameDay(d, picked) && "sel"].filter(Boolean).join(" ");
+      html += `<button type="button" class="${cls}" data-day="${d.getTime()}" aria-label="${d.getMonth() + 1} 月 ${d.getDate()} 日${list.length ? `，${list.length} 堂課` : ""}">${d.getDate()}
+        <span class="dots">${list.map((c) => `<i style="background:${SUBJECT_COLOR[c.subject] || "#888"}"></i>`).join("")}</span></button>`;
+    }
+    return html;
+  }
+
+  function dayList(classes) {
+    const now = new Date();
+    const list = classes.filter((c) => sameDay(c.start, picked));
+    const label = `${picked.getMonth() + 1}/${picked.getDate()}`;
+    if (!list.length) return `<div class="hint">${label} 沒有課</div>`;
+    return list.map((c) => {
+      const joinable = c.mode === "online" && sameDay(c.start, now) && endOf(c) > now;
+      return `<div class="st-class"><span class="bar" style="background:${SUBJECT_COLOR[c.subject] || "#888"}"></span>
+        <span style="flex:1"><span class="t">${esc(c.subject)}・${esc(c.title)}</span>
+        <span class="m">${label} ${hhmm(c.start)}–${hhmm(endOf(c))}・${c.mode === "online" ? "線上" : "實體"}</span></span>
+        ${joinable ? `<button type="button" class="primary" data-join="${c.id}" style="font-size:13px;padding:6px 12px">加入視訊</button>` : ""}</div>`;
+    }).join("");
+  }
+
+  // App 開著的時候，上課前 N 分鐘跳通知（正式版會改成伺服器推播 Web Push）
+  let timer = null;
+  function schedule(c) {
+    clearTimeout(timer);
+    const fireAt = c.start.getTime() - REMIND_BEFORE_MIN * 60e3;
+    const key = `${c.studentId}-${c.start.toISOString()}`;
+    if (store.get(K_NOTIFIED, []).includes(key)) return;
+    const wait = Math.max(0, fireAt - Date.now());
+    if (wait > 2 ** 31 - 1) return;
+    timer = setTimeout(async () => {
+      const title = `${REMIND_BEFORE_MIN} 分鐘後要上課囉！`;
+      const body = `${c.subject}・${c.title}（${fmtWhen(c.start)}）`;
+      try {
+        const reg = await navigator.serviceWorker?.ready;
+        if (reg) reg.showNotification(title, { body, icon: "icon-192.png", tag: key });
+        else new Notification(title, { body, icon: "icon-192.png" });
+      } catch { /* 不支援就略過 */ }
+      store.set(K_NOTIFIED, [...store.get(K_NOTIFIED, []), key].slice(-50));
+    }, wait);
+  }
+
+  /* ======================= online class (WebRTC) ======================= */
+  // 學生和 TeaTime 老師端的上課頁（ClassroomView）用同一堂課的 id 當教室。
+  // 連線訊號（offer／answer／ICE）目前用 BroadcastChannel 傳，所以老師和學生要在同一台電腦、同一個瀏覽器開兩個視窗；
+  // 之後換成 Cloudflare Worker 之類的伺服器轉送，就能跨裝置上課。
+  function openClassroom(cls, user) {
+    if (!cls) return;
+    const room = document.createElement("div");
+    room.className = "st-room";
+    room.innerHTML = `
+      <header><span class="live">上課</span><b>${esc(cls.subject)}・${esc(cls.title)}</b><span id="rmStatus" style="margin-left:auto;opacity:.75">連線中…</span></header>
+      <div class="stage">
+        <div class="wait" id="rmWait"><img src="star-idle.png" alt="" style="width:80px">等老師開始上課…<small>老師在 TeaTime 按「上課」後，就會自動連上</small></div>
+        <video class="remote" id="rmRemote" autoplay playsinline hidden></video>
+        <video class="self" id="rmSelf" autoplay playsinline muted></video>
+      </div>
+      <footer>
+        <button type="button" id="rmCam" aria-pressed="true">鏡頭</button>
+        <button type="button" id="rmMic" aria-pressed="false">麥克風</button>
+        <button type="button" class="leave" id="rmLeave">離開</button>
+      </footer>`;
+    document.body.append(room);
+    document.body.style.overflow = "hidden";
+    const $r = (id) => room.querySelector("#" + id);
+    const status = (t) => { $r("rmStatus").textContent = t; };
+
+    const ch = new BroadcastChannel("teatime-class-" + cls.id);
+    let pc = null, local = null, pending = [];
+    const send = (m) => ch.postMessage({ ...m, role: "student" });
+
+    const media = navigator.mediaDevices?.getUserMedia({ video: true, audio: true })
+      .catch(() => navigator.mediaDevices.getUserMedia({ video: true }).catch(() => null))
+      .then((s) => {
+        local = s;
+        if (s) { $r("rmSelf").srcObject = s; s.getAudioTracks().forEach((t) => { t.enabled = false; }); }
+        else { $r("rmSelf").hidden = true; $r("rmCam").disabled = true; $r("rmMic").disabled = true; }
+        return s;
+      }) || Promise.resolve(null);
+
+    function closePeer() {
+      pc?.close(); pc = null; pending = [];
+      $r("rmRemote").hidden = true; $r("rmWait").hidden = false;
+    }
+    ch.onmessage = async ({ data }) => {
+      if (data.role !== "teacher") return;
+      if (data.type === "join") { send({ type: "join" }); status("老師在教室裡"); }
+      else if (data.type === "offer") {
+        closePeer();
+        await media;
+        pc = new RTCPeerConnection();
+        pc.onicecandidate = (e) => { if (e.candidate) send({ type: "ice", candidate: e.candidate.toJSON() }); };
+        pc.ontrack = (e) => { const v = $r("rmRemote"); v.srcObject = e.streams[0] || new MediaStream([e.track]); v.hidden = false; $r("rmWait").hidden = true; };
+        pc.onconnectionstatechange = () => { if (pc) status({ connected: "已連線", connecting: "連線中…", disconnected: "連線中斷", failed: "連線失敗" }[pc.connectionState] || ""); };
+        local?.getTracks().forEach((t) => pc.addTrack(t, local));
+        await pc.setRemoteDescription(data.sdp);
+        for (const c of pending.splice(0)) await pc.addIceCandidate(c).catch(() => {});
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        send({ type: "answer", sdp: { type: answer.type, sdp: answer.sdp } });
+      } else if (data.type === "ice") {
+        if (pc?.remoteDescription) await pc.addIceCandidate(data.candidate).catch(() => {});
+        else pending.push(data.candidate);
+      } else if (data.type === "leave") { closePeer(); status("老師離開教室了"); }
+    };
+    send({ type: "join", name: user.name });
+    status("等老師開始上課");
+
+    const toggle = (btn, kind) => {
+      const tracks = kind === "video" ? local?.getVideoTracks() : local?.getAudioTracks();
+      if (!tracks?.length) return;
+      const on = !tracks[0].enabled;
+      tracks.forEach((t) => { t.enabled = on; });
+      btn.setAttribute("aria-pressed", String(on));
+    };
+    $r("rmCam").addEventListener("click", (e) => toggle(e.currentTarget, "video"));
+    $r("rmMic").addEventListener("click", (e) => toggle(e.currentTarget, "audio"));
+    $r("rmLeave").addEventListener("click", () => {
+      send({ type: "leave" });
+      ch.close(); closePeer();
+      local?.getTracks().forEach((t) => t.stop());
+      room.remove();
+      document.body.style.overflow = "";
+    });
+  }
+
+  /* ======================= boot ======================= */
+  function render() {
+    const root = document.getElementById("starApp");
+    if (!root) return;
+    const user = store.get(K_USER, null);
+    document.body.classList.toggle("st-in", !!user);
+    if (user) renderShell(root, user); else renderAuth(root, "login");
+  }
+
+  function init() {
+    const style = document.createElement("style");
+    style.textContent = css;
+    document.head.append(style);
+    document.addEventListener("click", () => { const m = document.getElementById("stMenu"); if (m) m.hidden = true; });
+    // 從星星助教回到首頁時，重新整理作業完成狀況
+    const home = document.getElementById("v-home");
+    if (home) new MutationObserver(() => { if (!home.hidden) render(); }).observe(home, { attributes: true, attributeFilter: ["hidden"] });
+    render();
+  }
+
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+    navigator.serviceWorker.register("sw.js").catch(() => { /* 本機預覽失敗不影響使用 */ });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();

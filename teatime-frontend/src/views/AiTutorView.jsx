@@ -88,9 +88,9 @@ export default function AiTutorView() {
 
             <iframe
                 ref={iframeRef}
-                src="/ai-tutor/index.html"
+                src="/ai-tutor/index.html?mode=teacher"
                 className="flex-1 border-0 w-full"
-                title="課後 AI 助教"
+                title="課後作業"
                 allow="microphone"
             />
         </div>

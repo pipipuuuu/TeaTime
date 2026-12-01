@@ -1,10 +1,10 @@
 // 星星助教 PWA 的 Service Worker
 // - 畫面檔案先存在手機裡，沒網路也打得開（AI 對話還是需要網路）
 // - 網頁本身用「先抓網路、失敗才用快取」，這樣改版後學生會拿到新版
-// - 上課提醒的通知由 reminder.js 呼叫 showNotification 顯示
+// - 上課提醒的通知由 home.js 呼叫 showNotification 顯示
 
-const CACHE = 'star-tutor-v1';
-const SHELL = ['./', './index.html', './reminder.js', './manifest.webmanifest', './star-idle.png', './star-talk.png', './icon-192.png', './icon-512.png'];
+const CACHE = 'star-tutor-v3';
+const SHELL = ['./', './index.html', './home.js', './manifest.webmanifest', './star-idle.png', './star-talk.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
