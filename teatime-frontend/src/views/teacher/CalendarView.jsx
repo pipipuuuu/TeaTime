@@ -34,7 +34,7 @@ export default function CalendarView({ onStartClass }) {
     const range = useMemo(() => {
         const end = new Date(cells[cells.length - 1]);
         end.setDate(end.getDate() + 1);
-        return { from: cells[0].toISOString(), to: end.toISOString() };
+        return { date_from: cells[0].toISOString(), date_to: end.toISOString() };
     }, [cells]);
 
     const { data, error, loading, reload } = useTool('calendar', 'list_classes', range);

@@ -196,3 +196,24 @@ def select_range(text: str, query: str) -> RangeResult:
     seen = set()
     res.found = [f for f in res.found if not (f in seen or seen.add(f))]
     return res
+
+
+def list_lessons(text: str) -> List[dict]:
+    """教材裡的每一課：[{"lesson": "第3課", "title": "論語選", "chars": 4210}]，依原文順序。給 MCP 的 list_lessons 用。"""
+    heads = _headings(text or "")
+    out, seen = [], set()
+    for _, _, key in heads:
+        if key[0] == "其他" or key in seen:
+            continue
+        seen.add(key)
+        # 頁首常重複印課次（每頁都有「第 1 章」），段落會重疊，先合併再算字數
+        merged: List[List[int]] = []
+        for a, b in sorted(_lesson_spans(text, heads, key)):
+            if merged and a <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b])
+        chars = sum(b - a for a, b in merged)
+        if chars >= MIN_SECTION:
+            out.append({"lesson": _label(key), "title": _lesson_title(text, heads, key), "chars": chars})
+    return out

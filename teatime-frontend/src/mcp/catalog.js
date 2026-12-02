@@ -7,6 +7,7 @@
 // allowedRoles 是誰可以呼叫（第 9 週 P18 RBAC／情境式授權）。
 //
 // 之後把每個 server 用 Python FastMCP 實作時，tool 名稱和 schema 直接照抄這份。
+// live: true 的 server 已經在後端實作（backend-py/mcp_servers/），client.js 會真的連過去；其他還是假資料。
 
 const str = (description) => ({ type: 'string', description });
 const int = (description) => ({ type: 'integer', description });
@@ -19,11 +20,12 @@ export const MCP_SERVERS = [
         color: '#8299A8',
         clients: ['TeaTime 老師端', '星星助教 APP'],
         purpose: '排課、上課提醒；之後同步 Google 日曆',
+        live: true,
         tools: [
             { name: 'list_classes', description: '列出一段時間內的課程（可用學生篩選）',
-              inputSchema: { type: 'object', properties: { from: str('開始日期 ISO 8601'), to: str('結束日期 ISO 8601'), student_id: str('學生 ID，可省略') }, required: ['from', 'to'] },
+              inputSchema: { type: 'object', properties: { date_from: str('開始時間 ISO 8601'), date_to: str('結束時間 ISO 8601'), student_id: str('學生 ID，可省略') }, required: ['date_from', 'date_to'] },
               annotations: { readOnlyHint: true, idempotentHint: true }, allowedRoles: ['teacher', 'student'] },
-            { name: 'create_class', description: '新增一堂課',
+            { name: 'create_class', description: '新增一堂課（和其他課時間重疊會失敗，錯誤碼 -32010）',
               inputSchema: { type: 'object', properties: { student_id: str('學生 ID'), subject: str('科目'), title: str('課程主題'), start: str('開始時間 ISO 8601'), end: str('結束時間 ISO 8601'), mode: { type: 'string', enum: ['online', 'offline'] } }, required: ['student_id', 'subject', 'start', 'end'] },
               annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }, requiresApproval: true, allowedRoles: ['teacher'] },
             { name: 'get_upcoming_reminders', description: '取得某位學生接下來 N 小時內要上的課，給星星助教 APP 做上課提醒',
@@ -81,13 +83,17 @@ export const MCP_SERVERS = [
         zh: '教材庫',
         color: '#E5D298',
         clients: ['TeaTime 老師端', '星星助教 APP'],
-        purpose: '教材搜尋、讀取；之後接 Google Drive',
+        purpose: '教材搜尋、按課讀取（解決 System 1 把教材截成 4000 字的 Context Loss）；之後接 Google Drive',
+        live: true,
         tools: [
-            { name: 'search_materials', description: '用關鍵字或科目搜尋教材',
-              inputSchema: { type: 'object', properties: { query: str('關鍵字'), subject: str('科目，可省略') }, required: ['query'] },
+            { name: 'search_materials', description: '用關鍵字或科目搜尋教材，回傳在哪幾課找到（填 * 列出全部）',
+              inputSchema: { type: 'object', properties: { query: str('課名、課次或觀念；* 代表全部'), subject: str('科目，可省略') }, required: ['query'] },
               annotations: { readOnlyHint: true, idempotentHint: true }, allowedRoles: ['teacher', 'student'] },
-            { name: 'get_material', description: '讀取一份教材的全文',
+            { name: 'list_lessons', description: '列出一份教材分成哪幾課（課次、課名、字數）',
               inputSchema: { type: 'object', properties: { material_id: str('教材 ID') }, required: ['material_id'] },
+              annotations: { readOnlyHint: true, idempotentHint: true }, allowedRoles: ['teacher', 'student'] },
+            { name: 'get_material', description: '讀取教材；range 只取某幾課或某個觀念，太長會分頁（next_offset），不會偷偷截掉',
+              inputSchema: { type: 'object', properties: { material_id: str('教材 ID'), range: str('課次、課名或觀念，可省略'), offset: int('從第幾個字開始'), max_chars: int('一次最多幾個字') }, required: ['material_id'] },
               annotations: { readOnlyHint: true, idempotentHint: true }, allowedRoles: ['teacher', 'student'] },
             { name: 'list_drive_files', description: '列出老師 Google Drive 裡的教材資料夾（之後做，需要 OAuth）',
               inputSchema: { type: 'object', properties: { folder: str('資料夾名稱') } },
@@ -105,12 +111,13 @@ export const MCP_SERVERS = [
         color: '#BA8781',
         clients: ['TeaTime 老師端', '星星助教 APP'],
         purpose: '把現在的 AI 出題、題目檢查包成工具（期中的 Question Bank + Guidelines + Subject Checks）',
+        live: true,
         tools: [
-            { name: 'generate_questions', description: '依教材範圍出題（AI 出題）',
-              inputSchema: { type: 'object', properties: { material_id: str('教材 ID'), count: int('題數'), focus: str('教學重點') }, required: ['material_id', 'count'] },
+            { name: 'generate_questions', description: '依教材的某個範圍出單選題，並逐題用程式檢查（含整批重複題）',
+              inputSchema: { type: 'object', properties: { material_id: str('教材 ID'), range: str('課次、課名或觀念'), count: int('題數'), difficulty: int('難度 1–3') }, required: ['material_id', 'range'] },
               annotations: { readOnlyHint: false }, allowedRoles: ['teacher'] },
-            { name: 'validate_question', description: 'System 2 檢查：答案唯一、選項不重複、出處在教材裡（程式檢查）',
-              inputSchema: { type: 'object', properties: { question_id: str('題目 ID') }, required: ['question_id'] },
+            { name: 'validate_question', description: 'System 2 檢查：選項不重複、答案唯一、解析沒有肯定未標示的選項、內容在教材範圍內（程式檢查）',
+              inputSchema: { type: 'object', properties: { stem: str('題幹'), options: { type: 'array', items: { type: 'string' }, description: '選項' }, answer: str('答案字母'), explanation: str('解析'), material_id: str('教材 ID，可省略'), range: str('出題範圍，可省略') }, required: ['stem', 'options', 'answer'] },
               annotations: { readOnlyHint: true, idempotentHint: true }, allowedRoles: ['teacher'] },
             { name: 'recommend_practice', description: '依學生最常錯的觀念推薦練習題',
               inputSchema: { type: 'object', properties: { student_id: str('學生 ID'), count: int('題數') }, required: ['student_id'] },

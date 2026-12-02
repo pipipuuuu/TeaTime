@@ -73,7 +73,7 @@ function StudentDetail({ studentId, onStartClass, onDraftReport }) {
     const profile = useTool('records', 'get_student_profile', { student_id: studentId });
     const perf = useTool('records', 'get_student_performance', { student_id: studentId });
     const practice = useTool('questions', 'recommend_practice', { student_id: studentId, count: 3 });
-    const range = useMemo(() => ({ from: new Date().toISOString(), to: new Date(Date.now() + 14 * 86400_000).toISOString(), student_id: studentId }), [studentId]);
+    const range = useMemo(() => ({ date_from: new Date().toISOString(), date_to: new Date(Date.now() + 14 * 86400_000).toISOString(), student_id: studentId }), [studentId]);
     const upcoming = useTool('calendar', 'list_classes', range);
 
     const s = profile.data?.student;

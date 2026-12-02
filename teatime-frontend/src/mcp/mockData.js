@@ -41,28 +41,6 @@ export const attempts = [
     { studentId: 's05', date: iso(-5, 19), subject: '社會', unit: '臺灣的氣候', score: 68, wrongTopics: ['季風', '氣候圖判讀'] },
 ];
 
-// Calendar server 管的資料
-export const classes = [
-    { id: 'c01', studentId: 's01', subject: '數學', title: '分數的運算（續）', start: iso(0, 19), end: iso(0, 20, 30), mode: 'online', materialId: 'm02' },
-    { id: 'c02', studentId: 's03', subject: '數學', title: '二元一次方程式', start: iso(1, 20), end: iso(1, 21, 30), mode: 'online', materialId: 'm03' },
-    { id: 'c03', studentId: 's02', subject: '國文', title: '論語選 第二課', start: iso(2, 18), end: iso(2, 19, 30), mode: 'offline', materialId: 'm01' },
-    { id: 'c04', studentId: 's04', subject: '社會', title: '臺灣的氣候', start: iso(3, 17), end: iso(3, 18), mode: 'online', materialId: 'm04' },
-    { id: 'c05', studentId: 's05', subject: '社會', title: '臺灣的氣候 複習', start: iso(4, 19), end: iso(4, 20), mode: 'online', materialId: 'm04' },
-    { id: 'c06', studentId: 's01', subject: '國文', title: '夏夜 修辭複習', start: iso(6, 19), end: iso(6, 20), mode: 'online', materialId: 'm01' },
-];
-
-// Textbook Library server 管的資料（之後可再接 Google Drive）
-export const materials = [
-    { id: 'm01', title: '國一上 第一課 夏夜（康軒）', subject: '國文', source: 'local',
-      content: '夏夜\n\n蝴蝶和蜜蜂們帶著花朵的蜜糖回家了，\n羊隊和牛群告別了田野回家了，\n火紅的太陽也滾著火輪子回家了，\n當街燈亮起來向村莊道過晚安，\n夏夜就輕輕地來了。\n\n重點：轉化（擬人）修辭、類疊、時間順序。' },
-    { id: 'm02', title: '國一上 數學 2-3 分數的運算', subject: '數學', source: 'local',
-      content: '分數的加減\n\n1. 異分母相加減，先通分：\n   1/3 + 1/4 = 4/12 + 3/12 = 7/12\n2. 負分數：-2/5 - 1/5 = -3/5\n3. 帶分數先化成假分數再計算。\n\n練習：(-3/4) + 5/6 = ?' },
-    { id: 'm03', title: '國二上 數學 1-2 二元一次方程式解法', subject: '數學', source: 'drive',
-      content: '代入消去法\n\nx + y = 7\nx - y = 1\n\n由第二式 x = y + 1，代入第一式：(y + 1) + y = 7 → y = 3，x = 4。' },
-    { id: 'm04', title: '國一上 社會 臺灣的氣候', subject: '社會', source: 'drive',
-      content: '臺灣的氣候\n\n北回歸線通過嘉義、花蓮。\n冬季吹東北季風，北部與東北部多雨；夏季吹西南季風，南部多雨。\n颱風多集中在 7–9 月。' },
-];
-
 // Notify server 管的資料（繳費只做提醒，不經手金流）
 const nm = new Date(today.getFullYear(), today.getMonth() + 1, 1);
 export const NEXT_MONTH = `${nm.getFullYear()}-${String(nm.getMonth() + 1).padStart(2, '0')}`;

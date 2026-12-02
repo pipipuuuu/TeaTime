@@ -19,11 +19,15 @@
 // mode 決定系統要不要檢查 AI 的輸出（課程的 System 1 / System 2）：
 //   "sys1"：完全相信 AI，連作業都由 AI 批改；格式重試、題目檢查、報告引用檢查、「懂了」限制都關閉
 //   "sys2"：打開上面所有檢查，作業由程式批改
+//
+// googleClientId：「連接 Google 日曆」用的 OAuth 用戶端 ID（申請步驟見 README「Google 日曆」）
+//   用戶端 ID 不是密碼，放在網頁裡沒關係；留空時按鈕會提示還沒設定
 window.TUTOR_CONFIG = {
   provider: "cloudflare",
   workerUrl: "",
   apiKey: "",
   model: "claude-opus-5-5",
   voice: "cloud",
+  googleClientId: "",
   mode: "sys1"
 };

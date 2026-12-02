@@ -202,7 +202,7 @@ async function runAgent(q, { step, askApproval }) {
     if (/課|行事曆|今天|明天|這週|本週/.test(q)) {
         const from = new Date(); from.setHours(0, 0, 0, 0);
         const to = new Date(from); to.setDate(to.getDate() + (/今天/.test(q) ? 1 : 7));
-        const { classes } = await call('calendar', 'list_classes', { from: from.toISOString(), to: to.toISOString() });
+        const { classes } = await call('calendar', 'list_classes', { date_from: from.toISOString(), date_to: to.toISOString() });
         if (classes.length === 0) return '這段時間沒有排課。';
         return `共有 ${classes.length} 堂課：\n` + classes.map(c => `・${fmtDate(c.start)} ${fmtTime(c.start)} ${c.studentName}｜${c.subject}・${c.title}`).join('\n');
     }

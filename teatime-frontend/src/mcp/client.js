@@ -1,8 +1,8 @@
 // 前端唯一的「MCP Client」入口。
 //
-// 現在：呼叫會在瀏覽器裡用假資料回應（MOCK_MODE）。
-// 之後：把 transport() 換成呼叫後端的 MCP gateway（JSON-RPC 2.0 的 tools/call），
-//       頁面上的程式碼都不用改。
+// catalog.js 標 live: true 的 server（教材庫、題庫）會真的用 JSON-RPC 2.0 呼叫後端的 MCP server
+// （Streamable HTTP，/api/mcp/<id>/mcp）；server 沒提供的工具和其他 server 還是用瀏覽器裡的假資料。
+// 頁面上的程式碼不用管是哪一種。
 //
 // 這裡示範課堂上講的幾件事：
 // - 第 6 週 P7：標準錯誤碼（-32602 參數錯誤、-32000~-32099 自訂錯誤）
@@ -12,10 +12,10 @@
 // - 第 9 週 P36–P37：每次呼叫都寫進稽核紀錄（audit log）
 // - 第 10 週 P31：唯讀工具做簡單快取（TTL），並記錄 cache hit / miss
 
-import { findTool } from './catalog.js';
+import { findTool, MCP_SERVERS } from './catalog.js';
 import * as db from './mockData.js';
 
-export const MOCK_MODE = true;
+export const MOCK_MODE = !MCP_SERVERS.some(s => s.live);
 
 export const ERR = {
     INVALID_PARAMS: -32602,
@@ -107,11 +107,55 @@ export async function callTool(serverId, toolName, args = {}, opts = {}) {
     }
 }
 
-// ---------- transport：現在是假資料，之後換成真的 MCP ----------
+// ---------- transport：live 的 server 走真的 MCP，其他用假資料 ----------
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const meta = (source, extra = {}) => ({ _meta: { last_updated: new Date().toISOString(), source, mock: MOCK_MODE, ...extra } });
+const meta = (source, extra = {}) => ({ _meta: { last_updated: new Date().toISOString(), source, mock: true, ...extra } });
+
+let rpcSeq = 0;
+async function rpc(serverId, method, params) {
+    let res;
+    try {
+        res = await fetch(`/api/mcp/${serverId}/mcp`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcSeq, method, params }),
+        });
+    } catch {
+        throw new McpError(-32603, `連不到 MCP server「${serverId}」`, { hint: '確認後端（backend-py）有在執行' });
+    }
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body) throw new McpError(-32603, `MCP server「${serverId}」回應錯誤（HTTP ${res.status}）`);
+    if (body.error) throw new McpError(body.error.code, body.error.message, body.error.data);
+    return body.result;
+}
+
+// 第 6 週 P4 可發現性：第一次用到某個 server 時先 tools/list，看它真的提供哪些工具
+const remoteTools = new Map();
+function toolsOf(serverId) {
+    if (!remoteTools.has(serverId)) {
+        const p = rpc(serverId, 'tools/list', {}).then(r => new Set(r.tools.map(t => t.name)));
+        p.catch(() => remoteTools.delete(serverId)); // 連線失敗下次再試
+        remoteTools.set(serverId, p);
+    }
+    return remoteTools.get(serverId);
+}
+
+async function callRemote(serverId, toolName, args) {
+    const result = await rpc(serverId, 'tools/call', { name: toolName, arguments: args });
+    const text = result.content?.find(c => c.type === 'text')?.text ?? '';
+    if (result.isError) {
+        // server 端的錯誤內容是 {"code", "message", "hint"}（見 backend-py/mcp_servers/common.py）
+        const json = text.slice(text.indexOf('{'));
+        const err = (() => { try { return JSON.parse(json); } catch { return null; } })();
+        throw new McpError(err?.code ?? -32603, err?.message ?? text, err?.hint ? { hint: err.hint } : undefined);
+    }
+    return result.structuredContent ?? JSON.parse(text);
+}
 
 async function transport(serverId, toolName, args) {
+    if (MCP_SERVERS.find(s => s.id === serverId)?.live && (await toolsOf(serverId)).has(toolName)) {
+        return callRemote(serverId, toolName, args);
+    }
     await sleep(120 + Math.random() * 250);
     const handler = HANDLERS[`${serverId}/${toolName}`];
     if (!handler) throw new McpError(ERR.METHOD_NOT_FOUND, `${toolName} 沒有實作`);
@@ -141,28 +185,7 @@ function performance_of(studentId, subject) {
 }
 
 const HANDLERS = {
-    // Calendar
-    'calendar/list_classes': ({ from, to, student_id }) => ({
-        classes: db.classes
-            .filter(c => c.start >= from && c.start <= to && (!student_id || c.studentId === student_id))
-            .sort((a, b) => a.start.localeCompare(b.start))
-            .map(c => ({ ...c, studentName: db.students.find(s => s.id === c.studentId)?.name })),
-        ...meta('calendar', { google_synced: false }),
-    }),
-    'calendar/create_class': ({ student_id, subject, title, start, end, mode = 'online' }) => {
-        studentOr404(student_id);
-        if (end <= start) throw new McpError(ERR.INVALID_PARAMS, '結束時間要晚於開始時間');
-        const clash = db.classes.find(c => c.start < end && c.end > start);
-        if (clash) throw new McpError(-32010, `時間和「${clash.title}」重疊`, { conflict: clash.id, hint: '換一個時段，或先用 list_classes 查空檔' });
-        const c = { id: 'c' + Date.now(), studentId: student_id, subject, title: title || subject, start, end, mode };
-        db.classes.push(c);
-        return { class: c, ...meta('calendar') };
-    },
-    'calendar/get_upcoming_reminders': ({ student_id, within_hours = 24 }) => {
-        const now = new Date().toISOString();
-        const until = new Date(Date.now() + within_hours * 3600_000).toISOString();
-        return { reminders: db.classes.filter(c => c.studentId === student_id && c.start >= now && c.start <= until), ...meta('calendar') };
-    },
+    // Calendar：已經是真的 MCP server（backend-py/mcp_servers/calendar_server.py）
 
     // Learning Records
     'records/list_students': () => ({
@@ -197,34 +220,14 @@ const HANDLERS = {
         return { session: s, minutes, ...meta('records') };
     },
 
-    // Textbook Library
-    'library/search_materials': ({ query, subject }) => ({
-        materials: db.materials
-            .filter(m => (!subject || m.subject === subject) && (m.title.includes(query) || m.content.includes(query) || query === '*'))
-            .map(({ id, title, subject, source }) => ({ id, title, subject, source })),
-        ...meta('library'),
-    }),
-    'library/get_material': ({ material_id }) => {
-        const m = db.materials.find(x => x.id === material_id);
-        if (!m) throw new McpError(ERR.NOT_FOUND, `找不到教材 ${material_id}`);
-        return { material: m, ...meta(m.source === 'drive' ? 'google_drive(mock)' : 'library') };
-    },
+    // Textbook Library、generate_questions、validate_question：已經是真的 MCP server（backend-py/mcp_servers/）
 
-    // Question Bank
+    // Question Bank（recommend_practice 要等 Learning Records server 有作答紀錄才做）
     'questions/recommend_practice': ({ student_id, count = 3 }) => {
         const perf = performance_of(student_id);
         const topics = perf.weakTopics.slice(0, count).map(w => w.topic);
         return { topics, questions: topics.map((t, i) => ({ id: `q-${student_id}-${i}`, topic: t, stem: `（示範）針對「${t}」的練習題 ${i + 1}` })), ...meta('questions') };
     },
-    'questions/generate_questions': ({ material_id, count }) => ({
-        questions: Array.from({ length: count }, (_, i) => ({ id: `gen-${material_id}-${i}`, stem: `（示範）由教材 ${material_id} 產生的第 ${i + 1} 題`, validated: false })),
-        ...meta('questions', { note: '真正的出題目前在「智能出題」頁，由後端 /api/exams/generate 處理' }),
-    }),
-    'questions/validate_question': ({ question_id }) => ({
-        question_id, checks: [
-            { rule: '答案唯一', pass: true }, { rule: '選項不重複', pass: true }, { rule: '出處在教材內', pass: true },
-        ], ...meta('questions'),
-    }),
 
     // Notify
     'notify/list_parents': () => ({

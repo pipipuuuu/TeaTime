@@ -64,7 +64,32 @@
   }
 
   // ---- 之後換成 MCP ----
-  const classesOf = (id) => MOCK_CLASSES.filter((c) => c.studentId === id).sort((a, b) => a.start - b.start);
+  // 課表：讀 Calendar MCP server（和老師端行事曆同一份）；沒有後端（例如單獨部署的 APP）時用示範資料
+  let live = { userId: null, classes: null, loading: false };
+  const classesOf = (id) => (live.userId === id && live.classes ? live.classes : MOCK_CLASSES)
+    .filter((c) => c.studentId === id).sort((a, b) => a.start - b.start);
+
+  async function loadClasses(userId) {
+    live = { userId, classes: null, loading: true };
+    try {
+      const res = await fetch("/api/mcp/calendar/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_classes", arguments: {
+          date_from: new Date(Date.now() - 31 * 86400e3).toISOString(),
+          date_to: new Date(Date.now() + 62 * 86400e3).toISOString(),
+          student_id: userId,
+        } } }),
+      });
+      const result = (await res.json()).result;
+      if (!result || result.isError) throw new Error("calendar");
+      const { classes } = JSON.parse(result.content[0].text);
+      live.classes = classes.map((c) => ({ id: c.id, studentId: c.studentId, subject: c.subject, title: c.title, mode: c.mode,
+        start: new Date(c.start), minutes: Math.round((new Date(c.end) - new Date(c.start)) / 60e3) }));
+    } catch { /* 連不到後端：繼續用示範資料 */ }
+    live.loading = false;
+    if (live.classes) render();
+  }
   const perfOf = (id) => MOCK_PERF[id] || null;
   function homework() {
     const assigns = store.get("tutor2.assignments", []), subs = store.get("tutor2.submissions", []);
@@ -371,12 +396,86 @@
       <div class="hint" style="text-align:center">成績紀錄目前是示範資料，之後改由 MCP records server 提供</div>`;
   }
 
+  /* ---- Google 日曆：學生用自己的 Google 帳號授權，程式把課表寫進他的日曆 ---- */
+  // 用戶端 ID 填在 config.js 的 googleClientId（申請步驟見 README「Google 日曆」）
+  const GCAL_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+  const GCAL_API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+  const gcalClientId = () => (window.TUTOR_CONFIG || {}).googleClientId || "";
+  let gcalToken = null; // { value, exp }：只放在記憶體，大約一小時後失效，不存進 localStorage
+  let gcalBusy = false;
+
+  function loadGis() {
+    if (window.google?.accounts?.oauth2) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://accounts.google.com/gsi/client";
+      s.onload = resolve;
+      s.onerror = () => reject(new Error("載入 Google 登入元件失敗，請確認網路連線。"));
+      document.head.append(s);
+    });
+  }
+
+  async function gcalAuth(firstTime) {
+    if (gcalToken && gcalToken.exp > Date.now()) return gcalToken.value;
+    await loadGis();
+    return new Promise((resolve, reject) => {
+      const client = window.google.accounts.oauth2.initTokenClient({
+        client_id: gcalClientId(),
+        scope: GCAL_SCOPE,
+        callback: (r) => {
+          if (r.error) return reject(new Error(r.error === "access_denied" ? "你沒有同意存取 Google 日曆。" : "Google 授權失敗：" + r.error));
+          if (!window.google.accounts.oauth2.hasGrantedAllScopes(r, GCAL_SCOPE)) return reject(new Error("需要勾選「查看及編輯日曆中的活動」才能同步。"));
+          gcalToken = { value: r.access_token, exp: Date.now() + (Number(r.expires_in) - 60) * 1000 };
+          resolve(gcalToken.value);
+        },
+        error_callback: (e) => reject(new Error(e.type === "popup_closed" ? "授權視窗被關掉了，請再按一次。" : e.type === "popup_failed_to_open" ? "授權視窗被瀏覽器擋住了，請允許這個網站開啟彈出式視窗。" : "Google 授權失敗。")),
+      });
+      client.requestAccessToken({ prompt: firstTime ? "consent" : "" });
+    });
+  }
+
+  // 每堂課用固定的活動 ID，重複同步只會更新，不會在日曆裡多出一份
+  // （Google 日曆的 ID 只能用 0-9 和 a-v，SHA-256 的十六進位剛好符合）
+  const gcalEventId = async (user, c) => "teatime" + (await hash(user.id + ":" + c.id)).slice(0, 32);
+
+  function gcalEvent(c) {
+    return {
+      summary: `${c.subject}・${c.title}`,
+      description: `TeaTime 星星助教同步的課程（${c.mode === "online" ? "線上課，時間到了在星星助教按「加入視訊」" : "實體課"}）`,
+      location: c.mode === "online" ? "線上（星星助教）" : "教室",
+      start: { dateTime: c.start.toISOString() },
+      end: { dateTime: endOf(c).toISOString() },
+      status: "confirmed",
+      reminders: { useDefault: false, overrides: [{ method: "popup", minutes: REMIND_BEFORE_MIN }] },
+    };
+  }
+
+  async function gcalSync(user, classes) {
+    const key = "tutor2.gcal." + user.id;
+    const token = await gcalAuth(!store.get(key, null));
+    const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+    const upcoming = classes.filter((c) => endOf(c) > new Date());
+    for (const c of upcoming) {
+      const id = await gcalEventId(user, c), body = gcalEvent(c);
+      let res = await fetch(`${GCAL_API}/${id}`, { method: "PUT", headers, body: JSON.stringify(body) });
+      if (res.status === 404) res = await fetch(GCAL_API, { method: "POST", headers, body: JSON.stringify({ id, ...body }) });
+      if (res.status === 401) { gcalToken = null; throw new Error("Google 授權過期了，請再按一次同步。"); }
+      if (!res.ok) {
+        const err = await res.json().catch(() => null);
+        throw new Error("寫入 Google 日曆失敗：" + (err?.error?.message || res.status));
+      }
+    }
+    store.set(key, { at: Date.now(), count: upcoming.length });
+    return upcoming.length;
+  }
+
   /* ======================= page 3: calendar ======================= */
   function renderCalendar(body, user) {
     const classes = classesOf(user.id);
     const canNotify = "Notification" in window;
     const granted = canNotify && Notification.permission === "granted";
     const next = classes.find((c) => endOf(c) > new Date());
+    const synced = store.get("tutor2.gcal." + user.id, null);
 
     body.innerHTML = `
       <div class="st-hello"><h2>行事曆</h2></div>
@@ -392,19 +491,27 @@
         <div class="st-cal">${calendarCells(classes)}</div>
         <div style="display:grid;gap:8px">${dayList(classes, user)}</div>
         <div class="st-actions">
-          <button type="button" id="stGoogle">連接 Google 日曆</button>
+          <button type="button" id="stGoogle"${gcalBusy ? " disabled" : ""}>${gcalBusy ? "同步中…" : synced ? "✓ 已同步 Google 日曆（重新同步）" : "連接 Google 日曆"}</button>
           ${canNotify ? `<button type="button" id="stNotify">${granted ? `✓ 上課前 ${REMIND_BEFORE_MIN} 分鐘會提醒你` : "開啟上課提醒"}</button>` : ""}
         </div>
         ${note ? `<div class="st-note">${esc(note)}</div>` : ""}
       </section>
-      <div class="hint" style="text-align:center">課表目前是示範資料，之後改由 MCP calendar server 提供（和老師的行事曆同一份）</div>`;
+      <div class="hint" style="text-align:center">${live.classes ? "課表來自 MCP calendar server，和老師的行事曆同一份" : "連不到 TeaTime 後端，目前顯示示範課表"}</div>`;
 
     body.querySelector("#stPrev").addEventListener("click", () => { month = new Date(month.getFullYear(), month.getMonth() - 1, 1); render(); });
     body.querySelector("#stNext").addEventListener("click", () => { month = new Date(month.getFullYear(), month.getMonth() + 1, 1); render(); });
     body.querySelector("#stToday").addEventListener("click", () => { month = new Date(); month.setDate(1); picked = new Date(); render(); });
     body.querySelectorAll(".st-cal button[data-day]").forEach((b) => b.addEventListener("click", () => { picked = new Date(+b.dataset.day); render(); }));
     body.querySelectorAll("[data-join]").forEach((b) => b.addEventListener("click", () => openClassroom(classes.find((c) => c.id === b.dataset.join), user)));
-    body.querySelector("#stGoogle").addEventListener("click", () => { note = "Google 日曆同步還在規劃中，之後會請你用 Google 帳號授權，課表就會自動出現在你的日曆裡。"; render(); });
+    body.querySelector("#stGoogle").addEventListener("click", async () => {
+      if (!gcalClientId()) { note = "還沒設定 Google 用戶端 ID：請在 config.js 填入 googleClientId，設定步驟見 README 的「Google 日曆」。"; return render(); }
+      gcalBusy = true; note = ""; render();
+      try {
+        const n = await gcalSync(user, classes);
+        note = n ? `已把接下來的 ${n} 堂課加進你的 Google 日曆，上課前 ${REMIND_BEFORE_MIN} 分鐘 Google 也會提醒你。課表有變動時，再按一次就會更新。` : "目前沒有接下來的課，不需要同步。";
+      } catch (e) { note = e.message; }
+      gcalBusy = false; render();
+    });
     const nb = body.querySelector("#stNotify");
     if (nb && !granted) nb.addEventListener("click", async () => { await Notification.requestPermission(); render(); });
     if (granted && next) schedule(next);
@@ -551,6 +658,7 @@
     const user = store.get(K_USER, null);
     document.body.classList.toggle("st-in", !!user);
     if (user) renderShell(root, user); else renderAuth(root, "login");
+    if (user && live.userId !== user.id && !live.loading) loadClasses(user.id);
   }
 
   function init() {

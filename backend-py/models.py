@@ -51,3 +51,28 @@ class ExamEntity(Base):
     feedback_log = Column(JSONB, nullable=True)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+
+class StudentEntity(Base):
+    """學生基本資料。Calendar server 先用來查名字；之後 Learning Records server 會加上成績、家長等欄位。"""
+    __tablename__ = "students"
+
+    id = Column(String(20), primary_key=True)
+    name = Column(String(50), nullable=False)
+    grade = Column(String(20), nullable=True)
+    school = Column(String(100), nullable=True)
+
+
+class ClassEntity(Base):
+    """一堂課（Calendar server 管）。時間一律存 UTC。"""
+    __tablename__ = "classes"
+
+    id = Column(String(40), primary_key=True)
+    student_id = Column(String(20), nullable=False, index=True)
+    subject = Column(String(50), nullable=False)
+    title = Column(String(200), nullable=True)
+    start_at = Column(DateTime, nullable=False, index=True)
+    end_at = Column(DateTime, nullable=False)
+    mode = Column(String(10), default="online")
+    material_id = Column(String(40), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)

@@ -17,7 +17,7 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
     const [session, setSession] = useState(null);
     const [error, setError] = useState(null);
     const [stage, setStage] = useState('material');
-    const [matId, setMatId] = useState(materialId || '');
+    const [matId, setMatId] = useState('');
     const [material, setMaterial] = useState(null);
     const [screenStream, setScreenStream] = useState(null);
     const [camStream, setCamStream] = useState(null);
@@ -103,8 +103,10 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
     }, [session]);
 
     useEffect(() => {
-        if (!matId && mats.data?.materials?.length) setMatId(mats.data.materials[0].id);
-    }, [mats.data, matId]);
+        // 課表指定的教材還在教材庫裡就用它，不然用第一份（課表還是假資料，教材 ID 可能對不上）
+        const list = mats.data?.materials;
+        if (!matId && list?.length) setMatId((list.find(m => m.id === materialId) || list[0]).id);
+    }, [mats.data, matId, materialId]);
 
     useEffect(() => {
         if (!matId) return;
@@ -201,12 +203,13 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
                     ) : material ? (
                         <div className="w-full h-full overflow-auto bg-[#FDFCF8] text-[#5D5963] p-6 sm:p-10">
                             <div className="flex items-center gap-2 mb-4 text-xs font-sans text-[#8299A8]">
-                                {material.material.source === 'drive' ? <Cloud className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
-                                {material.material.source === 'drive' ? '雲端教材（示範）' : '教材庫'}
+                                {material._meta?.source === 'google_drive' ? <Cloud className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
+                                {material._meta?.source === 'google_drive' ? '雲端教材' : '教材庫'}
                                 <ToolBadge server="library" tool="get_material" />
                             </div>
-                            <h3 className="text-2xl font-bold mb-4">{material.material.title}</h3>
-                            <pre className="whitespace-pre-wrap font-serif text-lg leading-relaxed">{material.material.content}</pre>
+                            <h3 className="text-2xl font-bold mb-4">{material.title}</h3>
+                            <pre className="whitespace-pre-wrap font-serif text-lg leading-relaxed">{material.text}</pre>
+                            {material.truncated && <p className="mt-4 text-sm opacity-60">（教材很長，這裡先顯示前 {material.text.length} 字）</p>}
                         </div>
                     ) : <span className="text-white/50 text-sm font-sans">請選擇教材</span>}
                 </div>

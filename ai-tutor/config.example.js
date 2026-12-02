@@ -16,10 +16,14 @@
 //   "cloud"  ：透過 Worker 使用 Azure 雲端語音，比較像真人（設定方式見 cloudflare/設定教學.md 第 7 步）
 //              還沒設定或額度用完時，會自動改用瀏覽器的聲音
 //   "browser"：只用瀏覽器內建的聲音
+//
+// googleClientId：「連接 Google 日曆」用的 OAuth 用戶端 ID（申請步驟見 README「Google 日曆」）
+//   用戶端 ID 不是密碼，放在網頁裡沒關係；留空時按鈕會提示還沒設定
 window.TUTOR_CONFIG = {
   provider: "cloudflare",
   workerUrl: "",
   apiKey: "",
   model: "claude-opus-5-5",
-  voice: "cloud"
+  voice: "cloud",
+  googleClientId: ""
 };

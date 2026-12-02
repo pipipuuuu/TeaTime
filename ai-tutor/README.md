@@ -61,6 +61,22 @@ AI 會出錯，所以能用程式確定的事情都不交給 AI：
 
 > 目前資料存在瀏覽器的 localStorage，老師和學生要用**同一台電腦的同一個瀏覽器、同一個網址**才會看到同一份資料。之後搬到 Cloudflare D1 就能跨裝置。
 
+## Google 日曆
+
+行事曆頁的「連接 Google 日曆」會請學生用自己的 Google 帳號授權，再把接下來的課寫進他的 Google 日曆（上課前 10 分鐘提醒）。重複按只會更新同一份，不會重複新增。使用前要先申請一個 OAuth 用戶端 ID：
+
+1. 到 [Google Cloud Console](https://console.cloud.google.com/) 建立一個專案。
+2. 「API 和服務 → 程式庫」搜尋 **Google Calendar API**，按「啟用」。
+3. 「OAuth 同意畫面」：使用者類型選「外部」，填好應用程式名稱和聯絡信箱；範圍加入 `.../auth/calendar.events`；在「測試使用者」加入要測試的 Google 帳號。
+4. 「憑證 → 建立憑證 → OAuth 用戶端 ID」，類型選「網頁應用程式」，「已授權的 JavaScript 來源」加入 `http://localhost:5173`（之後部署到哪個網址，也要加進來）。
+5. 把產生的用戶端 ID（`xxxx.apps.googleusercontent.com`）填進 `config.js` 的 `googleClientId`。
+
+注意：
+
+- 應用程式還沒通過 Google 審核前，只有第 3 步加進「測試使用者」的帳號能授權，其他帳號會看到「存取遭拒」。
+- 用戶端 ID 不是密碼，放在網頁裡沒關係；不需要也不要建立「用戶端密鑰」。
+- 授權拿到的存取權杖只放在記憶體，大約一小時失效，重新整理後再同步會再跳一次 Google 視窗。
+
 ## 檔案
 
 | 檔案 | 說明 |
@@ -68,7 +84,7 @@ AI 會出錯，所以能用程式確定的事情都不交給 AI：
 | `index.html` | 整個網頁（畫面、出題、對答案、助教對話、報告） |
 | `config.example.js` | 設定範本，複製成 `config.js` 使用（`config.js` 不會上傳） |
 | `star-idle.png`、`star-talk.png` | 星星助教的閉嘴和張嘴圖，說話時交替 |
-| `home.js` | 學生首頁：登入註冊、行事曆、進度、作業完成狀況、個人檔案、上課通知（示範資料，之後改接 MCP） |
+| `home.js` | 學生首頁：登入註冊、行事曆（可同步到 Google 日曆）、進度、作業完成狀況、個人檔案、上課通知（示範資料，之後改接 MCP） |
 | `manifest.webmanifest`、`sw.js`、`icon-192.png`、`icon-512.png` | PWA 設定：可安裝到手機桌面、離線也能打開畫面 |
 | `cloudflare/worker.js` | Cloudflare Worker 後端：呼叫 Workers AI（Llama 3.3 70B），以及 Azure 語音 |
 | `cloudflare/設定教學.md` | Worker 和語音的設定步驟 |

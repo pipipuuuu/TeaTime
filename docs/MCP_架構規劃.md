@@ -24,13 +24,13 @@
 
 | 功能（szu 的需求） | 頁面 | MCP Server | 工具 |
 |---|---|---|---|
-| 行事曆、連 Google 日曆 | 老師端：行事曆 | Calendar | `list_classes`、`create_class`、`sync_google_calendar`（規劃中） |
+| 行事曆、連 Google 日曆 | 老師端：行事曆 | Calendar ✅ | `list_classes`、`create_class`、`sync_google_calendar`（規劃中） |
 | 管理學生（資料、成效） | 老師端：管理學生 | Learning Records | `list_students`、`get_student_profile`、`get_student_performance`、`list_attempts` |
 | 開始上課 → 視訊頁 | 老師端：上課頁 | Learning Records | `start_class_session`、`end_class_session` |
-| 上課畫面呈現教材 | 老師端：上課頁 | Textbook Library | `search_materials`、`get_material`、`list_drive_files`（規劃中） |
-| 出題 | 老師端：智能出題 | Question Bank | `generate_questions`、`validate_question`、`recommend_practice` |
+| 上課畫面呈現教材 | 老師端：上課頁 | Textbook Library ✅ | `search_materials`、`list_lessons`、`get_material`、`list_drive_files`（規劃中） |
+| 出題 | 老師端：智能出題 | Question Bank ✅ | `generate_questions`、`validate_question`、`recommend_practice`（還是假資料） |
 | 學生做題、看成效 | 星星助教 APP | Records + Question Bank | `record_attempt`、`get_student_performance`、`recommend_practice` |
-| 提醒上課 | 星星助教 APP | Calendar | `get_upcoming_reminders` |
+| 提醒上課 | 星星助教 APP | Calendar ✅ | `list_classes`、`get_upcoming_reminders` |
 | 家長收到成效 | 老師端：家長通知 → LINE | Notify | `draft_parent_report`、`send_line_message` |
 | 繳費**提醒**（不收款） | 老師端：家長通知 → LINE | Notify | `list_payment_status`、`send_payment_reminder` |
 | 用說的請 AI 幫忙 | 老師端：AI 助理 | 全部 | 由 AI 自己用 `tools/list` 找工具 |
@@ -57,11 +57,40 @@
 | 第 10 週 P31 | 快取 | 唯讀工具快取 30 秒；寫入後清掉同一個 server 的快取；稽核紀錄會標 cache hit |
 | 第 11 週 P35、P41 | 共享情境層、協調者模式 | 三端共用 server；AI 助理是協調者，依問題串起多個工具 |
 
-## 4. 下一步
+## 4. 已經做好的 server
 
-1. **把 server 做出來**：在 `backend-py/mcp_servers/` 用 FastMCP 實作上面 5 個 server，tool 名稱和 schema 照抄 `catalog.js`。資料表要新增 students、classes、attempts、class_sessions、payments。
+✅ = 已經用 Python FastMCP 實作在 `backend-py/mcp_servers/`，前端 `client.js` 會真的連過去；其他 server 還是瀏覽器裡的假資料。
+
+| Server | 檔案 | 解決 Verification Log 的哪個問題 |
+|---|---|---|
+| Calendar | `calendar_server.py` | 老師端行事曆和星星助教 APP 讀同一份課表（存在資料庫 `classes` 表）；`create_class` 會擋時間重疊（`-32010`）。`list_classes` 的參數叫 `date_from`／`date_to`（`from` 是 Python 保留字） |
+| Textbook Library | `library.py` | 國文 Case 1 Context Loss：AI 用 `list_lessons` → `get_material(range="論語選")` 只讀需要的課，太長就分頁（`next_offset`），不再把整冊截成 4000 字 |
+| Question Bank | `questions.py` | `validate_question` 用程式檢查：社會 #5 解析肯定了未標示的選項、國文 Case 1 題目提到範圍外的詞；`generate_questions` 另外整批比對重複題（國文 Case 2） |
+
+**怎麼連：**
+
+- 前端／任何 HTTP client（Streamable HTTP）：`POST /api/mcp/calendar/mcp`、`/api/mcp/library/mcp`、`/api/mcp/questions/mcp`，JSON-RPC 2.0（`tools/list`、`tools/call`）。後端用 `--port 8000` 啟動（Vite 的 `/api` 代理指向 8000）。
+- Claude Desktop、MCP Inspector（stdio）：在 `backend-py/` 執行 `python -m mcp_servers.calendar_server`、`python -m mcp_servers.library` 或 `python -m mcp_servers.questions`。Claude Desktop 的設定：
+
+```json
+{
+  "mcpServers": {
+    "teatime-library": {
+      "command": "/Users/你的帳號/.virtualenvs/teatime-backend/bin/python",
+      "args": ["-m", "mcp_servers.library"],
+      "cwd": "/Users/你的帳號/Projects/TeaTime/backend-py"
+    }
+  }
+}
+```
+
+錯誤回傳格式：`isError: true`，內容是 `{"code", "message", "hint"}`；錯誤碼 `-32602` 參數錯誤、`-32004` 找不到、`-32010` 時間重疊、`-32020` 教材裡找不到這個範圍、`-32030` AI 出題失敗。
+
+## 5. 下一步
+
+1. **把其他 server 做出來**：Calendar、Library、Question Bank 已完成；照同樣的寫法在 `backend-py/mcp_servers/` 實作 Learning Records、Notify（`students` 表已經建好，Records 可以直接加欄位），tool 名稱和 schema 照抄 `catalog.js`。資料表要新增 students、classes、attempts、class_sessions、payments。
 2. **接上前端**：`teatime-frontend/src/mcp/client.js` 的 `transport()` 改成呼叫後端的 MCP gateway（JSON-RPC `tools/call`），`MOCK_MODE` 改成 `false`。頁面程式不用動。
 3. **AI 助理換成真的 LLM**：`AssistantView.jsx` 的 `runAgent()` 現在是用規則選工具；換成把 `tools/list` 給 LLM，讓它回傳 tool calls。
 4. **System 2 驗證**：AI 說的數字要和工具回傳的一致（例如 AI 說「平均 58 分」，程式去比對 `get_student_performance` 的結果），寫進 Verification Log。
-5. **星星助教 APP**：`reminder.js` 的兩個 fetch 改成呼叫 MCP；作業寫完呼叫 `record_attempt`。
+5. **星星助教 APP**：課表已改成呼叫 Calendar server（`home.js` 的 `loadClasses`）；作業寫完呼叫 `record_attempt`。
 6. **之後**：Google 日曆、Google Drive（OAuth 2.1）、LINE Messaging API、真正的視訊（Jitsi）。
