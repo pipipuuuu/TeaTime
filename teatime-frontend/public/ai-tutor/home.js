@@ -153,10 +153,18 @@
   .st-room footer{display:flex;justify-content:center;gap:12px;padding:12px;border-top:1px solid rgba(255,255,255,.12)}
   .st-room footer button{background:rgba(255,255,255,.12);border-color:transparent;color:#fff;min-width:84px}
   .st-room footer button[aria-pressed="true"]{background:var(--blue)}
+  .st-room footer .icon{width:52px;min-width:0;height:52px;padding:0;border-radius:50%;display:grid;place-items:center}
+  .st-room footer .icon svg{width:22px;height:22px}
+  .st-room footer .icon[aria-pressed="true"] .off,.st-room footer .icon[aria-pressed="false"] .on{display:none}
   .st-room footer .leave{background:var(--accent)}
   `;
 
   /* ======================= auth ======================= */
+  const ICON = (paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+  const CAM_ON_SVG = ICON('<path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>');
+  const CAM_OFF_SVG = ICON('<path d="M10.7 6H14a2 2 0 0 1 2 2v2.5l5.2-3.1a.5.5 0 0 1 .8.5v8.2"/><path d="M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2"/><path d="m2 2 20 20"/>');
+  const MIC_ON_SVG = ICON('<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>');
+  const MIC_OFF_SVG = ICON('<path d="m2 2 20 20"/><path d="M18.9 13.2A7 7 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.3V5a3 3 0 0 0-5.7-1.3"/><path d="M9 9v3a3 3 0 0 0 5.1 2.1"/><path d="M12 19v3"/>');
   const STAR_SVG = '<svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true"><path d="M24 5l5.9 12 13.2 1.9-9.6 9.3 2.3 13.1L24 35.1l-11.8 6.2 2.3-13.1-9.6-9.3L18.1 17z"/></svg>';
 
   function renderAuth(root, mode, error = "") {
@@ -468,8 +476,8 @@
         <video class="self" id="rmSelf" autoplay playsinline muted></video>
       </div>
       <footer>
-        <button type="button" id="rmCam" aria-pressed="true">鏡頭</button>
-        <button type="button" id="rmMic" aria-pressed="false">麥克風</button>
+        <button type="button" class="icon" id="rmCam" aria-pressed="true" aria-label="鏡頭" title="鏡頭"><span class="on">${CAM_ON_SVG}</span><span class="off">${CAM_OFF_SVG}</span></button>
+        <button type="button" class="icon" id="rmMic" aria-pressed="false" aria-label="麥克風" title="麥克風"><span class="on">${MIC_ON_SVG}</span><span class="off">${MIC_OFF_SVG}</span></button>
         <button type="button" class="leave" id="rmLeave">離開</button>
       </footer>`;
     document.body.append(room);
