@@ -1505,6 +1505,10 @@ async function submitHomework(given) {
   const allRight = score === results.length;
   const sub = { assignmentId: a.id, submittedAt: Date.now(), results, score, chat: [], resolved: [], done: allRight, finishedAt: allRight ? Date.now() : null };
   saveSub(sub);
+  // home.js 收到後用 MCP records/record_attempt 把成績寫回去，老師端就看得到
+  const wrong = [...new Set(results.map((r, i) => !r.correct && a.questions[i].point).filter(Boolean))];
+  window.dispatchEvent(new CustomEvent("star:submitted", { detail: {
+    subject: a.subject, unit: a.title, score: Math.round(score / results.length * 100), wrong_topics: wrong } }));
   showResults(sub);
 }
 function showResults(sub) {

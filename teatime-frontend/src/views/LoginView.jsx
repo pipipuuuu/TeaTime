@@ -5,6 +5,7 @@ import { BookOpen, Eye, EyeOff, Loader, UserRound, Users, Smartphone } from 'luc
 // 預設和 TeaTime 同一個網址，學生才讀得到老師在「課後作業」發布的內容（資料存在同一個瀏覽器的 localStorage）。
 export const STAR_TUTOR_URL = import.meta.env.VITE_STAR_TUTOR_URL || '/ai-tutor/index.html';
 import { AuthService } from '../../services/api.js';
+import GoogleSignInButton from '../auth/GoogleSignInButton.jsx';
 
 export default function LoginView({ onLogin, onGoRegister, onGuest }) {
     const [form, setForm] = useState({ username: '', password: '' });
@@ -46,7 +47,14 @@ export default function LoginView({ onLogin, onGoRegister, onGuest }) {
 
                 {/* Card */}
                 <div className="morandi-card p-8">
-                    <h2 className="text-xl font-bold text-[#5D5963] mb-6">登入帳號</h2>
+                    <h2 className="text-xl font-bold text-[#5D5963] mb-2">登入帳號</h2>
+                    <p className="text-xs font-sans text-[#8299A8] mb-4">用 Google 帳號登入就好，第一次登入會自動建立帳號。</p>
+
+                    <GoogleSignInButton onLogin={onLogin} role="teacher" />
+
+                    <div className="flex items-center gap-3 my-5 text-xs font-sans text-[#B3B0A6]">
+                        <span className="flex-1 border-t border-[#E8E6E1]" />或用帳號密碼<span className="flex-1 border-t border-[#E8E6E1]" />
+                    </div>
 
                     <form onSubmit={handleSubmit} className="space-y-4">
                         <div>
@@ -121,7 +129,11 @@ export default function LoginView({ onLogin, onGoRegister, onGuest }) {
                                     <Users className="w-5 h-5" /><span className="text-xs font-sans">家長</span>
                                 </button>
                             </div>
-                            <p className="text-[11px] font-sans text-[#B3B0A6] text-center mt-2">學生請用「星星助教 APP」，家長之後改用 LINE 接收</p>
+                            <p className="text-[11px] font-sans text-[#B3B0A6] text-center mt-2">
+                                老師訪客是王老師；也可以
+                                <button type="button" onClick={() => onGuest('teacher2')} className="text-[#8299A8] underline mx-0.5">用陳老師（只教英文）登入</button>
+                                比較看看。學生請用「星星助教 APP」，家長之後改用 LINE 接收
+                            </p>
                         </div>
                     )}
 

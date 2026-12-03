@@ -103,7 +103,7 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
     }, [session]);
 
     useEffect(() => {
-        // 課表指定的教材還在教材庫裡就用它，不然用第一份（課表還是假資料，教材 ID 可能對不上）
+        // 課表指定的教材還在教材庫裡就用它，不然用第一份（課程還沒指定教材時 materialId 是空的）
         const list = mats.data?.materials;
         if (!matId && list?.length) setMatId((list.find(m => m.id === materialId) || list[0]).id);
     }, [mats.data, matId, materialId]);

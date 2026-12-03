@@ -1,6 +1,5 @@
 import React from 'react';
 import { ShieldCheck, X, Loader, AlertTriangle, Plug } from 'lucide-react';
-import { findTool } from '../../mcp/catalog.js';
 
 export function PageHeader({ title, desc, children }) {
     return (
@@ -60,7 +59,6 @@ export function Btn({ children, variant = 'primary', className = '', ...props })
 // Elicitation：AI 或畫面要呼叫 requiresApproval 的工具時，先跳出來問老師（第 4 週 P22–P23）
 export function ApprovalDialog({ request, onApprove, onCancel }) {
     if (!request) return null;
-    const tool = findTool(request.server, request.tool);
     return (
         <div className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4" onClick={onCancel}>
             <div className="morandi-card w-full max-w-md p-5 shadow-xl" onClick={e => e.stopPropagation()}>
@@ -70,7 +68,7 @@ export function ApprovalDialog({ request, onApprove, onCancel }) {
                     </div>
                     <button onClick={onCancel} className="text-[#B3B0A6] hover:text-[#5D5963]"><X className="w-4 h-4" /></button>
                 </div>
-                <p className="text-sm font-sans text-[#5D5963] mb-3">{request.summary || tool?.description}</p>
+                <p className="text-sm font-sans text-[#5D5963] mb-3">{request.summary || `執行 ${request.server}/${request.tool}`}</p>
                 {request.preview && (
                     <pre className="whitespace-pre-wrap text-sm font-sans bg-[#F4F4F1] rounded-lg p-3 mb-3 text-[#5D5963] max-h-60 overflow-auto">{request.preview}</pre>
                 )}

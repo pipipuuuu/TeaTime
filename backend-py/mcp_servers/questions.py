@@ -10,13 +10,15 @@ import re
 from difflib import SequenceMatcher
 from typing import List, Optional, Union
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import Context, MCPServer
 
+from models import AttemptEntity, ExamEntity
 from schemas import ExamGenerateReq
 from services.exam_service import ExamService
 from services.range_service import select_range
 
 from .common import AI_FAILED, INVALID_PARAMS, RANGE_NOT_FOUND, db_session, fail, load_material, meta
+from .security import STUDENT, TEACHER, ToolGuard, student_of, visible_subjects
 
 LETTERS = "ABCDE"
 NEGATION = re.compile(r"不是|並非|並不|錯誤|不正確|不對|有誤|無關|不屬於|不符|而非|排除|迷思")
@@ -27,13 +29,13 @@ SUFFIX = re.compile(r"(省|市|縣|鄉|鎮|區|國|州|人|族)$")
 
 _exam = ExamService()
 
-mcp = FastMCP(
+mcp = MCPServer(
     "TeaTime Question Bank",
     instructions="出題與題目檢查。出題用 generate_questions（會自動檢查每一題）；"
-                 "自己寫或修改過的題目，用 validate_question 檢查答案是否唯一、解析是否一致、內容是否在教材範圍內。",
-    stateless_http=True,
-    json_response=True,
+                 "自己寫或修改過的題目，用 validate_question 檢查答案是否唯一、解析是否一致、內容是否在教材範圍內。"
+                 "要幫學生找練習題用 recommend_practice（依最常錯的觀念）。",
 )
+guard = ToolGuard("questions")
 
 
 def _core(option: str) -> str:
@@ -153,52 +155,92 @@ def _scope(material_id: Optional[str], range: str) -> str:
     return text
 
 
-@mcp.tool(annotations={"readOnlyHint": True, "idempotentHint": True})
-def validate_question(stem: str, options: List[str], answer: Union[str, List[str]], explanation: str = "",
+@guard.tool(mcp, roles=TEACHER)
+def validate_question(stem: str, options: List[str], answer: Union[str, List[str]], ctx: Context, explanation: str = "",
                       q_type: str = "single", material_id: Optional[str] = None, range: str = "") -> dict:
     """System 2 檢查一題選擇題（程式檢查，不用 AI）：選項不重複、答案存在且唯一、
     解析沒有把未標示的選項也說成對的；有給 material_id 時，再檢查題目提到的詞和答案是否在教材範圍（range）內。
     answer 填字母，例如 "B"；多選題填 ["A","C"] 並把 q_type 設成 multiple。"""
-    if q_type not in ("single", "multiple"):
-        raise fail(INVALID_PARAMS, "validate_question 目前只檢查選擇題（single、multiple）")
-    if len(options) < 2:
-        raise fail(INVALID_PARAMS, "選項至少要 2 個")
-    result = check_question(stem, options, answer, explanation, q_type, _scope(material_id, range))
+    with guard.check(ctx):
+        if q_type not in ("single", "multiple"):
+            raise fail(INVALID_PARAMS, "validate_question 目前只檢查選擇題（single、multiple）")
+        if len(options) < 2:
+            raise fail(INVALID_PARAMS, "選項至少要 2 個")
+        result = check_question(stem, options, answer, explanation, q_type, _scope(material_id, range))
     return {**result, **meta("questions", checked_by="program")}
 
 
-@mcp.tool(annotations={"readOnlyHint": False, "idempotentHint": False})
-def generate_questions(material_id: str, range: str, count: int = 5, subject: Optional[str] = None,
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False)
+def generate_questions(material_id: str, range: str, ctx: Context, count: int = 5, subject: Optional[str] = None,
                        grade: Optional[str] = None, difficulty: int = 2) -> dict:
     """依教材的某個範圍出單選題，並用 validate_question 的規則逐題檢查。
     range 必填（課次、課名或觀念），只把那部分教材交給 AI，避免像 System 1 一樣只看到被截斷的片段。
     題目會存進題庫（智能出題頁看得到）。"""
-    if not range.strip():
-        raise fail(INVALID_PARAMS, "range 必填", "先用 library 的 list_lessons 看有哪幾課，例如填「第3課」或「論語選」")
-    if not 1 <= count <= 20:
-        raise fail(INVALID_PARAMS, "count 要在 1 到 20 之間")
-    scope = _scope(material_id, range)
-    with db_session() as db:
-        m = load_material(db, material_id)
-        req = ExamGenerateReq(subject=subject or m.subject, grade=grade or m.grade, topic=range, questionCount=count,
-                              documentContext=m.content, materialRange=range, difficultyLevel=difficulty,
-                              questionTypes=[{"type": "single", "count": count}])
-        try:
-            saved = _exam.generate_and_save(req, db)
-        except Exception as e:
-            raise fail(AI_FAILED, f"AI 出題失敗：{e}", "稍後再試一次，或減少題數")
-        out = []
-        for e in saved:
-            q = {"id": str(e.id), "stem": e.stem_text, "options": e.options_data or [], "answer": e.answer_text,
-                 "explanation": e.explanation_text}
-            q["validation"] = check_question(q["stem"] or "", q["options"], q["answer"] or "", q["explanation"] or "",
-                                             "single", scope)
-            out.append(q)
+    with guard.check(ctx):
+        if not range.strip():
+            raise fail(INVALID_PARAMS, "range 必填", "先用 library 的 list_lessons 看有哪幾課，例如填「第3課」或「論語選」")
+        if not 1 <= count <= 20:
+            raise fail(INVALID_PARAMS, "count 要在 1 到 20 之間")
+        scope = _scope(material_id, range)
+        with db_session() as db:
+            m = load_material(db, material_id)
+            req = ExamGenerateReq(subject=subject or m.subject, grade=grade or m.grade, topic=range, questionCount=count,
+                                  documentContext=m.content, materialRange=range, difficultyLevel=difficulty,
+                                  questionTypes=[{"type": "single", "count": count}])
+            try:
+                saved = _exam.generate_and_save(req, db)
+            except Exception as e:
+                raise fail(AI_FAILED, f"AI 出題失敗：{e}", "稍後再試一次，或減少題數")
+            out = []
+            for e in saved:
+                q = {"id": str(e.id), "stem": e.stem_text, "options": e.options_data or [], "answer": e.answer_text,
+                     "explanation": e.explanation_text}
+                q["validation"] = check_question(q["stem"] or "", q["options"], q["answer"] or "", q["explanation"] or "",
+                                                 "single", scope)
+                out.append(q)
     mark_duplicates(out)
     failed = sum(not q["validation"]["valid"] for q in out)
     return {"questions": out, "passed": len(out) - failed, "failed": failed,
             **meta("questions", scope_chars=len(scope), model=_exam.ai.provider)}
 
 
+def _weak_topics(db, student_id: str, subjects: Optional[List[str]]) -> List[str]:
+    q = db.query(AttemptEntity).filter(AttemptEntity.student_id == student_id)
+    if subjects is not None:
+        q = q.filter(AttemptEntity.subject.in_(subjects))
+    counts: dict = {}
+    for a in q.all():
+        for t in a.wrong_topics or []:
+            counts[t] = counts.get(t, 0) + 1
+    return [t for t, _ in sorted(counts.items(), key=lambda kv: -kv[1])]
+
+
+@guard.tool(mcp, roles=TEACHER + STUDENT)
+def recommend_practice(ctx: Context, student_id: Optional[str] = None, count: int = 3) -> dict:
+    """依學生最常錯的觀念，從題庫找練習題（題幹或主題有提到那個觀念、而且通過檢查的題目）。
+    題庫裡還沒有的觀念會列在 missing_topics，可以用 generate_questions 出新題。學生本人呼叫時可以不填 student_id。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        if not 1 <= count <= 10:
+            raise fail(INVALID_PARAMS, "count 要在 1 到 10 之間")
+        if actor.role == "student" and not student_id:
+            me = student_of(db, actor)
+            student_id = me.id if me else "-"
+        topics = _weak_topics(db, student_id, visible_subjects(db, actor, student_id))[:count]
+        questions, missing = [], []
+        for t in topics:
+            row = (db.query(ExamEntity)
+                   .filter(ExamEntity.is_valid.isnot(False),
+                           (ExamEntity.stem_text.contains(t)) | (ExamEntity.topic.contains(t)))
+                   .order_by(ExamEntity.created_at.desc()).first())
+            if row:
+                questions.append({"id": str(row.id), "topic": t, "stem": row.stem_text, "options": row.options_data or []})
+            else:
+                missing.append(t)
+    return {"student_id": student_id, "topics": topics, "questions": questions, "missing_topics": missing,
+            **meta("questions", based_on="records.attempts")}
+
+
 if __name__ == "__main__":
+    from .seed import init_db
+    init_db()
     mcp.run()  # stdio

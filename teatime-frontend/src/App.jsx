@@ -15,7 +15,7 @@ import AssistantView from './views/teacher/AssistantView';
 import ParentNotifyView from './views/teacher/ParentNotifyView';
 import ParentView from './views/parent/ParentView';
 import AiTutorView from './views/AiTutorView';
-import { setRole } from './mcp/client.js';
+import { setActor } from './mcp/client.js';
 
 // 三端架構：
 //   老師端 = 這個 TeaTime 網頁
@@ -24,15 +24,25 @@ import { setRole } from './mcp/client.js';
 // 三端都透過同一組 MCP Server 拿資料（見 src/mcp/catalog.js）。
 
 const SESSION_KEY = 'teatime_user';
+// 訪客身分對應到後端的示範資料（backend-py/mcp_servers/seed.py）。
+// 陳老師只教林小明英文，用來示範「老師只看得到自己教的學生和科目」。
 const GUESTS = {
-    teacher: { name: '訪客老師', role: 'teacher', guest: true },
-    parent: { name: '訪客家長', role: 'parent', guest: true },
+    teacher: { name: '王老師', role: 'teacher', id: 't01', guest: true },
+    teacher2: { name: '陳老師', role: 'teacher', id: 't02', guest: true },
+    parent: { name: '林媽媽', role: 'parent', id: 'p-s01', studentId: 's01', guest: true },
 };
+
+// MCP 請求的 _meta 會帶這個身分；server 依身分決定看得到什麼。
+// 用 Google 登入的老師帶後端簽名的登入憑證（session），server 以憑證裡的身分為準；
+// 訪客示範身分沒有憑證，只在後端允許示範身分時才能用。
+const actorOf = (u) => u.role === 'parent'
+    ? { role: 'parent', id: u.id, student_id: u.studentId }
+    : { role: u.role, id: u.id || 't01', ...(u.session && { session: u.session }) };
 
 function loadUser() {
     try {
         const u = JSON.parse(sessionStorage.getItem(SESSION_KEY));
-        if (u) setRole(u.role);
+        if (u) setActor(actorOf(u));
         return u;
     } catch { return null; }
 }
@@ -60,8 +70,10 @@ function App() {
     const [reportStudent, setReportStudent] = useState(null);
 
     const login = (u) => {
-        const normalized = { name: u.name || u.username || '老師', role: u.role || 'teacher', guest: !!u.guest };
-        setRole(normalized.role);
+        const normalized = { name: u.name || u.username || '老師', role: u.role || 'teacher', guest: !!u.guest,
+            id: u.guest || u.session ? u.id : undefined, studentId: u.studentId,
+            email: u.email, session: u.session };
+        setActor(actorOf(normalized));
         try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(normalized)); } catch { /* 無痕模式 */ }
         setUser(normalized);
         setCurrentView('calendar');
@@ -78,7 +90,7 @@ function App() {
             : <LoginView onLogin={login} onGoRegister={() => setAuthView('register')} onGuest={(role) => login(GUESTS[role])} />;
     }
 
-    if (user.role === 'parent') return <ParentView onLogout={logout} />;
+    if (user.role === 'parent') return <ParentView user={user} onLogout={logout} />;
 
     const openEditor = (examIds = []) => {
         setEditorExamIds(examIds);

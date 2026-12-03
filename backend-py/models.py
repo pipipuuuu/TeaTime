@@ -53,14 +53,59 @@ class ExamEntity(Base):
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
 
-class StudentEntity(Base):
-    """學生基本資料。Calendar server 先用來查名字；之後 Learning Records server 會加上成績、家長等欄位。"""
-    __tablename__ = "students"
+# ───────────────────────── 三端共用的資料（MCP server 管） ─────────────────────────
+# 老師和學生是多對多：一個學生可以有好幾位家教，每段關係記著是哪一科（EnrollmentEntity）。
+
+
+class TeacherEntity(Base):
+    __tablename__ = "teachers"
 
     id = Column(String(20), primary_key=True)
     name = Column(String(50), nullable=False)
+    email = Column(String(200), nullable=True, unique=True)
+
+
+class StudentEntity(Base):
+    """學生基本資料（Learning Records server 管）。account 是學生登入星星助教用的 Gmail。"""
+    __tablename__ = "students"
+
+    id = Column(String(40), primary_key=True)
+    name = Column(String(50), nullable=False)
     grade = Column(String(20), nullable=True)
     school = Column(String(100), nullable=True)
+    account = Column(String(200), nullable=True, index=True)
+    parent_name = Column(String(50), nullable=True)
+    parent_line_linked = Column(Boolean, default=False)
+    note = Column(Text, nullable=True)
+
+
+class EnrollmentEntity(Base):
+    """哪位老師教哪位學生哪一科。老師只看得到自己教的學生和科目（第 9 週情境式授權）。"""
+    __tablename__ = "enrollments"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    teacher_id = Column(String(20), nullable=False, index=True)
+    student_id = Column(String(40), nullable=False, index=True)
+    subject = Column(String(50), nullable=False)
+    created_at = Column(DateTime, default=datetime.now)
+
+
+class InviteEntity(Base):
+    """老師寄給學生的邀請。學生在星星助教按「接受」後才建立 Enrollment。"""
+    __tablename__ = "invites"
+
+    id = Column(String(40), primary_key=True)
+    teacher_id = Column(String(20), nullable=False, index=True)
+    student_account = Column(String(200), nullable=False, index=True)
+    student_name = Column(String(50), nullable=False)
+    grade = Column(String(20), nullable=True)
+    school = Column(String(100), nullable=True)
+    subjects = Column(JSON, nullable=False, default=list)
+    parent_name = Column(String(50), nullable=True)
+    status = Column(String(20), nullable=False, default="pending")  # pending / accepted / declined
+    student_id = Column(String(40), nullable=True)  # 接受後連到哪個學生
+    created_at = Column(DateTime, default=datetime.now)
+    answered_at = Column(DateTime, nullable=True)
 
 
 class ClassEntity(Base):
@@ -68,7 +113,8 @@ class ClassEntity(Base):
     __tablename__ = "classes"
 
     id = Column(String(40), primary_key=True)
-    student_id = Column(String(20), nullable=False, index=True)
+    teacher_id = Column(String(20), nullable=True, index=True)
+    student_id = Column(String(40), nullable=False, index=True)
     subject = Column(String(50), nullable=False)
     title = Column(String(200), nullable=True)
     start_at = Column(DateTime, nullable=False, index=True)
@@ -76,3 +122,74 @@ class ClassEntity(Base):
     mode = Column(String(10), default="online")
     material_id = Column(String(40), nullable=True)
     created_at = Column(DateTime, default=datetime.now)
+
+
+class AttemptEntity(Base):
+    """一次作業的成績。分數由星星助教用程式對答案算出來，再用 records/record_attempt 寫進來。"""
+    __tablename__ = "attempts"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    student_id = Column(String(40), nullable=False, index=True)
+    subject = Column(String(50), nullable=False)
+    unit = Column(String(200), nullable=False)
+    score = Column(Integer, nullable=False)
+    wrong_topics = Column(JSON, nullable=False, default=list)
+    source = Column(String(30), default="star-tutor")
+    taken_at = Column(DateTime, default=datetime.utcnow, index=True)  # UTC
+
+
+class ClassSessionEntity(Base):
+    """實際上了一堂課（按「開始上課」到「下課」）。時間存 UTC。"""
+    __tablename__ = "class_sessions"
+
+    id = Column(String(40), primary_key=True)
+    class_id = Column(String(40), nullable=True)
+    teacher_id = Column(String(20), nullable=False)
+    student_id = Column(String(40), nullable=False, index=True)
+    started_at = Column(DateTime, nullable=False)
+    ended_at = Column(DateTime, nullable=True)
+    note = Column(Text, nullable=True)
+
+
+class PaymentEntity(Base):
+    """學費紀錄。TeaTime 只做「提醒」，不經手任何金流。"""
+    __tablename__ = "payments"
+
+    id = Column(String(40), primary_key=True)
+    teacher_id = Column(String(20), nullable=False, index=True)
+    student_id = Column(String(40), nullable=False, index=True)
+    month = Column(String(7), nullable=False)  # YYYY-MM
+    amount = Column(Integer, nullable=False)
+    due_at = Column(DateTime, nullable=False)  # UTC
+    status = Column(String(10), nullable=False, default="unpaid")  # unpaid / paid
+    reminded_at = Column(DateTime, nullable=True)
+
+
+class MessageEntity(Base):
+    """老師傳給家長的訊息（現在存在這裡當作 LINE 的模擬，之後接 LINE Messaging API）。"""
+    __tablename__ = "parent_messages"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    teacher_id = Column(String(20), nullable=False, index=True)
+    student_id = Column(String(40), nullable=False, index=True)
+    kind = Column(String(20), nullable=False, default="message")  # message / payment
+    text = Column(Text, nullable=False)
+    channel = Column(String(30), default="LINE(mock)")
+    sent_at = Column(DateTime, default=datetime.utcnow)
+
+
+class AuditLogEntity(Base):
+    """每一次 MCP 工具呼叫的稽核紀錄（第 9 週 P36–P37、P54）：誰、何時、呼叫什麼、結果、為什麼。"""
+    __tablename__ = "audit_logs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    at = Column(DateTime, default=datetime.utcnow, index=True)
+    server = Column(String(30), nullable=False)
+    tool = Column(String(60), nullable=False)
+    actor_role = Column(String(20), nullable=True)
+    actor_id = Column(String(40), nullable=True)
+    ok = Column(Boolean, nullable=False)
+    approved = Column(Boolean, default=False)
+    code = Column(Integer, nullable=True)
+    detail = Column(Text, nullable=True)
+    ms = Column(Integer, nullable=True)

@@ -1,0 +1,68 @@
+"""登入 API：用 Google 登入（Sign in with Google）。註冊和登入是同一個動作：第一次登入就自動建帳號。
+
+老師端和星星助教都用這裡：
+    GET  /api/auth/config  → Google 用戶端 ID（前端用它顯示「用 Google 登入」按鈕）
+    POST /api/auth/google  → 驗證 Google 的 ID token，回傳使用者資料和登入憑證（見 mcp_servers/identity.py）
+"""
+import os
+import uuid
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token
+from pydantic import BaseModel
+
+from mcp_servers.common import db_session
+from mcp_servers.identity import issue_session
+from models import StudentEntity, TeacherEntity
+
+router = APIRouter()
+
+
+def google_client_id() -> str:
+    return os.getenv("GOOGLE_CLIENT_ID", "").strip()
+
+
+class GoogleLoginReq(BaseModel):
+    credential: str                          # Google 給瀏覽器的 ID token
+    role: Literal["teacher", "student"] = "teacher"
+
+
+@router.get("/config")
+def config():
+    return {"googleClientId": google_client_id()}
+
+
+@router.post("/google")
+def google_login(req: GoogleLoginReq):
+    client_id = google_client_id()
+    if not client_id:
+        raise HTTPException(503, "後端還沒設定 GOOGLE_CLIENT_ID，請在 backend-py/.env 填入 Google 用戶端 ID")
+    try:
+        # 檢查簽名、有效期限，以及這張 token 是發給我們這個用戶端 ID 的
+        info = id_token.verify_oauth2_token(req.credential, google_requests.Request(), client_id)
+    except ValueError:
+        raise HTTPException(401, "Google 登入驗證失敗，請再試一次")
+    if not info.get("email_verified"):
+        raise HTTPException(401, "這個 Google 帳號的 Email 還沒驗證")
+
+    email = info["email"].lower()
+    name = info.get("name") or email.split("@")[0]
+    picture = info.get("picture", "")
+
+    with db_session() as db:
+        if req.role == "teacher":
+            teacher = db.query(TeacherEntity).filter(TeacherEntity.email == email).first()
+            if teacher is None:  # 第一次登入：自動建老師帳號
+                teacher = TeacherEntity(id="t" + uuid.uuid4().hex[:8], name=name, email=email)
+                db.add(teacher)
+                db.commit()
+            identity = {"role": "teacher", "id": teacher.id, "email": email, "name": teacher.name}
+        else:
+            # 學生：帳號就是 Gmail。老師用同一個 Gmail 邀請過，接受後就會對上同一筆學生資料
+            student = db.query(StudentEntity).filter(StudentEntity.account == email).first()
+            identity = {"role": "student", "id": email, "email": email, "name": name,
+                        "student_id": student.id if student else None}
+
+    return {"user": {**identity, "picture": picture}, "session": issue_session(identity)}

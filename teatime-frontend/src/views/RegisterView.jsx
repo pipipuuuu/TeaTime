@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { BookOpen, Eye, EyeOff, Loader, ChevronLeft } from 'lucide-react';
 import { AuthService } from '../../services/api.js';
-
-const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '物理', '化學', '生物', '歷史', '地理', '公民', '音樂', '美術', '體育'];
+import GoogleSignInButton from '../auth/GoogleSignInButton.jsx';
 
 export default function RegisterView({ onLogin, onGoLogin }) {
     const [form, setForm] = useState({
@@ -11,22 +10,12 @@ export default function RegisterView({ onLogin, onGoLogin }) {
         confirmPassword: '',
         displayName: '',
         email: '',
-        subjects: [],
     });
     const [showPw, setShowPw] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
 
     const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
-
-    const toggleSubject = (s) => {
-        setForm(prev => ({
-            ...prev,
-            subjects: prev.subjects.includes(s)
-                ? prev.subjects.filter(x => x !== s)
-                : [...prev.subjects, s],
-        }));
-    };
 
     const validate = () => {
         if (!form.username.trim()) return '請填寫帳號';
@@ -50,7 +39,6 @@ export default function RegisterView({ onLogin, onGoLogin }) {
                 password: form.password,
                 displayName: form.displayName,
                 email: form.email,
-                subjects: form.subjects.join(','),
             });
             onLogin(data);
         } catch (err) {
@@ -76,7 +64,14 @@ export default function RegisterView({ onLogin, onGoLogin }) {
                         <button onClick={onGoLogin} className="text-[#8299A8] hover:text-[#5D5963] mr-2">
                             <ChevronLeft className="w-5 h-5" />
                         </button>
-                        <h2 className="text-lg font-bold text-[#5D5963]">填寫基本資料</h2>
+                        <h2 className="text-lg font-bold text-[#5D5963]">建立帳號</h2>
+                    </div>
+
+                    <p className="text-xs font-sans text-[#8299A8] mb-3">用 Google 帳號就能直接建立，不用另外想帳號密碼。</p>
+                    <GoogleSignInButton onLogin={onLogin} role="teacher" />
+
+                    <div className="flex items-center gap-3 my-5 text-xs font-sans text-[#B3B0A6]">
+                        <span className="flex-1 border-t border-[#E8E6E1]" />或自己設定帳號密碼<span className="flex-1 border-t border-[#E8E6E1]" />
                     </div>
 
                     <form onSubmit={handleSubmit} className="space-y-4">
@@ -143,26 +138,6 @@ export default function RegisterView({ onLogin, onGoLogin }) {
                                 value={form.confirmPassword}
                                 onChange={handleChange}
                             />
-                        </div>
-
-                        <div>
-                            <label className="block text-xs text-[#5D5963] font-sans mb-2">任教科目（可複選）</label>
-                            <div className="flex flex-wrap gap-2">
-                                {SUBJECT_OPTIONS.map(s => (
-                                    <button
-                                        key={s}
-                                        type="button"
-                                        onClick={() => toggleSubject(s)}
-                                        className={`text-xs px-3 py-1 rounded-full font-sans border transition-colors ${
-                                            form.subjects.includes(s)
-                                                ? 'bg-[#8299A8] text-white border-[#8299A8]'
-                                                : 'bg-white text-[#5D5963] border-[#B3B0A6] hover:border-[#8299A8]'
-                                        }`}
-                                    >
-                                        {s}
-                                    </button>
-                                ))}
-                            </div>
                         </div>
 
                         {error && (

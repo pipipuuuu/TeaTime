@@ -2,7 +2,7 @@
 
 > 2026-11 起：這個資料夾是 TeaTime 三端架構裡的**學生端**，獨立成一個可以安裝到手機桌面的 PWA。老師端是 `teatime-frontend/`，家長端之後接 LINE。三端共用同一組 MCP Server，規劃見 [`docs/MCP_架構規劃.md`](../docs/MCP_架構規劃.md)。
 >
-> 學生首頁（`home.js`）：登入／註冊／訪客、行事曆（可連接 Google 日曆，規劃中）、我的進度、作業完成狀況、右上角個人檔案，以及上課前 10 分鐘的通知。行事曆和成績目前是示範資料，之後改呼叫 MCP 的 `calendar/list_classes` 和 `records/get_student_performance`；帳號目前存在瀏覽器裡，之後改接後端。
+> 學生首頁（`home.js`）：登入／註冊／訪客、行事曆（可連接 Google 日曆，規劃中）、我的進度、作業完成狀況、右上角個人檔案，以及上課前 10 分鐘的通知。課表、成績、老師邀請（信箱）、我的老師都透過 MCP 拿（`calendar/list_classes`、`records/get_student_performance`、`records/list_my_invites`、`records/answer_invite`、`records/list_my_teachers`），交卷後用 `records/record_attempt` 把成績寫回老師端；連不到 TeaTime 後端時訪客會看到示範資料。帳號目前存在瀏覽器裡，之後改接 Google 登入。
 
 ## 課後 AI 助教（After-Class AI Tutor）
 
@@ -84,7 +84,7 @@ AI 會出錯，所以能用程式確定的事情都不交給 AI：
 | `index.html` | 整個網頁（畫面、出題、對答案、助教對話、報告） |
 | `config.example.js` | 設定範本，複製成 `config.js` 使用（`config.js` 不會上傳） |
 | `star-idle.png`、`star-talk.png` | 星星助教的閉嘴和張嘴圖，說話時交替 |
-| `home.js` | 學生首頁：登入註冊、行事曆（可同步到 Google 日曆）、進度、作業完成狀況、個人檔案、上課通知（示範資料，之後改接 MCP） |
+| `home.js` | 學生首頁：登入註冊、行事曆（可同步到 Google 日曆）、進度、作業完成狀況、信箱（老師邀請）、我的老師、個人檔案、上課通知（資料來自 MCP server） |
 | `manifest.webmanifest`、`sw.js`、`icon-192.png`、`icon-512.png` | PWA 設定：可安裝到手機桌面、離線也能打開畫面 |
 | `cloudflare/worker.js` | Cloudflare Worker 後端：呼叫 Workers AI（Llama 3.3 70B），以及 Azure 語音 |
 | `cloudflare/設定教學.md` | Worker 和語音的設定步驟 |

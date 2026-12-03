@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Video, TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail } from 'lucide-react';
 import { callTool, refreshServer } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
-import { INVITES_KEY } from '../../mcp/mockData.js';
 import { STAR_TUTOR_URL } from '../LoginView.jsx';
 import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, fmtDate, fmtTime } from './ui.jsx';
 
@@ -37,12 +36,12 @@ export default function StudentsView({ onStartClass, onDraftReport, teacherName 
     const [q, setQ] = useState('');
     const [adding, setAdding] = useState(false);
 
-    // 學生在星星助教按「接受」時（同一個瀏覽器的另一個視窗），馬上更新狀態
+    // 學生可能剛在星星助教按了「接受」：切回這個視窗時重新讀一次名單（不用快取）
     const { reload } = list;
     useEffect(() => {
-        const onStorage = (e) => { if (e.key === INVITES_KEY) { refreshServer('records'); reload(); } };
-        window.addEventListener('storage', onStorage);
-        return () => window.removeEventListener('storage', onStorage);
+        const onFocus = () => { refreshServer('records'); reload(); };
+        window.addEventListener('focus', onFocus);
+        return () => window.removeEventListener('focus', onFocus);
     }, [reload]);
 
     const keyword = q.trim();
@@ -116,7 +115,7 @@ function AddStudent({ teacherName, onClose, onInvited }) {
         if (!f.name.trim() || !f.student_account.trim()) { setError({ message: '請填寫學生姓名和星星助教帳號（或 Email）' }); return; }
         setSending(true); setError(null);
         try {
-            const r = await callTool('records', 'invite_student', { ...f, teacher_name: teacherName });
+            const r = await callTool('records', 'invite_student', f);
             setInvite(r.invite);
             onInvited();
         } catch (err) { setError(err); }
@@ -201,11 +200,13 @@ function GuideBox({ invite }) {
 }
 
 function StudentDetail({ studentId, onStartClass, onDraftReport }) {
+    // 還沒接受邀請的學生只有邀請 ID（inv 開頭），還沒有成績和課表
+    const linked = !studentId.startsWith('inv');
     const profile = useTool('records', 'get_student_profile', { student_id: studentId });
-    const perf = useTool('records', 'get_student_performance', { student_id: studentId });
-    const practice = useTool('questions', 'recommend_practice', { student_id: studentId, count: 3 });
+    const perf = useTool('records', 'get_student_performance', linked ? { student_id: studentId } : null);
+    const practice = useTool('questions', 'recommend_practice', linked ? { student_id: studentId, count: 3 } : null);
     const range = useMemo(() => ({ date_from: new Date().toISOString(), date_to: new Date(Date.now() + 14 * 86400_000).toISOString(), student_id: studentId }), [studentId]);
-    const upcoming = useTool('calendar', 'list_classes', range);
+    const upcoming = useTool('calendar', 'list_classes', linked ? range : null);
 
     const s = profile.data?.student;
     const p = perf.data;
@@ -238,12 +239,12 @@ function StudentDetail({ studentId, onStartClass, onDraftReport }) {
                         </div>
                         {s.note && <div className="text-sm font-sans text-[#5D5963] mt-2 bg-[#F4F4F1] rounded px-2 py-1 inline-block">備註：{s.note}</div>}
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    {linked && <div className="flex flex-wrap gap-2">
                         <Btn variant="ghost" onClick={() => onDraftReport(studentId)}><MessageCircle className="w-4 h-4" />家長報告</Btn>
                         <Btn variant="green" onClick={() => onStartClass({ studentId, classId: nextClass?.id, materialId: nextClass?.materialId })}>
                             <Video className="w-4 h-4" />開始上課
                         </Btn>
-                    </div>
+                    </div>}
                 </div>
                 <div className="mt-3 flex items-center gap-1 text-[11px] font-sans text-[#B3B0A6]">
                     <Info className="w-3 h-3" />這份資料標記為 {profile.data?._meta?.privacy_level}，只給老師看（第 6 週 _meta 範例 3）
@@ -306,10 +307,16 @@ function StudentDetail({ studentId, onStartClass, onDraftReport }) {
                     <div className="font-bold text-[#5D5963]">建議下次練習</div>
                     <ToolBadge server="questions" tool="recommend_practice" />
                 </div>
-                {practice.loading && !practice.data ? <Loading /> : (
+                <ErrorBox error={practice.error} />
+                {practice.loading && !practice.data ? <Loading /> : practice.data && (
                     <ul className="space-y-1.5 text-sm font-sans text-[#5D5963]">
-                        {(practice.data?.questions || []).map(q => <li key={q.id} className="bg-[#F4F4F1] rounded px-3 py-2">{q.stem}</li>)}
-                        {practice.data?.questions?.length === 0 && <li className="text-[#B3B0A6]">目前沒有需要加強的觀念</li>}
+                        {practice.data.questions.map(q => (
+                            <li key={q.id} className="bg-[#F4F4F1] rounded px-3 py-2"><span className="text-xs text-[#BA8781] mr-2">{q.topic}</span>{q.stem}</li>
+                        ))}
+                        {practice.data.missing_topics.length > 0 && (
+                            <li className="text-[#8299A8] text-xs">題庫還沒有「{practice.data.missing_topics.join('」「')}」的題目，可以到「智能出題」產生。</li>
+                        )}
+                        {practice.data.topics.length === 0 && <li className="text-[#B3B0A6]">目前沒有需要加強的觀念</li>}
                     </ul>
                 )}
             </div>

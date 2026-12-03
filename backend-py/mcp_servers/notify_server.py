@@ -1,0 +1,159 @@
+"""Notify Server：家長報告、繳費提醒（只提醒，不經手任何金流）。
+
+傳給家長的訊息現在存在 parent_messages 表（channel = "LINE(mock)"），家長端示範頁讀得到；
+之後接 LINE Messaging API 時，只要改 _deliver() 這一個地方。
+
+送出類的工具都要老師核准（requiresApproval）：AI 可以草擬，但不能自己決定傳給家長。
+報告只帶這位學生自己的數字（第 9 週 P33 資料最小化），不帶全班排名或其他學生。
+"""
+from typing import Literal, Optional
+
+from mcp.server.mcpserver import Context, MCPServer
+
+from models import MessageEntity, PaymentEntity, StudentEntity
+
+from .common import (ALREADY_PAID, INVALID_PARAMS, LINE_NOT_LINKED, NOT_FOUND, db_session, fail, iso, meta,
+                     to_taipei, utcnow)
+from .performance import attempts_of, summarize
+from .security import PARENT, TEACHER, ToolGuard, my_student_ids, visible_subjects
+
+mcp = MCPServer(
+    "TeaTime Notify",
+    instructions="給家長的訊息。先用 draft_parent_report 草擬，讓老師看過再用 send_line_message 送出（需要核准）。"
+                 "繳費只做提醒：用 list_payment_status 看誰還沒繳，再用 send_payment_reminder（需要核准）。",
+)
+guard = ToolGuard("notify")
+TREND_TEXT = {"up": "持續進步", "down": "最近有點退步，需要多練習", "flat": "表現穩定", "unknown": "還沒有足夠的紀錄"}
+
+
+def _message_out(m: MessageEntity) -> dict:
+    return {"at": iso(m.sent_at), "studentId": m.student_id, "kind": m.kind, "text": m.text, "channel": m.channel}
+
+
+def _payment_out(p: PaymentEntity, s: Optional[StudentEntity] = None) -> dict:
+    out = {"id": p.id, "studentId": p.student_id, "month": p.month, "amount": p.amount, "due": iso(p.due_at),
+           "status": p.status, "remindedAt": iso(p.reminded_at)}
+    if s:
+        out.update(studentName=s.name, lineLinked=bool(s.parent_line_linked))
+    return out
+
+
+def _student(db, student_id: str) -> StudentEntity:
+    s = db.get(StudentEntity, student_id)
+    if not s:
+        raise fail(NOT_FOUND, f"找不到學生 {student_id}", "先用 records 的 list_students 查學生 ID")
+    return s
+
+
+def _deliver(db, teacher_id: str, s: StudentEntity, kind: str, text: str) -> MessageEntity:
+    """傳 LINE 給家長。現在先存進資料庫（家長端示範頁看得到），之後換成 LINE Messaging API 的 push message。"""
+    if not s.parent_line_linked:
+        raise fail(LINE_NOT_LINKED, f"{s.parent_name or '家長'}還沒綁定 LINE", "請家長先加 TeaTime 的 LINE 官方帳號")
+    m = MessageEntity(teacher_id=teacher_id, student_id=s.id, kind=kind, text=text, channel="LINE(mock)")
+    db.add(m)
+    return m
+
+
+@guard.tool(mcp, roles=TEACHER)
+def list_parents(ctx: Context) -> dict:
+    """你每位學生的家長、LINE 綁定狀態、最後一則訊息和還沒繳的學費。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        out = []
+        for sid in my_student_ids(db, actor.id):
+            s = _student(db, sid)
+            last = (db.query(MessageEntity).filter(MessageEntity.teacher_id == actor.id, MessageEntity.student_id == sid)
+                    .order_by(MessageEntity.sent_at.desc()).first())
+            unpaid = (db.query(PaymentEntity).filter(PaymentEntity.teacher_id == actor.id, PaymentEntity.student_id == sid,
+                                                     PaymentEntity.status != "paid").order_by(PaymentEntity.due_at).first())
+            out.append({"studentId": s.id, "studentName": s.name, "grade": s.grade, "parentName": s.parent_name or "家長",
+                        "lineLinked": bool(s.parent_line_linked), "lastMessage": _message_out(last) if last else None,
+                        "unpaid": _payment_out(unpaid) if unpaid else None})
+        return {"parents": out, **meta("notify")}
+
+
+@guard.tool(mcp, roles=TEACHER + PARENT)
+def list_messages(student_id: str, ctx: Context) -> dict:
+    """傳給這位學生家長的訊息（由舊到新）。老師看到自己傳的；家長看到所有老師傳給自己的。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        visible_subjects(db, actor, student_id)
+        q = db.query(MessageEntity).filter(MessageEntity.student_id == student_id)
+        if actor.role == "teacher":
+            q = q.filter(MessageEntity.teacher_id == actor.id)
+        return {"messages": [_message_out(m) for m in q.order_by(MessageEntity.sent_at)], **meta("notify")}
+
+
+@guard.tool(mcp, roles=TEACHER)
+def draft_parent_report(student_id: str, ctx: Context, period: Literal["week", "month"] = "week") -> dict:
+    """草擬給家長的成效報告（還不會送出）。數字和 records 的 get_student_performance 一樣，
+    只算你教的科目、只帶這位學生自己的資料。numbers 欄位放報告用到的數字，方便核對。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        subjects = visible_subjects(db, actor, student_id)
+        s = _student(db, student_id)
+        p = summarize(attempts_of(db, student_id, subjects))
+        weak = "、".join(w["topic"] for w in p["weakTopics"][:2])
+        parent = s.parent_name or "家長"
+        text = (f"{parent}您好，這是{s.name}{'本週' if period == 'week' else '本月'}的學習狀況：\n"
+                f"・平均分數 {p['average'] if p['average'] is not None else '—'} 分，{TREND_TEXT[p['trend']]}。\n"
+                + (f"・接下來會加強：{weak}。\n" if weak else "")
+                + "・在家可以請孩子打開星星助教 APP 複習錯題。\n有任何問題歡迎回覆，謝謝！")
+        return {"student_id": student_id, "to": parent, "lineLinked": bool(s.parent_line_linked), "text": text,
+                "numbers": {"average": p["average"], "trend": p["trend"], "weakTopics": p["weakTopics"][:2],
+                            "subjects": subjects},
+                **meta("notify", data_minimized=True, confidence=p["confidence"])}
+
+
+@guard.tool(mcp, roles=TEACHER)
+def list_payment_status(ctx: Context, month: Optional[str] = None) -> dict:
+    """每位學生的學費繳費狀態。month 用 YYYY-MM，不填就列出全部。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        if month and (len(month) != 7 or month[4] != "-"):
+            raise fail(INVALID_PARAMS, f"month 格式要像 2026-12，收到 {month}")
+        q = db.query(PaymentEntity).filter(PaymentEntity.teacher_id == actor.id)
+        if month:
+            q = q.filter(PaymentEntity.month == month)
+        rows = q.order_by(PaymentEntity.due_at).all()
+        return {"payments": [_payment_out(p, db.get(StudentEntity, p.student_id)) for p in rows], **meta("notify")}
+
+
+@guard.tool(mcp, roles=TEACHER, approval=True, read_only=False, idempotent=False)
+def send_payment_reminder(payment_id: str, ctx: Context) -> dict:
+    """用 LINE 傳繳費提醒給家長（只提醒，不收款）。需要老師核准。已繳的會失敗（-32011）。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        p = db.get(PaymentEntity, payment_id)
+        if not p or p.teacher_id != actor.id:
+            raise fail(NOT_FOUND, f"找不到繳費紀錄 {payment_id}", "先用 list_payment_status 查")
+        if p.status == "paid":
+            raise fail(ALREADY_PAID, "這筆已經繳過了，不需要提醒")
+        s = _student(db, p.student_id)
+        due_local = to_taipei(p.due_at)
+        text = (f"{s.parent_name or '家長'}您好，提醒您{s.name} {int(p.month[5:])} 月的學費 {p.amount:,} 元，"
+                f"繳費期限是 {due_local.month}/{due_local.day}。已繳費請忽略此訊息，謝謝！")
+        m = _deliver(db, actor.id, s, "payment", text)
+        p.reminded_at = utcnow()
+        db.commit()
+        return {"sent": True, "channel": m.channel, "text": text, **meta("notify")}
+
+
+@guard.tool(mcp, roles=TEACHER, approval=True, read_only=False, idempotent=False)
+def send_line_message(student_id: str, text: str, ctx: Context) -> dict:
+    """把老師核准過的訊息用 LINE 傳給家長。需要老師核准。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        visible_subjects(db, actor, student_id)
+        if not text.strip():
+            raise fail(INVALID_PARAMS, "訊息不能是空的")
+        m = _deliver(db, actor.id, _student(db, student_id), "message", text.strip())
+        db.commit()
+        return {"sent": True, "channel": m.channel, "message": _message_out(m), **meta("notify")}
+
+
+@mcp.prompt()
+def parent_message_tone(draft: str) -> str:
+    """給家長的訊息語氣：正向、具體、不和其他學生比較。"""
+    return ("請幫我潤飾下面這則要傳給家長的訊息：語氣正向、具體說出孩子做到什麼和接下來要加強什麼，"
+            "不要和其他學生比較，不要加入原文沒有的數字。\n\n" + draft)
+
+
+if __name__ == "__main__":
+    from .seed import init_db
+    init_db()
+    mcp.run()  # stdio

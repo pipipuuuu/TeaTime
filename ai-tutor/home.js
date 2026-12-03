@@ -3,46 +3,36 @@
 //   學習分析：成績、完成率、要再練習的觀念、作業與發問紀錄
 //   行事曆：月曆、連接 Google 日曆、上課提醒
 //
-// 之後這些資料會透過 MCP 拿（和 TeaTime 老師端用同一組 server）：
-//   calendar/list_classes、calendar/get_upcoming_reminders → 行事曆、上課提醒
-//   records/get_student_performance                       → 學習分析
-// 帳號之後改接後端；現在先存在這台裝置的瀏覽器裡（示範用）。
+// 資料都透過 MCP 拿（和 TeaTime 老師端、家長頁用同一組 server，見 backend-py/mcp_servers/）：
+//   calendar/list_classes            → 首頁下一堂課、行事曆、上課提醒（所有老師的課）
+//   records/get_student_performance  → 學習分析
+//   records/list_my_invites、answer_invite → 信箱：老師的課程邀請
+//   records/list_my_teachers         → 我的老師（一個學生可以有好幾位家教）
+//   records/record_attempt           → 作業交卷後把分數寫回去，老師端看得到
+// 每次呼叫都在 _meta 帶「我是誰」（學生帳號），server 只回這位學生自己的資料。
+// 帳號之後改接 Google 登入；現在先存在這台裝置的瀏覽器裡（示範用）。
+// 連不到 TeaTime 後端時（例如 APP 單獨部署），訪客會看到示範資料。
 // 作業和發問紀錄讀的是星星助教本身存的資料（tutor2.assignments／tutor2.submissions／tutor2.asks）。
 (function () {
   "use strict";
   if (new URLSearchParams(location.search).get("mode") === "teacher") return;
 
-  // 和 TeaTime 前端 src/mcp/mockData.js 一樣的示範學生和課表（課程 id 相同，視訊才會進到同一間教室）
-  const STUDENTS = {
-    s01: { id: "s01", name: "林小明", grade: "國一", school: "輔大附中" },
-    s02: { id: "s02", name: "陳怡君", grade: "國一", school: "新莊國中" },
-    s03: { id: "s03", name: "王大同", grade: "國二", school: "泰山國中" },
-    s04: { id: "s04", name: "張雅婷", grade: "國一", school: "輔大附中" },
-    s05: { id: "s05", name: "李志豪", grade: "國二", school: "新莊國中" },
-  };
+  // 訪客 = 後端示範資料裡的林小明（帳號 xiaoming，見 backend-py/mcp_servers/seed.py）
+  const GUEST = { id: "guest", name: "林小明", grade: "國一", school: "輔大附中", account: "xiaoming", guest: true };
+  // 連不到後端時給訪客看的示範資料（課程 id 和後端一樣，視訊才會進到同一間教室）
   const at = (days, h, m = 0) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, m, 0, 0); return d; };
-  const MOCK_CLASSES = [
-    { id: "c01", studentId: "s01", subject: "數學", title: "分數的運算（續）", start: at(0, 19), minutes: 90, mode: "online" },
-    { id: "c02", studentId: "s03", subject: "數學", title: "二元一次方程式", start: at(1, 20), minutes: 90, mode: "online" },
-    { id: "c03", studentId: "s02", subject: "國文", title: "論語選 第二課", start: at(2, 18), minutes: 90, mode: "offline" },
-    { id: "c04", studentId: "s04", subject: "社會", title: "臺灣的氣候", start: at(3, 17), minutes: 60, mode: "online" },
-    { id: "c05", studentId: "s05", subject: "社會", title: "臺灣的氣候 複習", start: at(4, 19), minutes: 60, mode: "online" },
-    { id: "c06", studentId: "s01", subject: "國文", title: "夏夜 修辭複習", start: at(6, 19), minutes: 60, mode: "online" },
-  ];
-  const MOCK_PERF = {
-    s01: { average: 76, trend: "up", weak: ["負數乘法", "括號"], history: [["整數的運算", 60], ["整數的運算", 72], ["分數的運算", 80], ["夏夜", 90]] },
-    s02: { average: 92, trend: "up", weak: ["修辭：轉化"], history: [["夏夜", 88], ["論語選", 95]] },
-    s03: { average: 58, trend: "flat", weak: ["移項", "去括號"], history: [["一元一次方程式", 55], ["一元一次方程式", 62], ["二元一次方程式", 58]] },
-    s04: { average: 80, trend: "up", weak: ["等高線判讀"], history: [["臺灣的地形", 76], ["夏夜", 84]] },
-    s05: { average: 69, trend: "flat", weak: ["應用題列式", "季風"], history: [["一元一次方程式", 70], ["臺灣的氣候", 68]] },
+  const OFFLINE_DEMO = {
+    classes: [
+      { id: "c01", teacherName: "王老師", subject: "數學", title: "分數的運算（續）", start: at(0, 19), minutes: 90, mode: "online" },
+      { id: "c07", teacherName: "陳老師", subject: "英文", title: "Unit 3 現在進行式", start: at(2, 20), minutes: 60, mode: "online" },
+      { id: "c06", teacherName: "王老師", subject: "國文", title: "夏夜 修辭複習", start: at(6, 19), minutes: 60, mode: "online" },
+    ],
+    perf: { average: 77, trend: "up", weak: ["負數乘法", "括號"], history: [["整數的運算", 60], ["整數的運算", 72], ["Unit 2 be 動詞", 85], ["分數的運算", 80], ["夏夜", 90]] },
+    teachers: [{ teacherName: "王老師", subjects: ["數學", "國文"] }, { teacherName: "陳老師", subjects: ["英文"] }],
   };
   const SUBJECT_COLOR = { 數學: "#3b5bdb", 國文: "#e5484d", 社會: "#2f9e5b", 英文: "#b7791f" };
 
   const K_USER = "star_user", K_ACCOUNTS = "star_accounts", K_NOTIFIED = "star_notified";
-  // 老師在 TeaTime「新增學生」寄來的邀請（和老師端同一個網址，所以讀得到同一份）
-  const K_INVITES = "teatime_invites";
-  // 老師那邊記錄這位學生用的 id：接受邀請後才有；示範學生和訪客直接用自己的 id
-  const sid = (user) => user.studentId || user.id;
   const REMIND_BEFORE_MIN = 10;
 
   const store = {
@@ -67,34 +57,67 @@
     return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
-  // ---- 之後換成 MCP ----
-  // 課表：讀 Calendar MCP server（和老師端行事曆同一份）；沒有後端（例如單獨部署的 APP）時用示範資料
-  let live = { userId: null, classes: null, loading: false };
-  const classesOf = (id) => (live.userId === id && live.classes ? live.classes : MOCK_CLASSES)
-    .filter((c) => c.studentId === id).sort((a, b) => a.start - b.start);
-
-  async function loadClasses(userId) {
-    live = { userId, classes: null, loading: true };
-    try {
-      const res = await fetch("/api/mcp/calendar/mcp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_classes", arguments: {
-          date_from: new Date(Date.now() - 31 * 86400e3).toISOString(),
-          date_to: new Date(Date.now() + 62 * 86400e3).toISOString(),
-          student_id: userId,
-        } } }),
-      });
-      const result = (await res.json()).result;
-      if (!result || result.isError) throw new Error("calendar");
-      const { classes } = JSON.parse(result.content[0].text);
-      live.classes = classes.map((c) => ({ id: c.id, studentId: c.studentId, subject: c.subject, title: c.title, mode: c.mode,
-        start: new Date(c.start), minutes: Math.round((new Date(c.end) - new Date(c.start)) / 60e3) }));
-    } catch { /* 連不到後端：繼續用示範資料 */ }
-    live.loading = false;
-    if (live.classes) render();
+  // ---- MCP client ----
+  // 和老師端一樣用 JSON-RPC 2.0 呼叫 /api/mcp/<server>/mcp；_meta 帶「我是誰」
+  const actorOf = (user) => ({ role: "student", id: user.account, account: user.account, email: user.email || "" });
+  let rpcSeq = 0;
+  async function mcp(user, server, tool, args = {}) {
+    const res = await fetch(`/api/mcp/${server}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcSeq, method: "tools/call",
+        // 用 Google 登入的學生另外帶後端簽名的登入憑證，server 以憑證裡的身分為準
+        params: { name: tool, arguments: args, _meta: { "teatime/actor": actorOf(user), ...(user.session && { "teatime/session": user.session }) } } }),
+    });
+    const body = await res.json();
+    if (body.error) throw new Error(body.error.message);
+    const text = body.result.content?.[0]?.text || "";
+    if (body.result.isError) {
+      const err = (() => { try { return JSON.parse(text.slice(text.indexOf("{"))); } catch { return null; } })();
+      throw new Error(err?.message || text);
+    }
+    return body.result.structuredContent || JSON.parse(text);
   }
-  const perfOf = (id) => MOCK_PERF[id] || null;
+
+  // 目前登入的學生的資料：課表、成效、邀請、老師。online = 有連到後端
+  let data = { key: null, loading: false, online: false, classes: [], perf: null, invites: [], teachers: [] };
+  const toClass = (c) => ({ id: c.id, subject: c.subject, title: c.title, mode: c.mode, teacherName: c.teacherName,
+    start: new Date(c.start), minutes: Math.round((new Date(c.end) - new Date(c.start)) / 60e3) });
+  const toPerf = (p) => p.average == null ? null : {
+    average: p.average, trend: p.trend, weak: p.weakTopics.map((w) => w.topic), history: p.history.map((h) => [h.unit, h.score]) };
+
+  async function loadData(user) {
+    const key = user.account;
+    data = { ...data, key, loading: true };
+    const [cal, perf, inv, tea] = await Promise.allSettled([
+      mcp(user, "calendar", "list_classes", {
+        date_from: new Date(Date.now() - 31 * 86400e3).toISOString(), date_to: new Date(Date.now() + 62 * 86400e3).toISOString() }),
+      mcp(user, "records", "get_student_performance"),
+      mcp(user, "records", "list_my_invites"),
+      mcp(user, "records", "list_my_teachers"),
+    ]);
+    if (data.key !== key) return; // 等待中換了帳號
+    const online = inv.status === "fulfilled";
+    const demo = !online && user.guest ? OFFLINE_DEMO : null;
+    data = {
+      key, loading: false, online,
+      classes: cal.status === "fulfilled" ? cal.value.classes.map(toClass) : demo?.classes || [],
+      perf: perf.status === "fulfilled" ? toPerf(perf.value) : demo?.perf || null,
+      invites: online ? inv.value.invites : [],
+      teachers: tea.status === "fulfilled" ? tea.value.teachers : demo?.teachers || [],
+    };
+    render();
+  }
+  const reload = () => { data.key = null; render(); };
+  const myClasses = () => [...data.classes].sort((a, b) => a.start - b.start);
+
+  // 作業交卷時（index.html 的 submitHomework 會發這個事件），把分數和錯的觀念寫回 records server
+  window.addEventListener("star:submitted", async (e) => {
+    const user = store.get(K_USER, null);
+    if (!user || !data.online) return;
+    try { await mcp(user, "records", "record_attempt", e.detail); reload(); }
+    catch (err) { console.warn("[星星助教] 成績沒有寫回老師端：", err.message); }
+  });
   function homework() {
     const assigns = store.get("tutor2.assignments", []), subs = store.get("tutor2.submissions", []);
     const now = Date.now();
@@ -120,6 +143,11 @@
   .st-form label{display:grid;gap:5px;font-weight:700;font-size:14px}
   .st-form input,.st-form select{width:100%;border:1.5px solid var(--line);border-radius:12px;background:#fff;padding:9px 12px}
   .st-form .primary{width:100%;padding:10px}
+  .st-google{display:grid;gap:10px;justify-items:center;text-align:center}
+  .st-google small{color:var(--muted);font-size:13px}
+  .st-google #stGoogleBtn{width:100%;display:flex;justify-content:center;min-height:44px}
+  .st-or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px}
+  .st-or::before,.st-or::after{content:"";flex:1;border-top:1px solid var(--line)}
   .st-guest{border-top:1px solid var(--line);padding-top:14px;display:grid;gap:8px;text-align:center}
   .st-guest small,.st-switch{color:var(--muted);font-size:13px;text-align:center}
   .st-link{border:0;background:none;padding:0;color:var(--blue);font-weight:700;text-decoration:underline}
@@ -220,6 +248,12 @@
         </div>
         <div class="card">
           <h3>${login ? "登入帳號" : "註冊帳號"}</h3>
+          <div class="st-google">
+            <small>用 Google 帳號登入就好，第一次登入會自動建立帳號。老師用你的 Gmail 邀請你，登入後就會在信箱收到。</small>
+            <div id="stGoogleBtn"></div>
+            <div class="err-box" id="stGoogleErr" hidden></div>
+          </div>
+          <div class="st-or">或用帳號密碼</div>
           <form class="st-form" novalidate>
             ${login ? "" : `
               <label>姓名<input name="name" type="text" autocomplete="name" placeholder="例如：林小明"></label>
@@ -243,7 +277,8 @@
       </div>`;
 
     root.querySelector("#stSwitch").addEventListener("click", () => renderAuth(root, login ? "register" : "login"));
-    root.querySelector("#stGuest")?.addEventListener("click", () => signIn({ ...STUDENTS.s01, account: "xiaoming", guest: true }));
+    mountGoogleButton(root.querySelector("#stGoogleBtn"), root.querySelector("#stGoogleErr"));
+    root.querySelector("#stGuest")?.addEventListener("click", () => signIn(GUEST));
     root.querySelector("form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
@@ -253,7 +288,7 @@
       if (login) {
         const acc = accounts.find((a) => a.account === account);
         if (!acc || acc.hash !== await hash(account + ":" + f.password)) return renderAuth(root, mode, "帳號或密碼不正確");
-        return signIn({ id: acc.id, name: acc.name, grade: acc.grade, school: acc.school || "", account: acc.account, email: acc.email || "", studentId: acc.studentId });
+        return signIn({ id: acc.id, name: acc.name, grade: acc.grade, school: acc.school || "", account: acc.account, email: acc.email || "" });
       }
       const name = (f.name || "").trim();
       if (!name) return renderAuth(root, mode, "請填寫姓名");
@@ -267,33 +302,52 @@
     });
   }
 
-  function signIn(user) { store.set(K_USER, user); page = "home"; render(); }
-  function signOut() { store.del(K_USER); render(); }
+  /* ---- 用 Google 登入：選好 Gmail 帳號，後端驗證後回傳學生資料和登入憑證 ---- */
+  async function googleLoginClientId() {
+    const fromConfig = (window.TUTOR_CONFIG || {}).googleClientId;
+    if (fromConfig) return fromConfig;
+    const res = await fetch("/api/auth/config").catch(() => null);
+    return res?.ok ? ((await res.json()).googleClientId || "") : "";
+  }
+  async function mountGoogleButton(box, errBox) {
+    const showErr = (msg) => { errBox.textContent = msg; errBox.hidden = !msg; };
+    try {
+      const clientId = await googleLoginClientId();
+      if (!clientId) { box.innerHTML = '<button type="button" disabled style="width:100%">用 Google 登入</button>'; return showErr("Google 登入還沒設定：請在 backend-py/.env 填入 GOOGLE_CLIENT_ID"); }
+      await loadGis();
+      window.google.accounts.id.initialize({
+        client_id: clientId, ux_mode: "popup", auto_select: false,
+        callback: async ({ credential }) => {
+          showErr("");
+          try {
+            const res = await fetch("/api/auth/google", { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ credential, role: "student" }) }).catch(() => null);
+            if (!res) throw new Error("連不到 TeaTime 後端，請稍後再試");
+            const body = await res.json().catch(() => null);
+            if (!res.ok) throw new Error(body?.detail || `Google 登入失敗（${res.status}）`);
+            const u = body.user;
+            signIn({ id: u.id, name: u.name, grade: "", school: "", account: u.email, email: u.email, picture: u.picture, session: body.session });
+          } catch (e) { showErr(e.message); }
+        },
+      });
+      window.google.accounts.id.renderButton(box, { type: "standard", theme: "outline", size: "large", shape: "pill",
+        text: "continue_with", locale: "zh-TW", width: Math.min(box.clientWidth || 320, 400) });
+    } catch (e) { showErr(e.message); }
+  }
+
+  function signIn(user) { store.set(K_USER, user); page = "home"; data.key = null; render(); }
+  function signOut() { store.del(K_USER); data.key = null; render(); }
 
   /* ======================= shell: nav + profile ======================= */
   const PAGES = [["home", "首頁"], ["stats", "學習分析"], ["calendar", "行事曆"]];
   const MAIL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>';
 
-  /* ---- 信箱：老師的課程邀請 ---- */
-  function invitesFor(user) {
-    const me = [user.account, user.email].filter(Boolean).map((x) => x.toLowerCase());
-    return store.get(K_INVITES, []).filter((i) => me.includes(i.to)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }
-  function answerInvite(user, id, accept) {
-    const all = store.get(K_INVITES, []);
-    const inv = all.find((i) => i.id === id);
-    if (!inv || inv.status !== "pending") return;
-    inv.status = accept ? "accepted" : "declined";
-    inv.respondedAt = new Date().toISOString();
-    inv.respondedBy = user.account || "";
-    store.set(K_INVITES, all);
-    // 接受後，之後讀課表、成績都用老師那邊記錄這位學生的 id（訪客示範學生本來就有 id，不改）
-    if (accept && !user.guest) {
-      user.studentId = inv.studentId;
-      store.set(K_USER, user);
-      store.set(K_ACCOUNTS, store.get(K_ACCOUNTS, []).map((a) => a.id === user.id ? { ...a, studentId: inv.studentId } : a));
-    }
-    render();
+  /* ---- 信箱：老師的課程邀請（records server） ---- */
+  const invitesFor = () => data.invites;
+  async function answerInvite(user, id, accept) {
+    try { await mcp(user, "records", "answer_invite", { invite_id: id, accept }); }
+    catch (e) { note = "沒有送出：" + e.message; }
+    reload();
   }
   let page = "home";
   let month = new Date(); month.setDate(1);
@@ -301,7 +355,7 @@
   let note = "";
 
   function renderShell(root, user) {
-    const pendingCount = invitesFor(user).filter((i) => i.status === "pending").length;
+    const pendingCount = invitesFor().filter((i) => i.status === "pending").length;
     root.innerHTML = `
       <nav class="st-nav" aria-label="星星助教">
         <div class="st-tabs">${PAGES.map(([id, label]) => `<button type="button" data-page="${id}"${id === page ? ' aria-current="page"' : ""}>${label}</button>`).join("")}</div>
@@ -337,11 +391,11 @@
   /* ======================= page 1: home ======================= */
   function renderHome(body, user) {
     const now = new Date();
-    const next = classesOf(sid(user)).find((c) => endOf(c) > now);
+    const next = myClasses().find((c) => endOf(c) > now);
     const joinable = next && next.mode === "online" && sameDay(next.start, now);
     const todo = homework().filter((h) => h.state === "todo" || h.state === "review");
     const first = user.name.length > 2 ? user.name.slice(-2) : user.name;
-    const newInvites = invitesFor(user).filter((i) => i.status === "pending");
+    const newInvites = invitesFor().filter((i) => i.status === "pending");
 
     body.innerHTML = `
       <div class="st-hello"><h2>${greeting()}，${esc(first)}！</h2></div>
@@ -355,12 +409,19 @@
           <div class="st-next">
             <div>
               <div class="when">${fmtWhen(next.start)}–${hhmm(endOf(next))}</div>
-              <div class="sub">${esc(next.subject)}・${esc(next.title)}・${next.mode === "online" ? "線上" : "實體"}</div>
+              <div class="sub">${esc(next.teacherName || "")} ${esc(next.subject)}・${esc(next.title)}・${next.mode === "online" ? "線上" : "實體"}</div>
             </div>
             ${next.mode === "online" ? `<button type="button" class="primary" id="stJoin"${joinable ? "" : " disabled"}>加入視訊</button>` : ""}
           </div>
           ${next.mode === "online" && !joinable ? `<div class="hint">上課當天就可以加入視訊</div>` : ""}`
           : `<div class="hint">最近沒有排課，好好休息～</div>`}
+      </section>
+
+      <section class="card">
+        <h3>我的老師</h3>
+        ${data.teachers.length ? `<ul class="st-list">${data.teachers.map((t) => `
+          <li><span><span class="t">${esc(t.teacherName)}</span><span class="m">${t.subjects.map(esc).join("、")}</span></span></li>`).join("")}</ul>`
+          : `<div class="hint">還沒有加入老師的課程。老師寄邀請給你之後，打開右上角的信箱按「接受」就可以了。</div>`}
       </section>
 
       <div class="st-grid">
@@ -393,7 +454,7 @@
 
   /* ======================= inbox ======================= */
   function renderInbox(body, user) {
-    const list = invitesFor(user);
+    const list = invitesFor();
     const fmtDate = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${hhmm(d)}`; };
     body.innerHTML = `
       <div class="st-hello"><h2>信箱</h2></div>
@@ -417,7 +478,7 @@
 
   /* ======================= page 2: learning analysis ======================= */
   function renderStats(body, user) {
-    const perf = perfOf(sid(user));
+    const perf = data.perf;
     const hw = homework();
     const counted = hw.filter((h) => h.state !== "upcoming");
     const done = counted.filter((h) => h.state === "done").length;
@@ -469,7 +530,7 @@
         ${asks.length ? `<ul class="st-list">${asks.map((q) => `<li><span><span class="t">${esc(q.text)}</span><span class="m">${fmtWhen(new Date(q.at))}</span></span></li>`).join("")}</ul>`
           : `<div class="hint">還沒有問過問題</div>`}
       </section>
-      <div class="hint" style="text-align:center">成績紀錄目前是示範資料，之後改由 MCP records server 提供</div>`;
+      <div class="hint" style="text-align:center">${data.online ? "成績來自 MCP records server，老師端看到的是同一份" : "連不到 TeaTime 後端，目前顯示示範資料"}</div>`;
   }
 
   /* ---- Google 日曆：學生用自己的 Google 帳號授權，程式把課表寫進他的日曆 ---- */
@@ -547,7 +608,7 @@
 
   /* ======================= page 3: calendar ======================= */
   function renderCalendar(body, user) {
-    const classes = classesOf(sid(user));
+    const classes = myClasses();
     const canNotify = "Notification" in window;
     const granted = canNotify && Notification.permission === "granted";
     const next = classes.find((c) => endOf(c) > new Date());
@@ -572,7 +633,7 @@
         </div>
         ${note ? `<div class="st-note">${esc(note)}</div>` : ""}
       </section>
-      <div class="hint" style="text-align:center">${live.classes ? "課表來自 MCP calendar server，和老師的行事曆同一份" : "連不到 TeaTime 後端，目前顯示示範課表"}</div>`;
+      <div class="hint" style="text-align:center">${data.online ? "課表來自 MCP calendar server，和老師的行事曆同一份（所有老師的課都在這裡）" : "連不到 TeaTime 後端，目前顯示示範課表"}</div>`;
 
     body.querySelector("#stPrev").addEventListener("click", () => { month = new Date(month.getFullYear(), month.getMonth() - 1, 1); render(); });
     body.querySelector("#stNext").addEventListener("click", () => { month = new Date(month.getFullYear(), month.getMonth() + 1, 1); render(); });
@@ -627,7 +688,7 @@
   function schedule(c) {
     clearTimeout(timer);
     const fireAt = c.start.getTime() - REMIND_BEFORE_MIN * 60e3;
-    const key = `${c.studentId}-${c.start.toISOString()}`;
+    const key = `${c.id}-${c.start.toISOString()}`;
     if (store.get(K_NOTIFIED, []).includes(key)) return;
     const wait = Math.max(0, fireAt - Date.now());
     if (wait > 2 ** 31 - 1) return;
@@ -734,7 +795,7 @@
     const user = store.get(K_USER, null);
     document.body.classList.toggle("st-in", !!user);
     if (user) renderShell(root, user); else renderAuth(root, "login");
-    if (user && live.userId !== sid(user) && !live.loading) loadClasses(sid(user));
+    if (user && data.key !== user.account && !data.loading) loadData(user);
   }
 
   function init() {
@@ -742,8 +803,8 @@
     style.textContent = css;
     document.head.append(style);
     document.addEventListener("click", () => { const m = document.getElementById("stMenu"); if (m) m.hidden = true; });
-    // 老師在另一個視窗寄出邀請時，信箱馬上更新
-    window.addEventListener("storage", (e) => { if (e.key === K_INVITES) render(); });
+    // 切回 APP 時重新讀一次（老師可能剛寄了邀請、排了課）
+    window.addEventListener("focus", () => { if (store.get(K_USER, null)) reload(); });
     // 從星星助教回到首頁時，重新整理作業完成狀況
     const home = document.getElementById("v-home");
     if (home) new MutationObserver(() => { if (!home.hidden) render(); }).observe(home, { attributes: true, attributeFilter: ["hidden"] });

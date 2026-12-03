@@ -9,36 +9,36 @@ System 1 的問題（Verification Log 國文 Case 1）：程式把整冊課本�
 """
 from typing import Optional
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import Context, MCPServer
 
 from models import MaterialEntity
 from services.range_service import list_lessons as split_lessons, select_range
 
 from .common import INVALID_PARAMS, RANGE_NOT_FOUND, db_session, fail, load_material, meta
+from .security import STUDENT, TEACHER, ToolGuard
 
 MAX_PAGE = 12000  # get_material 一次最多回多少字
 
-mcp = FastMCP(
+mcp = MCPServer(
     "TeaTime Textbook Library",
     instructions="查詢老師上傳的教材。出題前先用 search_materials 找教材，再用 list_lessons 看有哪幾課，"
                  "最後用 get_material 指定 range 只讀需要的課，不要讀整冊。",
-    stateless_http=True,
-    json_response=True,
 )
+guard = ToolGuard("library")
 
 
 def _summary(m: MaterialEntity) -> dict:
     return {"id": str(m.id), "title": m.filename, "subject": m.subject, "grade": m.grade, "chars": len(m.content or "")}
 
 
-@mcp.tool(annotations={"readOnlyHint": True, "idempotentHint": True})
-def search_materials(query: str, subject: Optional[str] = None) -> dict:
+@guard.tool(mcp, roles=TEACHER + STUDENT)
+def search_materials(query: str, ctx: Context, subject: Optional[str] = None) -> dict:
     """用關鍵字或科目搜尋教材。query 可以是課名（論語選）、課次（第3課）、觀念（一元一次方程式），填 * 列出全部。
     每份教材會附上 matched：在哪幾課找到這個關鍵字。"""
-    q = (query or "").strip()
-    if not q:
-        raise fail(INVALID_PARAMS, "query 不能是空的", "想列出全部教材請填 *")
-    with db_session() as db:
+    with guard.check(ctx), db_session() as db:
+        q = (query or "").strip()
+        if not q:
+            raise fail(INVALID_PARAMS, "query 不能是空的", "想列出全部教材請填 *")
         rows = db.query(MaterialEntity).order_by(MaterialEntity.created_at.desc()).all()
         out = []
         for m in rows:
@@ -53,24 +53,24 @@ def search_materials(query: str, subject: Optional[str] = None) -> dict:
     return {"materials": out, **meta("library", total=len(out))}
 
 
-@mcp.tool(annotations={"readOnlyHint": True, "idempotentHint": True})
-def list_lessons(material_id: str) -> dict:
+@guard.tool(mcp, roles=TEACHER + STUDENT)
+def list_lessons(material_id: str, ctx: Context) -> dict:
     """列出一份教材分成哪幾課（課次、課名、字數），讓 AI 決定要讀哪一課。"""
-    with db_session() as db:
+    with guard.check(ctx), db_session() as db:
         m = load_material(db, material_id)
         lessons = split_lessons(m.content or "")
         return {"material": _summary(m), "lessons": lessons,
                 **meta("library", note="" if lessons else "這份教材沒有「第 N 課」標題，請用觀念關鍵字當 range")}
 
 
-@mcp.tool(annotations={"readOnlyHint": True, "idempotentHint": True})
-def get_material(material_id: str, range: str = "", offset: int = 0, max_chars: int = 6000) -> dict:
+@guard.tool(mcp, roles=TEACHER + STUDENT)
+def get_material(material_id: str, ctx: Context, range: str = "", offset: int = 0, max_chars: int = 6000) -> dict:
     """讀取教材內容。range 填課次、課名或觀念（例如「第3課」「論語選」），只回那部分；留空回整份。
     內容比 max_chars 長時會分頁：truncated 為 true，用 next_offset 再呼叫一次讀下一頁。"""
-    if offset < 0 or max_chars <= 0:
-        raise fail(INVALID_PARAMS, "offset 不能是負數，max_chars 要大於 0")
-    max_chars = min(max_chars, MAX_PAGE)
-    with db_session() as db:
+    with guard.check(ctx), db_session() as db:
+        if offset < 0 or max_chars <= 0:
+            raise fail(INVALID_PARAMS, "offset 不能是負數，max_chars 要大於 0")
+        max_chars = min(max_chars, MAX_PAGE)
         m = load_material(db, material_id)
         text, found, missing = m.content or "", [], []
         if range.strip():
@@ -98,4 +98,6 @@ def material_resource(material_id: str) -> str:
 
 
 if __name__ == "__main__":
+    from .seed import init_db
+    init_db()
     mcp.run()  # stdio

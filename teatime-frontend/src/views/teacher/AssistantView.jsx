@@ -1,16 +1,14 @@
-import React, { useRef, useState, useEffect } from 'react';
-import { Send, Bot, Wrench, ScrollText, ListTree, CheckCircle2, XCircle, Zap, ShieldCheck, Sparkles } from 'lucide-react';
-import { callTool } from '../../mcp/client.js';
-import { MCP_SERVERS, listToolsForRole } from '../../mcp/catalog.js';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
+import { Send, Bot, Wrench, ScrollText, ListTree, CheckCircle2, XCircle, Zap, ShieldCheck, ShieldAlert, Brain, RefreshCw } from 'lucide-react';
+import { getActor, listCapabilities } from '../../mcp/client.js';
+import { MCP_SERVERS, PLANNED_TOOLS } from '../../mcp/catalog.js';
 import { useAuditLog } from '../../mcp/useTool.js';
-import { PageHeader, Btn, ApprovalDialog, fmtDate, fmtTime } from './ui.jsx';
+import { PageHeader, Btn, ApprovalDialog, ErrorBox } from './ui.jsx';
 
-// 老師的 AI 助理：MCP 整合的核心。
-// 流程：tools/list 探索 → 選工具 → tools/call → 整理回答；
-// 會改資料或對外送出的工具，執行前一定先問老師（Elicitation）。
-//
-// 現在是「示範模式」：用簡單的規則代替 LLM 選工具，讓前端流程先跑起來。
-// 之後把 planWithRules() 換成 LLM（Cloudflare Llama 3.3 70B / Claude）回傳的 tool_calls 即可。
+// 老師的 AI 助理：MCP 整合的核心。真正的工作在後端（backend-py/agent/）：
+//   tools/list 探索 → LLM 決定呼叫哪些工具 → 攔截檢查 → tools/call（同一步的工具一起跑）
+//   → 會改資料或對外送出的工具停下來問老師（Elicitation）→ LLM 回答 → System 2 驗證數字和動作
+// 這一頁負責顯示每一步、跳核准視窗。
 
 const EXAMPLES = [
     '誰最需要加強？',
@@ -19,6 +17,18 @@ const EXAMPLES = [
     '哪些家長還沒繳費？',
     '幫林小明排明天晚上 6 點的數學補課',
 ];
+
+async function postJson(url, body) {
+    let res;
+    try {
+        res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } catch {
+        throw new Error('連不到後端，確認 backend-py 有在執行');
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.detail || `後端回應錯誤（HTTP ${res.status}）`);
+    return data;
+}
 
 export default function AssistantView() {
     const [tab, setTab] = useState('chat');
@@ -42,6 +52,17 @@ export default function AssistantView() {
 }
 
 // ---------------- 對話 ----------------
+
+// 核准視窗裡顯示的內容：讓老師看到 AI 到底要做什麼
+function approvalRequest(p) {
+    const previews = {
+        send_line_message: () => p.args.text,
+        create_class: () => `${p.args.subject}・${p.args.title || ''}\n${new Date(p.args.start).toLocaleString('zh-TW', { dateStyle: 'medium', timeStyle: 'short' })} ～ ${new Date(p.args.end).toLocaleTimeString('zh-TW', { timeStyle: 'short' })}`,
+        send_payment_reminder: () => `繳費紀錄 ${p.args.payment_id}（只提醒，不收款）`,
+    };
+    return { server: p.server, tool: p.tool, args: p.args, summary: `AI 想執行 ${p.tool}（${p.reason}），要執行嗎？`, preview: previews[p.tool]?.() };
+}
+
 function Chat() {
     const [messages, setMessages] = useState([
         { role: 'assistant', text: '老師好！我可以幫你查學生成效、看課表、排課、整理繳費狀況。下面有幾個範例可以點。' },
@@ -60,17 +81,23 @@ function Chat() {
         if (!q || busy) return;
         setInput('');
         setBusy(true);
-        const trace = [];
+        const history = messages.filter(m => m.text && !m.error).map(m => ({ role: m.role, content: m.text }));
         const turnId = Date.now();
-        setMessages(m => [...m, { role: 'user', text: q }, { role: 'assistant', id: turnId, text: '', trace, pending: true }]);
-        const update = (patch) => setMessages(m => m.map(x => x.id === turnId ? { ...x, ...patch, trace: [...trace] } : x));
-        const step = (s) => { trace.push(s); update({}); };
+        setMessages(m => [...m, { role: 'user', text: q }, { role: 'assistant', id: turnId, text: '', pending: true }]);
+        const update = (patch) => setMessages(m => m.map(x => x.id === turnId ? { ...x, ...patch } : x));
 
         try {
-            const answer = await runAgent(q, { step, askApproval });
-            update({ text: answer, pending: false });
+            let r = await postJson('/api/agent/chat', { message: q, actor: getActor(), history: history.slice(1) });
+            while (r.status === 'needs_approval') {
+                update({ steps: r.steps });
+                const approved = [];
+                for (const p of r.pending) if (await askApproval(approvalRequest(p))) approved.push(p.id);
+                r = await postJson('/api/agent/approve', { conversation_id: r.conversation_id, approved });
+            }
+            if (r.status === 'error') update({ text: r.error, error: true, steps: r.steps, pending: false });
+            else update({ text: r.answer, steps: r.steps, verification: r.verification, pending: false });
         } catch (e) {
-            update({ text: `抱歉，執行時發生錯誤：${e.message}`, pending: false });
+            update({ text: `抱歉，執行時發生錯誤：${e.message}`, error: true, pending: false });
         } finally {
             setBusy(false);
         }
@@ -82,10 +109,11 @@ function Chat() {
                 {messages.map((m, i) => (
                     <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                         <div className={`max-w-[85%] ${m.role === 'user' ? 'bg-[#8299A8] text-white' : 'bg-[#F4F4F1] text-[#5D5963]'} rounded-2xl px-4 py-2.5`}>
-                            {m.trace?.length > 0 && <Trace steps={m.trace} />}
+                            {m.steps?.length > 0 && <Trace steps={m.steps} />}
                             {m.pending && !m.text ? <span className="text-sm font-sans text-[#B3B0A6]">思考中…</span> : (
-                                <div className="text-sm font-sans whitespace-pre-wrap leading-relaxed">{m.text}</div>
+                                <div className={`text-sm font-sans whitespace-pre-wrap leading-relaxed ${m.error ? 'text-[#BA8781]' : ''}`}>{m.text}</div>
                             )}
+                            {m.verification && <Verification checks={m.verification} />}
                         </div>
                     </div>
                 ))}
@@ -103,9 +131,6 @@ function Chat() {
                            className="flex-1 border border-[#B3B0A6] rounded-lg px-3 py-2 text-sm font-sans focus:outline-none focus:border-[#8299A8]" />
                     <Btn type="submit" disabled={busy}><Send className="w-4 h-4" /></Btn>
                 </form>
-                <div className="text-[11px] font-sans text-[#B3B0A6] mt-1.5 flex items-center gap-1">
-                    <Sparkles className="w-3 h-3" />示範模式：目前用規則選工具，之後換成 LLM 決定要呼叫哪些 MCP 工具。
-                </div>
             </div>
             <ApprovalDialog
                 request={approval}
@@ -116,163 +141,104 @@ function Chat() {
     );
 }
 
+// 執行過程：後端 orchestrator 回傳的每一步
 function Trace({ steps }) {
+    const row = (icon, text, key) => (
+        <div key={key} className="flex items-start gap-1.5 text-[11px] font-mono text-[#8299A8]">{icon}<span className="break-all">{text}</span></div>
+    );
+    const ic = 'w-3 h-3 mt-0.5 flex-shrink-0';
     return (
         <div className="mb-2 space-y-1">
-            {steps.map((s, i) => (
-                <div key={i} className="flex items-start gap-1.5 text-[11px] font-mono text-[#8299A8]">
-                    {s.kind === 'discover' && <ListTree className="w-3 h-3 mt-0.5 flex-shrink-0" />}
-                    {s.kind === 'call' && (s.ok === false ? <XCircle className="w-3 h-3 mt-0.5 flex-shrink-0 text-[#BA8781]" /> : s.ok ? <CheckCircle2 className="w-3 h-3 mt-0.5 flex-shrink-0 text-[#9CB39E]" /> : <Wrench className="w-3 h-3 mt-0.5 flex-shrink-0 animate-pulse" />)}
-                    {s.kind === 'approval' && <ShieldCheck className="w-3 h-3 mt-0.5 flex-shrink-0" />}
-                    {s.kind === 'verify' && <Zap className="w-3 h-3 mt-0.5 flex-shrink-0" />}
-                    <span className="break-all">{s.text}</span>
-                </div>
-            ))}
+            {steps.map((s, i) => {
+                if (s.type === 'llm') return row(<Brain className={ic} />, s.calls.length ? `LLM 決定呼叫：${s.calls.join('、')}` : 'LLM 整理回答', i);
+                if (s.type === 'tool') return row(s.ok ? <CheckCircle2 className={`${ic} text-[#9CB39E]`} /> : <XCircle className={`${ic} text-[#BA8781]`} />,
+                    `tools/call ${s.server}/${s.tool} ${JSON.stringify(s.args)}` +
+                    (s.ok ? ` → ok ${s.cacheHit ? '(cache)' : `${s.ms}ms`}${s.approved ? ' ✔核准' : ''}` : ` → ${s.error?.code} ${s.error?.message}`), i);
+                if (s.type === 'blocked') return row(<ShieldAlert className={`${ic} text-[#BA8781]`} />, `攔截 ${s.tool}：${s.reason}`, i);
+                if (s.type === 'rejected') return row(<ShieldCheck className={ic} />, `老師沒有核准 ${s.server}/${s.tool} → 不執行`, i);
+                if (s.type === 'verify_retry') return row(<Zap className={`${ic} text-[#C9A96E]`} />, `System 2 驗證沒過，請 AI 重寫：${s.problems}`, i);
+                return row(<Wrench className={ic} />, JSON.stringify(s), i);
+            })}
         </div>
     );
 }
 
-// ---------------- Agent ----------------
-async function runAgent(q, { step, askApproval }) {
-    const tools = listToolsForRole('teacher');
-    step({ kind: 'discover', text: `tools/list → 老師可用 ${tools.length} 個工具（${MCP_SERVERS.length} 個 server）` });
-
-    const call = async (server, tool, args, opts) => {
-        const s = { kind: 'call', text: `tools/call ${server}/${tool} ${JSON.stringify(args)}` };
-        step(s);
-        try {
-            const r = await callTool(server, tool, args, opts);
-            s.ok = true;
-            step({ kind: 'verify', text: `  ↳ 成功（資料時間 ${r._meta?.last_updated?.slice(11, 19) || '—'}）` });
-            return r;
-        } catch (e) {
-            s.ok = false;
-            step({ kind: 'verify', text: `  ↳ 錯誤 ${e.code}：${e.message}` });
-            throw e;
-        }
-    };
-
-    const { students } = await call('records', 'list_students', {});
-    const named = students.find(s => q.includes(s.name) || q.includes(s.name.slice(1)));
-
-    // 排課（會改資料 → 要核准）
-    if (/排|補課|加課|約/.test(q)) {
-        if (!named) return '要幫哪一位學生排課呢？請說出學生的名字。';
-        const start = parseWhen(q);
-        const end = new Date(start.getTime() + 90 * 60000);
-        const subject = ['數學', '國文', '社會', '英文'].find(s => q.includes(s)) || named.subjects[0];
-        const args = { student_id: named.id, subject, title: `${subject}補課`, start: start.toISOString(), end: end.toISOString(), mode: 'online' };
-        step({ kind: 'approval', text: 'create_class 會修改課表 → 先詢問老師（Elicitation）' });
-        const ok = await askApproval({ server: 'calendar', tool: 'create_class', args,
-            summary: `AI 想幫 ${named.name} 新增一堂課，要執行嗎？`,
-            preview: `${subject}補課\n${start.toLocaleString('zh-TW', { dateStyle: 'medium', timeStyle: 'short' })}（90 分鐘，線上）` });
-        if (!ok) { step({ kind: 'approval', text: '老師取消 → 不執行' }); return '好的，先不排。'; }
-        try {
-            await call('calendar', 'create_class', args, { approved: true });
-            return `已經幫 ${named.name} 排好 ${fmtDate(args.start)} ${fmtTime(args.start)} 的${subject}補課，星星助教 APP 會提醒他。`;
-        } catch (e) {
-            return `沒有排成功：${e.message}${e.data?.hint ? `\n建議：${e.data.hint}` : ''}`;
-        }
-    }
-
-    // 某位學生的弱點／表現
-    if (named) {
-        const p = await call('records', 'get_student_performance', { student_id: named.id });
-        const r = await call('questions', 'recommend_practice', { student_id: named.id, count: 3 });
-        const trend = { up: '最近在進步', down: '最近有退步', flat: '表現持平', unknown: '紀錄還不夠多' }[p.trend];
-        const weak = p.weakTopics.slice(0, 3).map(w => `${w.topic}（錯 ${w.count} 次）`).join('、') || '沒有明顯的弱點';
-        const lowConf = p._meta.confidence < 0.6 ? `\n（只有 ${p._meta.sample_size} 筆紀錄，判斷僅供參考）` : '';
-        return `${named.name} 平均 ${p.average} 分，${trend}。\n最常錯：${weak}。\n建議下次練習：${r.topics.join('、') || '—'}。${lowConf}`;
-    }
-
-    // 全班誰最需要加強
-    if (/誰|哪位|最需要|加強|全班/.test(q) && !/繳|錢|學費/.test(q)) {
-        const rows = [];
-        for (const s of students) {
-            const p = await call('records', 'get_student_performance', { student_id: s.id });
-            rows.push({ name: s.name, avg: p.average ?? 0, trend: p.trend, top: p.weakTopics[0]?.topic });
-        }
-        rows.sort((a, b) => a.avg - b.avg);
-        const top = rows.slice(0, 2);
-        return `最需要加強的是：\n` + top.map(r => `・${r.name}：平均 ${r.avg} 分，最常錯「${r.top || '—'}」`).join('\n') +
-            `\n\n要我幫他們排補課，或草擬家長報告嗎？`;
-    }
-
-    // 課表
-    if (/課|行事曆|今天|明天|這週|本週/.test(q)) {
-        const from = new Date(); from.setHours(0, 0, 0, 0);
-        const to = new Date(from); to.setDate(to.getDate() + (/今天/.test(q) ? 1 : 7));
-        const { classes } = await call('calendar', 'list_classes', { date_from: from.toISOString(), date_to: to.toISOString() });
-        if (classes.length === 0) return '這段時間沒有排課。';
-        return `共有 ${classes.length} 堂課：\n` + classes.map(c => `・${fmtDate(c.start)} ${fmtTime(c.start)} ${c.studentName}｜${c.subject}・${c.title}`).join('\n');
-    }
-
-    // 繳費
-    if (/繳|錢|學費|費用/.test(q)) {
-        const nm = new Date(); nm.setMonth(nm.getMonth() + 1, 1);
-        const month = `${nm.getFullYear()}-${String(nm.getMonth() + 1).padStart(2, '0')}`;
-        const { payments } = await call('notify', 'list_payment_status', { month });
-        const unpaid = payments.filter(p => p.status !== 'paid');
-        if (unpaid.length === 0) return '大家都繳了！';
-        return `${month} 還沒繳的有 ${unpaid.length} 位：\n` + unpaid.map(p => `・${p.studentName} ${p.amount.toLocaleString()} 元${p.lineLinked ? '' : '（家長未綁 LINE）'}`).join('\n') +
-            '\n\n要提醒的話，到「家長通知 → 繳費提醒」按「傳提醒」，送出前會再請你確認。';
-    }
-
-    return '這個問題我還不知道要用哪個工具。可以問我學生成效、課表、排課或繳費狀況。';
+function Verification({ checks }) {
+    const ok = checks.every(c => c.pass);
+    return (
+        <div className={`mt-2 pt-2 border-t border-[#E8E6E1] text-[11px] font-sans ${ok ? 'text-[#9CB39E]' : 'text-[#BA8781]'}`}>
+            <div className="flex items-center gap-1 font-medium">
+                {ok ? <ShieldCheck className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
+                System 2 驗證：{ok ? '回答裡的數字、學生、動作都對得上工具結果' : '有內容對不上工具結果，請自行確認'}
+            </div>
+            {!ok && checks.filter(c => !c.pass).map(c => <div key={c.rule} className="ml-4">・{c.rule}：{c.detail}</div>)}
+        </div>
+    );
 }
 
-// 很簡單的時間解析（示範用）
-function parseWhen(q) {
-    const d = new Date();
-    if (q.includes('後天')) d.setDate(d.getDate() + 2);
-    else if (q.includes('明天')) d.setDate(d.getDate() + 1);
-    const m = q.match(/(\d{1,2})\s*點/);
-    let h = m ? Number(m[1]) : 19;
-    if (/晚上|下午/.test(q) && h < 12) h += 12;
-    d.setHours(h, 0, 0, 0);
-    return d;
-}
-
-// ---------------- 工具清單 ----------------
+// ---------------- 工具清單（tools/list、resources/list、prompts/list 即時查） ----------------
 function ToolCatalog() {
+    const [caps, setCaps] = useState({});
+    const [error, setError] = useState(null);
+    useEffect(() => {
+        Promise.all(MCP_SERVERS.map(s => listCapabilities(s.id).then(c => [s.id, c])))
+            .then(list => setCaps(Object.fromEntries(list)))
+            .catch(setError);
+    }, []);
+    const roleName = { teacher: '老師', student: '學生', parent: '家長' };
+
     return (
         <div className="flex-1 min-h-0 overflow-auto space-y-4 pb-4">
             <div className="text-sm font-sans text-[#8299A8]">
-                這是 TeaTime 規劃的 {MCP_SERVERS.length} 個 MCP Server。每個工具都有 JSON Schema 和 annotations，
-                AI 用 <code className="font-mono">tools/list</code> 就能自己找到（可發現性，第 6 週）。
+                下面是 {MCP_SERVERS.length} 個 MCP Server 現在回報的能力（每次打開都即時用 <code className="font-mono">tools/list</code> 查，第 6 週可發現性）。
+                誰能用、要不要核准寫在每個工具的 <code className="font-mono">_meta</code>。
             </div>
-            {MCP_SERVERS.map(s => (
-                <div key={s.id} className="morandi-card p-4">
-                    <div className="flex flex-wrap items-center gap-2 mb-1">
-                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: s.color }} />
-                        <span className="font-bold text-[#5D5963]">{s.name}</span>
-                        <span className="text-sm text-[#8299A8]">{s.zh}</span>
+            <ErrorBox error={error} />
+            {MCP_SERVERS.map(s => {
+                const c = caps[s.id];
+                const planned = PLANNED_TOOLS.filter(t => t.server === s.id);
+                return (
+                    <div key={s.id} className="morandi-card p-4">
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: s.color }} />
+                            <span className="font-bold text-[#5D5963]">{s.name}</span>
+                            <span className="text-sm text-[#8299A8]">{s.zh}</span>
+                            <code className="text-[11px] font-mono text-[#B3B0A6]">/api/mcp/{s.id}/mcp</code>
+                        </div>
+                        <div className="text-xs font-sans text-[#B3B0A6] mb-3">{s.purpose}｜給：{s.clients.join('、')}</div>
+                        {!c ? <div className="text-xs text-[#B3B0A6] font-sans">讀取中…</div> : (
+                            <div className="space-y-1.5">
+                                {c.tools.map(t => (
+                                    <div key={t.name} className="flex flex-wrap items-center gap-1.5 text-sm font-sans">
+                                        <code className="font-mono text-[#5D5963] bg-[#F4F4F1] rounded px-1.5">{t.name}</code>
+                                        <span className="text-[#5D5963]/80">{t.description.split('\n')[0]}</span>
+                                        {t.annotations.readOnlyHint && <Tag color="#9CB39E">唯讀</Tag>}
+                                        {t.requiresApproval && <Tag color="#BA8781">需核准</Tag>}
+                                        <Tag color="#8299A8">{t.roles.map(r => roleName[r]).join('/')}</Tag>
+                                    </div>
+                                ))}
+                                {planned.map(t => (
+                                    <div key={t.name} className="flex flex-wrap items-center gap-1.5 text-sm font-sans opacity-60">
+                                        <code className="font-mono text-[#5D5963] bg-[#F4F4F1] rounded px-1.5">{t.name}</code>
+                                        <span className="text-[#5D5963]/80">{t.description}</span><Tag color="#B3B0A6">規劃中</Tag>
+                                    </div>
+                                ))}
+                                {c.resources.map(uri => (
+                                    <div key={uri} className="flex flex-wrap items-center gap-1.5 text-sm font-sans">
+                                        <Tag color="#E5D298">resource</Tag><code className="font-mono text-xs text-[#5D5963]">{uri}</code>
+                                    </div>
+                                ))}
+                                {c.prompts.map(p => (
+                                    <div key={p.name} className="flex flex-wrap items-center gap-1.5 text-sm font-sans">
+                                        <Tag color="#A89BB0">prompt</Tag><code className="font-mono text-xs text-[#5D5963]">{p.name}</code>
+                                        <span className="text-[#5D5963]/80">{p.description}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
-                    <div className="text-xs font-sans text-[#B3B0A6] mb-3">{s.purpose}｜給：{s.clients.join('、')}</div>
-                    <div className="space-y-1.5">
-                        {s.tools.map(t => (
-                            <div key={t.name} className="flex flex-wrap items-center gap-1.5 text-sm font-sans">
-                                <code className="font-mono text-[#5D5963] bg-[#F4F4F1] rounded px-1.5">{t.name}</code>
-                                <span className="text-[#5D5963]/80">{t.description}</span>
-                                {t.annotations?.readOnlyHint && <Tag color="#9CB39E">唯讀</Tag>}
-                                {t.requiresApproval && <Tag color="#BA8781">需核准</Tag>}
-                                {t.planned && <Tag color="#B3B0A6">規劃中</Tag>}
-                                <Tag color="#8299A8">{t.allowedRoles.map(r => ({ teacher: '老師', student: '學生', parent: '家長' }[r])).join('/')}</Tag>
-                            </div>
-                        ))}
-                        {s.resources.map(r => (
-                            <div key={r.uri} className="flex flex-wrap items-center gap-1.5 text-sm font-sans">
-                                <Tag color="#E5D298">resource</Tag><code className="font-mono text-xs text-[#5D5963]">{r.uri}</code><span className="text-[#5D5963]/80">{r.name}</span>
-                            </div>
-                        ))}
-                        {s.prompts.map(p => (
-                            <div key={p.name} className="flex flex-wrap items-center gap-1.5 text-sm font-sans">
-                                <Tag color="#A89BB0">prompt</Tag><code className="font-mono text-xs text-[#5D5963]">{p.name}</code><span className="text-[#5D5963]/80">{p.description}</span>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            ))}
+                );
+            })}
         </div>
     );
 }
@@ -281,32 +247,48 @@ function Tag({ color, children }) {
     return <span className="text-[10px] font-sans rounded-full px-1.5 py-0.5 border" style={{ color, borderColor: color + '66', backgroundColor: color + '14' }}>{children}</span>;
 }
 
-// ---------------- 稽核紀錄 ----------------
+// ---------------- 稽核紀錄：server 端（資料庫）＋ 這個瀏覽器的快取命中 ----------------
 function AuditLog() {
-    const log = useAuditLog();
-    const hits = log.filter(l => l.cacheHit).length;
+    const browserLog = useAuditLog();
+    const [logs, setLogs] = useState(null);
+    const [error, setError] = useState(null);
+    const load = useCallback(() => {
+        fetch('/api/agent/audit?limit=200').then(r => r.json()).then(d => { setLogs(d.logs); setError(null); })
+            .catch(() => setError({ message: '讀不到稽核紀錄，確認後端有在執行' }));
+    }, []);
+    useEffect(load, [load]);
+    const hits = browserLog.filter(l => l.cacheHit).length;
+    const roleName = { teacher: '老師', student: '學生', parent: '家長' };
+
     return (
         <div className="flex-1 min-h-0 morandi-card p-4 overflow-auto">
-            <div className="text-sm font-sans text-[#8299A8] mb-3">
-                每一次 MCP 工具呼叫都會留下紀錄：誰、什麼時候、呼叫什麼、有沒有核准、花多久（第 9 週稽核日誌）。
-                目前共 {log.length} 筆，快取命中 {hits} 筆（第 10 週快取）。
+            <div className="flex items-start justify-between gap-3 mb-3">
+                <div className="text-sm font-sans text-[#8299A8]">
+                    每一次 MCP 工具呼叫，server 都會記下：誰、什麼時候、呼叫什麼、有沒有核准、結果、花多久（第 9 週稽核日誌）。
+                    老師端、星星助教、家長頁、AI 助理的呼叫都在這裡。
+                    這個瀏覽器有 {hits} 次讀取用了快取，沒有送到 server（第 10 週快取）。
+                </div>
+                <Btn variant="ghost" className="!py-1.5 text-xs flex-shrink-0" onClick={load}><RefreshCw className="w-3.5 h-3.5" />重新整理</Btn>
             </div>
-            {log.length === 0 ? <div className="text-sm text-[#B3B0A6] font-sans">還沒有紀錄，到其他頁面操作看看。</div> : (
+            <ErrorBox error={error} />
+            {logs && logs.length === 0 && <div className="text-sm text-[#B3B0A6] font-sans">還沒有紀錄，到其他頁面操作看看。</div>}
+            {logs?.length > 0 && (
                 <table className="w-full text-xs font-mono">
                     <thead>
                         <tr className="text-left text-[#8299A8] border-b border-[#E8E6E1]">
-                            <th className="py-1.5">時間</th><th>角色</th><th>工具</th><th>結果</th><th>ms</th>
+                            <th className="py-1.5">時間</th><th>誰</th><th>工具</th><th>結果</th><th>ms</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {log.map(l => (
-                            <tr key={l.id} className="border-b border-[#F4F4F1] text-[#5D5963]">
-                                <td className="py-1.5">{l.at.slice(11, 19)}</td>
-                                <td>{l.role}</td>
+                        {logs.map(l => (
+                            <tr key={l.id} className="border-b border-[#F4F4F1] text-[#5D5963] align-top">
+                                <td className="py-1.5 whitespace-nowrap">{new Date(l.at).toLocaleTimeString('zh-TW', { hour12: false })}</td>
+                                <td className="whitespace-nowrap">{roleName[l.role] || '?'} {l.actor}</td>
                                 <td className="break-all">{l.server}/{l.tool}</td>
                                 <td>
-                                    {l.ok ? <span className="text-[#9CB39E]">ok{l.cacheHit ? ' (cache)' : ''}{l.approved ? ' ✔核准' : ''}</span>
-                                        : <span className="text-[#BA8781]">{l.code} {l.error}</span>}
+                                    {l.ok ? <span className="text-[#9CB39E]">ok{l.approved ? ' ✔核准' : ''}</span>
+                                        : <span className="text-[#BA8781]">{l.code} {l.detail}</span>}
+                                    {l.ok && l.detail && <div className="text-[10px] text-[#B3B0A6] font-sans">意圖：{l.detail}</div>}
                                 </td>
                                 <td>{l.ms}</td>
                             </tr>
