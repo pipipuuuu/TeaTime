@@ -24,6 +24,27 @@ export const students = [
       parent: { name: '李媽媽', lineLinked: false }, note: '上課容易分心，作業準時' },
 ];
 
+// 老師用「新增學生」送出的邀請。存在瀏覽器的 localStorage（和星星助教 APP 同一個網址，所以學生那邊讀得到），
+// 學生在星星助教的信箱按「接受」後 status 會變成 accepted，兩邊才算連在一起。
+// 之後改成 Learning Records server 的資料表。
+export const INVITES_KEY = 'teatime_invites';
+export function readInvites() {
+    try { return JSON.parse(localStorage.getItem(INVITES_KEY)) || []; } catch { return []; }
+}
+export function writeInvites(list) {
+    try { localStorage.setItem(INVITES_KEY, JSON.stringify(list)); } catch { /* 無痕模式 */ }
+}
+
+// 示範學生（已經連結）加上老師邀請的學生
+export function allStudents() {
+    const invited = readInvites().map(inv => ({
+        id: inv.studentId, name: inv.studentName, grade: inv.grade, school: inv.school || '', subjects: inv.subjects,
+        parent: { name: inv.parentName || '家長', lineLinked: false }, note: '',
+        link: inv.status, invite: inv,
+    }));
+    return [...students.map(s => ({ ...s, link: 'accepted' })), ...invited];
+}
+
 // 每次作業／測驗的紀錄（星星助教寫完會呼叫 record_attempt 寫進來）
 export const attempts = [
     { studentId: 's01', date: iso(-21, 19), subject: '數學', unit: '整數的運算', score: 60, wrongTopics: ['負數乘法'] },

@@ -47,6 +47,8 @@ function writeAudit(entry) {
 // ---------- 唯讀工具快取 ----------
 const cache = new Map();
 const CACHE_TTL_MS = 30_000;
+// 別的視窗（例如星星助教）改了資料時，讓下一次讀取不要用快取
+export function refreshServer(serverId) { invalidate(serverId); }
 function invalidate(serverId) {
     for (const key of cache.keys()) if (key.startsWith(serverId + '/')) cache.delete(key);
 }
@@ -163,7 +165,7 @@ async function transport(serverId, toolName, args) {
 }
 
 const studentOr404 = (id) => {
-    const s = db.students.find(x => x.id === id);
+    const s = db.allStudents().find(x => x.id === id);
     if (!s) throw new McpError(ERR.NOT_FOUND, `找不到學生 ${id}`, { hint: '先呼叫 list_students 取得正確的 student_id' });
     return s;
 };
@@ -189,13 +191,28 @@ const HANDLERS = {
 
     // Learning Records
     'records/list_students': () => ({
-        students: db.students.map(({ id, name, grade, school, subjects }) => ({ id, name, grade, school, subjects })),
+        students: db.allStudents().map(({ id, name, grade, school, subjects, link }) => ({ id, name, grade, school, subjects, link })),
         ...meta('records'),
     }),
     'records/get_student_profile': ({ student_id }) => ({
         student: studentOr404(student_id),
         ...meta('records', { privacy_level: 'restricted_pii', audience: 'teacher_only' }),
     }),
+    'records/invite_student': ({ name, grade = '國一', school = '', subjects = [], parent_name = '', student_account, teacher_name = '老師' }) => {
+        const account = String(student_account).trim().toLowerCase();
+        if (!String(name).trim()) throw new McpError(ERR.INVALID_PARAMS, '缺少學生姓名');
+        const invites = db.readInvites();
+        if (invites.some(i => i.to === account && i.status === 'pending')) {
+            throw new McpError(-32013, `已經邀請過 ${account}，還在等學生回覆`, { hint: '請學生打開星星助教的信箱，按「接受」' });
+        }
+        const invite = {
+            id: 'inv' + Date.now(), studentId: 's' + Date.now(), to: account,
+            studentName: String(name).trim(), grade, school, subjects, parentName: parent_name,
+            teacherName: teacher_name, createdAt: new Date().toISOString(), status: 'pending',
+        };
+        db.writeInvites([...invites, invite]);
+        return { invite, ...meta('records') };
+    },
     'records/get_student_performance': ({ student_id, subject }) => {
         studentOr404(student_id);
         return performance_of(student_id, subject);
@@ -231,7 +248,7 @@ const HANDLERS = {
 
     // Notify
     'notify/list_parents': () => ({
-        parents: db.students.map(s => {
+        parents: db.allStudents().map(s => {
             const sent = db.sentMessages.filter(m => m.studentId === s.id).sort((a, b) => a.at.localeCompare(b.at));
             const unpaid = db.payments.find(p => p.studentId === s.id && p.status !== 'paid');
             return {

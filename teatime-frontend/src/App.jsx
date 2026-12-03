@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { Menu, X, LogOut } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import UploadView from '../components/UploadView';
 import DashboardView from '../components/DashboardView';
@@ -37,6 +37,8 @@ function loadUser() {
     } catch { return null; }
 }
 
+const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 11 ? '早安' : h >= 11 && h < 18 ? '午安' : '晚安'; };
+
 // 不需要內距、要佔滿整個畫面的頁面
 const FULL_BLEED = ['editor', 'template', 'classroom', 'assistant', 'homework'];
 
@@ -46,6 +48,14 @@ function App() {
     const [currentView, setCurrentView] = useState('calendar');
     const [editorExamIds, setEditorExamIds] = useState([]);
     const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+    // 桌機的側欄可以收起來，記住老師上次的選擇
+    const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+        try { return localStorage.getItem('teatime_sidebar_collapsed') === '1'; } catch { return false; }
+    });
+    const toggleSidebar = () => setSidebarCollapsed(v => {
+        try { localStorage.setItem('teatime_sidebar_collapsed', v ? '0' : '1'); } catch { /* 無痕模式 */ }
+        return !v;
+    });
     const [classroom, setClassroom] = useState(null);
     const [reportStudent, setReportStudent] = useState(null);
 
@@ -116,7 +126,8 @@ function App() {
                 fixed md:static z-40 h-full transition-transform duration-300
                 ${mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
             `}>
-                <Sidebar currentView={currentView} setCurrentView={handleNavigation} user={user} onLogout={logout} />
+                <Sidebar currentView={currentView} setCurrentView={handleNavigation}
+                         collapsed={sidebarCollapsed && !mobileSidebarOpen} onToggleCollapse={toggleSidebar} />
             </div>
 
             <div className="flex-1 flex flex-col h-full bg-[#F4F4F1] min-w-0">
@@ -130,14 +141,14 @@ function App() {
                         {mobileSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
                     </button>
 
-                    <h1 className="text-base sm:text-xl font-bold text-[#5D5963] tracking-widest truncate">
-                        <span className="hidden sm:inline">TeaTime 智慧化教育系統・老師端</span>
-                        <span className="sm:hidden">TeaTime.</span>
+                    <h1 className="flex-1 min-w-0 text-base sm:text-xl font-bold text-[#5D5963] tracking-widest truncate">
+                        {greeting()}，{user.name.endsWith('老師') ? user.name : `${user.name}老師`}
                     </h1>
 
-                    <span className="text-xs sm:text-sm text-[#8299A8] border border-[#8299A8] px-3 py-1 rounded-full font-sans flex-shrink-0">
-                        {user.name}
-                    </span>
+                    <button onClick={logout}
+                            className="flex items-center gap-1.5 text-xs sm:text-sm text-[#8299A8] border border-[#8299A8] px-3 py-1.5 rounded-full font-sans flex-shrink-0 hover:bg-[#8299A8] hover:text-white transition-colors">
+                        <LogOut className="w-4 h-4" />登出
+                    </button>
                 </header>
 
                 {/* Main Content */}
@@ -147,7 +158,7 @@ function App() {
                         : currentView === 'assistant' ? 'overflow-hidden p-4 sm:p-6' : 'overflow-auto p-4 sm:p-6'
                 }`} key={currentView}>
                     {currentView === 'calendar' && <CalendarView onStartClass={startClass} />}
-                    {currentView === 'students' && <StudentsView onStartClass={startClass} onDraftReport={draftReport} />}
+                    {currentView === 'students' && <StudentsView onStartClass={startClass} onDraftReport={draftReport} teacherName={user.name} />}
                     {currentView === 'assistant' && <AssistantView />}
                     {currentView === 'parents' && <ParentNotifyView initialStudentId={reportStudent} />}
                     {currentView === 'homework' && <AiTutorView />}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Database, UploadCloud, Layout, Settings, ChevronDown, Sliders, BookOpen, CalendarDays, Users, Bot, MessageCircle, Smartphone, LogOut, ExternalLink, ClipboardList } from 'lucide-react';
+import { Database, UploadCloud, Layout, Settings, ChevronDown, Sliders, BookOpen, CalendarDays, Users, Bot, MessageCircle, Smartphone, ExternalLink, ClipboardList, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { STAR_TUTOR_URL } from '../src/views/LoginView.jsx';
 
 const LS_KEY = 'teatime_export_settings';
@@ -28,7 +28,8 @@ function patchExportField(key, value) {
     } catch {}
 }
 
-export default function Sidebar({ currentView, setCurrentView, user, onLogout }) {
+// collapsed：收起來時只剩圖示（桌機用；手機的側欄是滑出來的，一律展開）
+export default function Sidebar({ currentView, setCurrentView, collapsed = false, onToggleCollapse }) {
     // 老師端：上面是新的「教學管理」，下面是原本的「出題工具」
     const navGroups = [
         { title: '教學管理', items: [
@@ -61,51 +62,68 @@ export default function Sidebar({ currentView, setCurrentView, user, onLogout })
     };
 
     return (
-        <div className="w-64 bg-white border-r border-[#B3B0A6] flex flex-col h-full">
-            {/* Logo */}
-            <div className="h-16 flex items-center justify-center border-b border-[#B3B0A6] flex-shrink-0">
-                <div className="text-2xl font-bold text-[#8299A8]">TeaTime.</div>
+        <div className={`${collapsed ? 'w-16' : 'w-64'} bg-white border-r border-[#B3B0A6] flex flex-col h-full transition-[width] duration-200`}>
+            {/* Logo + 收合按鈕 */}
+            <div className={`h-16 flex items-center border-b border-[#B3B0A6] flex-shrink-0 ${collapsed ? 'justify-center' : 'justify-between pl-6 pr-3'}`}>
+                {!collapsed && <div className="text-2xl font-bold text-[#8299A8]">TeaTime.</div>}
+                {onToggleCollapse && (
+                    <button onClick={onToggleCollapse} title={collapsed ? '展開導覽列' : '收起導覽列'} aria-label={collapsed ? '展開導覽列' : '收起導覽列'}
+                            className="hidden md:flex p-2 rounded-lg text-[#8299A8] hover:bg-[#F4F4F1]">
+                        {collapsed ? <PanelLeftOpen className="w-5 h-5" /> : <PanelLeftClose className="w-5 h-5" />}
+                    </button>
+                )}
             </div>
 
+            {/* 導覽選項和匯出設定放在同一個捲動區塊：螢幕不夠高時一起捲，匯出設定不會被擠到最下面 */}
+            <div className="flex-1 min-h-0 overflow-y-auto">
             {/* Nav */}
-            <nav className="py-4 px-4 space-y-4 overflow-y-auto">
+            <nav className={`py-4 space-y-4 ${collapsed ? 'px-2' : 'px-4'}`}>
                 {navGroups.map(group => (
                     <div key={group.title}>
-                        <div className="px-2 mb-1.5 text-[11px] font-sans tracking-widest text-[#B3B0A6]">{group.title}</div>
+                        {collapsed
+                            ? <div className="mx-2 mb-2 border-t border-[#E8E6E1]" />
+                            : <div className="px-2 mb-1.5 text-[11px] font-sans tracking-widest text-[#B3B0A6]">{group.title}</div>}
                         <div className="space-y-1">
                             {group.items.map(item => (
                                 <button
                                     key={item.id}
                                     onClick={() => setCurrentView(item.id)}
-                                    className={`w-full flex items-center space-x-3 px-4 py-2.5 rounded-lg transition-all duration-300 text-left ${
+                                    title={collapsed ? item.label : undefined}
+                                    aria-label={collapsed ? item.label : undefined}
+                                    className={`w-full flex items-center rounded-lg transition-all duration-300 text-left ${
+                                        collapsed ? 'justify-center py-2.5' : 'space-x-3 px-4 py-2.5'
+                                    } ${
                                         currentView === item.id
                                             ? 'bg-[#8299A8] text-white shadow-[0_0_10px_rgba(130,153,168,0.4)]'
                                             : 'text-[#5D5963] hover:bg-[#F4F4F1]'
                                     }`}
                                 >
                                     <item.icon className="w-5 h-5 flex-shrink-0" />
-                                    <div>
-                                        <div className="font-sans font-medium tracking-wide text-sm">{item.label}</div>
-                                        <div className={`font-sans text-xs mt-0.5 ${currentView === item.id ? 'text-white/70' : 'text-[#B3B0A6]'}`}>
-                                            {item.desc}
+                                    {!collapsed && (
+                                        <div>
+                                            <div className="font-sans font-medium tracking-wide text-sm">{item.label}</div>
+                                            <div className={`font-sans text-xs mt-0.5 ${currentView === item.id ? 'text-white/70' : 'text-[#B3B0A6]'}`}>
+                                                {item.desc}
+                                            </div>
                                         </div>
-                                    </div>
+                                    )}
                                 </button>
                             ))}
                         </div>
                     </div>
                 ))}
-                <a href={STAR_TUTOR_URL} target="_blank" rel="noreferrer"
-                   className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-sans text-[#8299A8] border border-dashed border-[#B3B0A6] hover:bg-[#F4F4F1]">
-                    <Smartphone className="w-4 h-4" />開啟星星助教 APP（學生端）<ExternalLink className="w-3 h-3 ml-auto" />
+                <a href={STAR_TUTOR_URL} target="_blank" rel="noreferrer" title={collapsed ? '開啟星星助教 APP（學生端）' : undefined}
+                   className={`flex items-center gap-2 py-2 rounded-lg text-xs font-sans text-[#8299A8] border border-dashed border-[#B3B0A6] hover:bg-[#F4F4F1] ${collapsed ? 'justify-center' : 'px-4'}`}>
+                    <Smartphone className="w-4 h-4" />
+                    {!collapsed && <>開啟星星助教 APP（學生端）<ExternalLink className="w-3 h-3 ml-auto" /></>}
                 </a>
             </nav>
 
             {/* 分隔線 */}
             <div className="mx-4 border-t border-[#E8E6E1]" />
 
-            {/* 匯出快速設定 */}
-            <div className="px-4 py-3 flex-1 overflow-y-auto">
+            {/* 匯出快速設定（收起來時不顯示） */}
+            <div className={`px-4 py-3 ${collapsed ? 'hidden' : ''}`}>
                 <button
                     onClick={() => setShowExport(v => !v)}
                     className="w-full flex items-center justify-between text-xs font-sans text-[#8299A8] hover:text-[#5D5963] transition-colors py-1"
@@ -176,18 +194,7 @@ export default function Sidebar({ currentView, setCurrentView, user, onLogout })
                     </div>
                 )}
             </div>
-            {/* 登入身分 */}
-            {user && (
-                <div className="border-t border-[#E8E6E1] px-4 py-3 flex items-center justify-between flex-shrink-0">
-                    <div className="min-w-0">
-                        <div className="text-sm font-sans text-[#5D5963] truncate">{user.name}</div>
-                        <div className="text-[11px] font-sans text-[#B3B0A6]">{user.guest ? '訪客模式' : '老師'}</div>
-                    </div>
-                    <button onClick={onLogout} title="登出" className="p-1.5 rounded text-[#B3B0A6] hover:text-[#5D5963] hover:bg-[#F4F4F1]">
-                        <LogOut className="w-4 h-4" />
-                    </button>
-                </div>
-            )}
+            </div>
         </div>
     );
 }

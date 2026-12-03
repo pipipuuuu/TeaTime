@@ -1,6 +1,9 @@
-import React, { useMemo, useState } from 'react';
-import { Video, TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Video, TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail } from 'lucide-react';
+import { callTool, refreshServer } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
+import { INVITES_KEY } from '../../mcp/mockData.js';
+import { STAR_TUTOR_URL } from '../LoginView.jsx';
 import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, fmtDate, fmtTime } from './ui.jsx';
 
 const TREND = {
@@ -11,12 +14,36 @@ const TREND = {
 };
 
 const AVATAR_COLORS = ['#8299A8', '#BA8781', '#9CB39E', '#A89BB0', '#C9A96E'];
+const LINK_BADGE = {
+    pending: { text: '等待學生接受', cls: 'bg-[#E5D298]/40 text-[#9A8540]' },
+    declined: { text: '學生婉拒了', cls: 'bg-[#BA8781]/15 text-[#BA8781]' },
+};
+const SUBJECTS = ['數學', '國文', '英文', '社會', '自然'];
+
+// 給家長的說明：家教老師通常先和家長談上課，順便請家長幫孩子下載星星助教、接受邀請
+function parentGuide(invite) {
+    const url = new URL(STAR_TUTOR_URL, window.location.origin).href;
+    return `${invite.parentName || '家長'}您好，我是${invite.teacherName}。${invite.studentName}之後的課後作業和上課都會用「星星助教」：\n` +
+        `1. 用手機打開 ${url} ，選「加到主畫面」安裝\n` +
+        `2. 用帳號「${invite.to}」註冊或登入（也可以用這個 Email 註冊）\n` +
+        `3. 打開右上角的信箱，接受我的課程邀請\n` +
+        `接受後就能看到上課時間、寫作業，上課時按「加入視訊」就可以了。謝謝！`;
+}
 
 // 上方搜尋，下方每位學生一張卡片；點卡片才進入學生資料
-export default function StudentsView({ onStartClass, onDraftReport }) {
+export default function StudentsView({ onStartClass, onDraftReport, teacherName = '老師' }) {
     const list = useTool('records', 'list_students', {});
     const [selected, setSelected] = useState(null);
     const [q, setQ] = useState('');
+    const [adding, setAdding] = useState(false);
+
+    // 學生在星星助教按「接受」時（同一個瀏覽器的另一個視窗），馬上更新狀態
+    const { reload } = list;
+    useEffect(() => {
+        const onStorage = (e) => { if (e.key === INVITES_KEY) { refreshServer('records'); reload(); } };
+        window.addEventListener('storage', onStorage);
+        return () => window.removeEventListener('storage', onStorage);
+    }, [reload]);
 
     const keyword = q.trim();
     const students = useMemo(() => (list.data?.students || []).filter(s =>
@@ -35,7 +62,9 @@ export default function StudentsView({ onStartClass, onDraftReport }) {
 
     return (
         <div className="max-w-6xl mx-auto">
-            <PageHeader title="管理學生" desc="學生資料、學習成效，從這裡直接開始上課" />
+            <PageHeader title="管理學生" desc="學生資料、學習成效，從這裡直接開始上課">
+                <Btn onClick={() => setAdding(true)}><UserPlus className="w-4 h-4" />新增學生</Btn>
+            </PageHeader>
             <div className="relative mb-4">
                 <Search className="w-4 h-4 absolute left-3 top-3 text-[#B3B0A6]" />
                 <input value={q} onChange={e => setQ(e.target.value)} placeholder="搜尋姓名、年級、學校或科目"
@@ -52,7 +81,10 @@ export default function StudentsView({ onStartClass, onDraftReport }) {
                                 <span className="w-11 h-11 rounded-full flex items-center justify-center text-white font-bold flex-shrink-0"
                                       style={{ backgroundColor: AVATAR_COLORS[i % AVATAR_COLORS.length] }}>{s.name.slice(-1)}</span>
                                 <span className="flex-1 min-w-0">
-                                    <span className="block font-bold text-[#5D5963]">{s.name}</span>
+                                    <span className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-bold text-[#5D5963]">{s.name}</span>
+                                        {LINK_BADGE[s.link] && <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 ${LINK_BADGE[s.link].cls}`}>{LINK_BADGE[s.link].text}</span>}
+                                    </span>
                                     <span className="block text-xs font-sans text-[#8299A8] truncate">{s.grade}{s.school ? `・${s.school}` : ''}</span>
                                     <span className="flex flex-wrap gap-1 mt-1.5">
                                         {s.subjects.map(sub => <span key={sub} className="text-[11px] font-sans bg-[#F4F4F1] text-[#5D5963] rounded-full px-2 py-0.5">{sub}</span>)}
@@ -65,6 +97,105 @@ export default function StudentsView({ onStartClass, onDraftReport }) {
                 </>
             )}
             <div className="mt-3"><ToolBadge server="records" tool="list_students" /></div>
+            {adding && <AddStudent teacherName={teacherName} onClose={() => setAdding(false)} onInvited={reload} />}
+        </div>
+    );
+}
+
+// 新增學生：填資料後寄邀請到學生的星星助教信箱；送出後給一段可以直接傳給家長的說明
+function AddStudent({ teacherName, onClose, onInvited }) {
+    const [f, setF] = useState({ name: '', grade: '國一', school: '', subjects: ['數學'], parent_name: '', student_account: '' });
+    const [error, setError] = useState(null);
+    const [sending, setSending] = useState(false);
+    const [invite, setInvite] = useState(null);
+    const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+    const toggleSubject = (sub) => setF({ ...f, subjects: f.subjects.includes(sub) ? f.subjects.filter(x => x !== sub) : [...f.subjects, sub] });
+
+    const submit = async (e) => {
+        e.preventDefault();
+        if (!f.name.trim() || !f.student_account.trim()) { setError({ message: '請填寫學生姓名和星星助教帳號（或 Email）' }); return; }
+        setSending(true); setError(null);
+        try {
+            const r = await callTool('records', 'invite_student', { ...f, teacher_name: teacherName });
+            setInvite(r.invite);
+            onInvited();
+        } catch (err) { setError(err); }
+        finally { setSending(false); }
+    };
+
+    const input = 'w-full border border-[#B3B0A6] rounded-lg px-3 py-2 font-sans text-sm focus:outline-none focus:border-[#8299A8]';
+    return (
+        <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-4" onClick={onClose}>
+            <div className="morandi-card w-full max-w-md p-5 max-h-[90vh] overflow-auto" onClick={e => e.stopPropagation()}>
+                <div className="flex items-start justify-between mb-4">
+                    <div className="font-bold text-[#5D5963]">{invite ? '邀請已送出' : '新增學生'}</div>
+                    <button onClick={onClose} aria-label="關閉" className="text-[#B3B0A6] hover:text-[#5D5963]"><X className="w-4 h-4" /></button>
+                </div>
+                {invite ? <InviteSent invite={invite} onClose={onClose} /> : (
+                    <form className="space-y-3" onSubmit={submit}>
+                        <div className="grid grid-cols-2 gap-2">
+                            <label className="block text-xs font-sans text-[#8299A8]">學生姓名<input className={input} value={f.name} onChange={set('name')} placeholder="例如：吳小華" /></label>
+                            <label className="block text-xs font-sans text-[#8299A8]">年級
+                                <select className={input} value={f.grade} onChange={set('grade')}>{['國一', '國二', '國三'].map(g => <option key={g}>{g}</option>)}</select>
+                            </label>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                            <label className="block text-xs font-sans text-[#8299A8]">學校（可不填）<input className={input} value={f.school} onChange={set('school')} /></label>
+                            <label className="block text-xs font-sans text-[#8299A8]">家長稱呼（可不填）<input className={input} value={f.parent_name} onChange={set('parent_name')} placeholder="例如：吳媽媽" /></label>
+                        </div>
+                        <div className="text-xs font-sans text-[#8299A8]">上課科目
+                            <div className="flex flex-wrap gap-1.5 mt-1">
+                                {SUBJECTS.map(sub => (
+                                    <button type="button" key={sub} onClick={() => toggleSubject(sub)}
+                                            className={`px-3 py-1 rounded-full text-xs border ${f.subjects.includes(sub) ? 'bg-[#8299A8] border-[#8299A8] text-white' : 'border-[#B3B0A6] text-[#5D5963]'}`}>{sub}</button>
+                                ))}
+                            </div>
+                        </div>
+                        <label className="block text-xs font-sans text-[#8299A8]">學生的星星助教帳號或 Email
+                            <input className={input} value={f.student_account} onChange={set('student_account')} placeholder="例如：xiaohua 或 xiaohua@gmail.com" />
+                        </label>
+                        <p className="text-[11px] font-sans text-[#B3B0A6] flex items-start gap-1">
+                            <Mail className="w-3.5 h-3.5 flex-shrink-0 mt-px" />
+                            邀請會寄到學生的星星助教信箱：「嗨～我是{teacherName}！請加入我的課程」。學生按「接受」後，兩邊才會連在一起。學生還沒有帳號也沒關係，用這個帳號或 Email 註冊後就收得到。
+                        </p>
+                        <ErrorBox error={error} />
+                        <div className="flex justify-end gap-2 pt-1">
+                            <Btn type="button" variant="ghost" onClick={onClose}>取消</Btn>
+                            <Btn type="submit" disabled={sending}><Mail className="w-4 h-4" />{sending ? '送出中…' : '寄出邀請'}</Btn>
+                        </div>
+                        <ToolBadge server="records" tool="invite_student" />
+                    </form>
+                )}
+            </div>
+        </div>
+    );
+}
+
+function InviteSent({ invite, onClose }) {
+    return (
+        <div className="space-y-3">
+            <p className="text-sm font-sans text-[#5D5963]">
+                已寄到「{invite.to}」的星星助教信箱。和家長談上課時，可以把下面這段傳給家長，請他們幫孩子下載星星助教並接受邀請：
+            </p>
+            <GuideBox invite={invite} />
+            <div className="flex justify-end"><Btn onClick={onClose}>完成</Btn></div>
+        </div>
+    );
+}
+
+function GuideBox({ invite }) {
+    const [copied, setCopied] = useState(false);
+    const text = parentGuide(invite);
+    const copy = async () => {
+        try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+        catch { /* 瀏覽器不允許複製時，老師可以自己選取文字 */ }
+    };
+    return (
+        <div>
+            <pre className="whitespace-pre-wrap text-xs font-sans bg-[#F4F4F1] rounded-lg p-3 text-[#5D5963]">{text}</pre>
+            <div className="flex justify-end mt-2">
+                <Btn variant="ghost" className="!py-1.5 text-xs" onClick={copy}>{copied ? <><Check className="w-3.5 h-3.5" />已複製</> : <><Copy className="w-3.5 h-3.5" />複製給家長</>}</Btn>
+            </div>
         </div>
     );
 }
@@ -86,11 +217,22 @@ function StudentDetail({ studentId, onStartClass, onDraftReport }) {
 
     return (
         <div className="space-y-4">
+            {s.invite && s.link !== 'accepted' && (
+                <div className="morandi-card p-5 border-l-4 border-[#E5D298]">
+                    <div className="font-bold text-[#5D5963] mb-1">
+                        {s.link === 'declined' ? `${s.name} 婉拒了邀請` : `邀請已寄到「${s.invite.to}」，等 ${s.name} 在星星助教接受`}
+                    </div>
+                    <p className="text-sm font-sans text-[#8299A8] mb-3">
+                        {s.link === 'declined' ? '可以先和家長確認，再重新新增一次。' : '還沒收到的話，把這段傳給家長，請他們幫孩子下載星星助教並接受邀請：'}
+                    </p>
+                    {s.link !== 'declined' && <GuideBox invite={s.invite} />}
+                </div>
+            )}
             <div className="morandi-card p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                         <div className="text-xl font-bold text-[#5D5963]">{s.name}</div>
-                        <div className="text-sm font-sans text-[#8299A8] mt-0.5">{s.grade}・{s.school}・{s.subjects.join('、')}</div>
+                        <div className="text-sm font-sans text-[#8299A8] mt-0.5">{[s.grade, s.school, s.subjects.join('、')].filter(Boolean).join('・')}</div>
                         <div className="text-xs font-sans text-[#B3B0A6] mt-1">
                             家長：{s.parent.name}（{s.parent.lineLinked ? '已綁定 LINE' : '尚未綁定 LINE'}）
                         </div>

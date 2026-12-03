@@ -39,6 +39,10 @@
   const SUBJECT_COLOR = { 數學: "#3b5bdb", 國文: "#e5484d", 社會: "#2f9e5b", 英文: "#b7791f" };
 
   const K_USER = "star_user", K_ACCOUNTS = "star_accounts", K_NOTIFIED = "star_notified";
+  // 老師在 TeaTime「新增學生」寄來的邀請（和老師端同一個網址，所以讀得到同一份）
+  const K_INVITES = "teatime_invites";
+  // 老師那邊記錄這位學生用的 id：接受邀請後才有；示範學生和訪客直接用自己的 id
+  const sid = (user) => user.studentId || user.id;
   const REMIND_BEFORE_MIN = 10;
 
   const store = {
@@ -123,6 +127,19 @@
   .st-tabs{display:flex;gap:4px;overflow-x:auto}
   .st-tabs button{border:0;background:none;padding:8px 14px;border-radius:999px;font-weight:700;white-space:nowrap;color:var(--muted)}
   .st-tabs button[aria-current="page"]{background:var(--ink);color:#fff}
+  .st-right{display:flex;align-items:center;gap:8px;flex:none}
+  .st-mail{position:relative;width:40px;height:40px;padding:0;border-radius:50%;display:grid;place-items:center;background:var(--panel)}
+  .st-mail svg{width:20px;height:20px}
+  .st-mail[aria-current="page"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .st-mail .badge{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:999px;background:var(--accent);color:#fff;font:800 11px/18px var(--font-round);padding:0 5px}
+  .st-invite-note{display:flex;align-items:center;gap:12px;text-align:left;border-radius:18px;padding:14px 16px;background:#e5ebff;border-color:#b5c3f5;color:#2f46a8}
+  .st-invite-note svg{width:26px;height:26px;flex:none}
+  .st-invite-note b{display:block} .st-invite-note small{font-size:13px;opacity:.85}
+  .st-letter .from{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+  .st-letter .from svg{width:18px;height:18px}
+  .st-letter .when{margin-left:auto}
+  .st-letter.new{border-color:var(--blue)}
+  .st-letter p{color:var(--muted)}
   .st-me{position:relative;flex:none}
   .st-avatar{width:40px;height:40px;padding:0;border-radius:50%;background:var(--blue);border-color:var(--blue);color:#fff;font-weight:900;font-size:16px}
   .st-menu{position:absolute;right:0;top:48px;z-index:20;width:250px;background:var(--panel);border:1.5px solid var(--line);border-radius:16px;padding:16px;display:grid;gap:10px;box-shadow:0 12px 30px rgba(38,38,31,.15)}
@@ -208,6 +225,7 @@
               <label>姓名<input name="name" type="text" autocomplete="name" placeholder="例如：林小明"></label>
               <label>年級<select name="grade"><option>國一</option><option>國二</option><option>國三</option></select></label>`}
             <label>帳號<input name="account" type="text" autocomplete="username" placeholder="請輸入帳號"></label>
+            ${login ? "" : `<label>Email（可不填，老師也可以用 Email 邀請你）<input name="email" type="email" autocomplete="email" placeholder="例如：xiaoming@gmail.com"></label>`}
             <label>密碼<input name="password" type="password" autocomplete="${login ? "current-password" : "new-password"}" placeholder="${login ? "請輸入密碼" : "至少 6 個字"}"></label>
             ${login ? "" : `<label>確認密碼<input name="password2" type="password" autocomplete="new-password" placeholder="再輸入一次密碼"></label>`}
             ${error ? `<div class="err-box">${esc(error)}</div>` : ""}
@@ -225,7 +243,7 @@
       </div>`;
 
     root.querySelector("#stSwitch").addEventListener("click", () => renderAuth(root, login ? "register" : "login"));
-    root.querySelector("#stGuest")?.addEventListener("click", () => signIn({ ...STUDENTS.s01, guest: true }));
+    root.querySelector("#stGuest")?.addEventListener("click", () => signIn({ ...STUDENTS.s01, account: "xiaoming", guest: true }));
     root.querySelector("form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
@@ -235,16 +253,17 @@
       if (login) {
         const acc = accounts.find((a) => a.account === account);
         if (!acc || acc.hash !== await hash(account + ":" + f.password)) return renderAuth(root, mode, "帳號或密碼不正確");
-        return signIn({ id: acc.id, name: acc.name, grade: acc.grade, school: acc.school || "", account: acc.account });
+        return signIn({ id: acc.id, name: acc.name, grade: acc.grade, school: acc.school || "", account: acc.account, email: acc.email || "", studentId: acc.studentId });
       }
       const name = (f.name || "").trim();
       if (!name) return renderAuth(root, mode, "請填寫姓名");
       if (f.password.length < 6) return renderAuth(root, mode, "密碼至少要 6 個字");
       if (f.password !== f.password2) return renderAuth(root, mode, "兩次輸入的密碼不一樣");
       if (accounts.some((a) => a.account === account)) return renderAuth(root, mode, "這個帳號已經有人用了");
-      const acc = { id: "u" + Date.now(), account, name, grade: f.grade, school: "", hash: await hash(account + ":" + f.password) };
+      const email = (f.email || "").trim();
+      const acc = { id: "u" + Date.now(), account, email, name, grade: f.grade, school: "", hash: await hash(account + ":" + f.password) };
       store.set(K_ACCOUNTS, [...accounts, acc]);
-      signIn({ id: acc.id, name, grade: acc.grade, school: "", account });
+      signIn({ id: acc.id, name, grade: acc.grade, school: "", account, email });
     });
   }
 
@@ -253,15 +272,41 @@
 
   /* ======================= shell: nav + profile ======================= */
   const PAGES = [["home", "首頁"], ["stats", "學習分析"], ["calendar", "行事曆"]];
+  const MAIL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>';
+
+  /* ---- 信箱：老師的課程邀請 ---- */
+  function invitesFor(user) {
+    const me = [user.account, user.email].filter(Boolean).map((x) => x.toLowerCase());
+    return store.get(K_INVITES, []).filter((i) => me.includes(i.to)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  function answerInvite(user, id, accept) {
+    const all = store.get(K_INVITES, []);
+    const inv = all.find((i) => i.id === id);
+    if (!inv || inv.status !== "pending") return;
+    inv.status = accept ? "accepted" : "declined";
+    inv.respondedAt = new Date().toISOString();
+    inv.respondedBy = user.account || "";
+    store.set(K_INVITES, all);
+    // 接受後，之後讀課表、成績都用老師那邊記錄這位學生的 id（訪客示範學生本來就有 id，不改）
+    if (accept && !user.guest) {
+      user.studentId = inv.studentId;
+      store.set(K_USER, user);
+      store.set(K_ACCOUNTS, store.get(K_ACCOUNTS, []).map((a) => a.id === user.id ? { ...a, studentId: inv.studentId } : a));
+    }
+    render();
+  }
   let page = "home";
   let month = new Date(); month.setDate(1);
   let picked = new Date();
   let note = "";
 
   function renderShell(root, user) {
+    const pendingCount = invitesFor(user).filter((i) => i.status === "pending").length;
     root.innerHTML = `
       <nav class="st-nav" aria-label="星星助教">
         <div class="st-tabs">${PAGES.map(([id, label]) => `<button type="button" data-page="${id}"${id === page ? ' aria-current="page"' : ""}>${label}</button>`).join("")}</div>
+        <div class="st-right">
+        <button type="button" class="st-mail" id="stMail" aria-label="信箱${pendingCount ? `，${pendingCount} 封新邀請` : ""}"${page === "inbox" ? ' aria-current="page"' : ""}>${MAIL_SVG}${pendingCount ? `<span class="badge">${pendingCount}</span>` : ""}</button>
         <div class="st-me">
           <button type="button" class="st-avatar" id="stAvatar" aria-haspopup="true" aria-expanded="false" aria-label="個人檔案">${esc(user.name.slice(-1))}</button>
           <div class="st-menu" id="stMenu" hidden>
@@ -274,6 +319,7 @@
             <button type="button" id="stLogout">登出</button>
           </div>
         </div>
+        </div>
       </nav>
       <div class="wrap" id="stPage" style="width:100%"></div>`;
 
@@ -282,21 +328,26 @@
     avatar.addEventListener("click", (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; avatar.setAttribute("aria-expanded", String(!menu.hidden)); });
     menu.addEventListener("click", (e) => e.stopPropagation());
     root.querySelector("#stLogout").addEventListener("click", signOut);
+    root.querySelector("#stMail").addEventListener("click", () => { page = "inbox"; render(); window.scrollTo(0, 0); });
 
     const body = root.querySelector("#stPage");
-    ({ home: renderHome, stats: renderStats, calendar: renderCalendar })[page](body, user);
+    ({ home: renderHome, stats: renderStats, calendar: renderCalendar, inbox: renderInbox })[page](body, user);
   }
 
   /* ======================= page 1: home ======================= */
   function renderHome(body, user) {
     const now = new Date();
-    const next = classesOf(user.id).find((c) => endOf(c) > now);
+    const next = classesOf(sid(user)).find((c) => endOf(c) > now);
     const joinable = next && next.mode === "online" && sameDay(next.start, now);
     const todo = homework().filter((h) => h.state === "todo" || h.state === "review");
     const first = user.name.length > 2 ? user.name.slice(-2) : user.name;
+    const newInvites = invitesFor(user).filter((i) => i.status === "pending");
 
     body.innerHTML = `
       <div class="st-hello"><h2>${greeting()}，${esc(first)}！</h2></div>
+      ${newInvites.length ? `
+        <button type="button" class="st-invite-note" id="stOpenInbox">${MAIL_SVG}
+          <span><b>${esc(newInvites[0].teacherName)}邀請你加入課程</b><small>${newInvites.length > 1 ? `還有 ${newInvites.length - 1} 封邀請・` : ""}打開信箱看看</small></span></button>` : ""}
 
       <section class="card">
         <h3>下一堂課</h3>
@@ -335,13 +386,38 @@
       </div>`;
 
     body.querySelector("#stJoin")?.addEventListener("click", () => openClassroom(next, user));
+    body.querySelector("#stOpenInbox")?.addEventListener("click", () => { page = "inbox"; render(); window.scrollTo(0, 0); });
     body.querySelectorAll("[data-hw]").forEach((b) => b.addEventListener("click", () => window.tutorOpenHomework?.(b.dataset.hw)));
     body.querySelector("#stAsk").addEventListener("click", () => { if (!window.tutorOpenAsk?.()) body.querySelector("#stAskHint").hidden = false; });
   }
 
+  /* ======================= inbox ======================= */
+  function renderInbox(body, user) {
+    const list = invitesFor(user);
+    const fmtDate = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${hhmm(d)}`; };
+    body.innerHTML = `
+      <div class="st-hello"><h2>信箱</h2></div>
+      ${list.length ? list.map((i) => `
+        <section class="card st-letter${i.status === "pending" ? " new" : ""}">
+          <div class="from">${MAIL_SVG}<span>${esc(i.teacherName)}</span><span class="when">${fmtDate(i.createdAt)}</span></div>
+          <h3>嗨～我是${esc(i.teacherName)}！請加入我的課程</h3>
+          <p>${esc(i.studentName)}你好！${i.subjects?.length ? `我們要一起上${esc(i.subjects.join("、"))}，` : ""}加入後就可以在星星助教看到上課時間、寫我出的作業，上課時按「加入視訊」就能上課。</p>
+          ${i.status === "pending" ? `
+            <div class="st-actions">
+              <button type="button" class="primary" data-accept="${esc(i.id)}">接受</button>
+              <button type="button" data-decline="${esc(i.id)}">婉拒</button>
+            </div>`
+            : `<span class="chip ${i.status === "accepted" ? "good" : ""}">${i.status === "accepted" ? `✓ 已加入${esc(i.teacherName)}的課程` : "已婉拒"}</span>`}
+        </section>`).join("")
+        : `<section class="card"><div class="empty">信箱是空的。老師寄邀請給你之後，會出現在這裡。</div>
+            <div class="hint" style="text-align:center">老師會用你的帳號「${esc(user.account || "—")}」${user.email ? `或 Email「${esc(user.email)}」` : ""}邀請你</div></section>`}`;
+    body.querySelectorAll("[data-accept]").forEach((b) => b.addEventListener("click", () => answerInvite(user, b.dataset.accept, true)));
+    body.querySelectorAll("[data-decline]").forEach((b) => b.addEventListener("click", () => answerInvite(user, b.dataset.decline, false)));
+  }
+
   /* ======================= page 2: learning analysis ======================= */
   function renderStats(body, user) {
-    const perf = perfOf(user.id);
+    const perf = perfOf(sid(user));
     const hw = homework();
     const counted = hw.filter((h) => h.state !== "upcoming");
     const done = counted.filter((h) => h.state === "done").length;
@@ -471,7 +547,7 @@
 
   /* ======================= page 3: calendar ======================= */
   function renderCalendar(body, user) {
-    const classes = classesOf(user.id);
+    const classes = classesOf(sid(user));
     const canNotify = "Notification" in window;
     const granted = canNotify && Notification.permission === "granted";
     const next = classes.find((c) => endOf(c) > new Date());
@@ -658,7 +734,7 @@
     const user = store.get(K_USER, null);
     document.body.classList.toggle("st-in", !!user);
     if (user) renderShell(root, user); else renderAuth(root, "login");
-    if (user && live.userId !== user.id && !live.loading) loadClasses(user.id);
+    if (user && live.userId !== sid(user) && !live.loading) loadClasses(sid(user));
   }
 
   function init() {
@@ -666,6 +742,8 @@
     style.textContent = css;
     document.head.append(style);
     document.addEventListener("click", () => { const m = document.getElementById("stMenu"); if (m) m.hidden = true; });
+    // 老師在另一個視窗寄出邀請時，信箱馬上更新
+    window.addEventListener("storage", (e) => { if (e.key === K_INVITES) render(); });
     // 從星星助教回到首頁時，重新整理作業完成狀況
     const home = document.getElementById("v-home");
     if (home) new MutationObserver(() => { if (!home.hidden) render(); }).observe(home, { attributes: true, attributeFilter: ["hidden"] });

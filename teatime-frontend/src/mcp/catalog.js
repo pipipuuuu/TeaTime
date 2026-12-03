@@ -51,6 +51,13 @@ export const MCP_SERVERS = [
             { name: 'list_students', description: '列出老師的所有學生（只回基本資料）',
               inputSchema: { type: 'object', properties: {} },
               annotations: { readOnlyHint: true, idempotentHint: true }, allowedRoles: ['teacher'] },
+            { name: 'invite_student', description: '新增學生：寄邀請到學生的星星助教信箱，學生按「接受」後才算加入',
+              inputSchema: { type: 'object', properties: {
+                  name: str('學生姓名'), grade: str('年級'), school: str('學校，可省略'),
+                  subjects: { type: 'array', items: { type: 'string' }, description: '上課科目' },
+                  parent_name: str('家長稱呼，可省略'), student_account: str('學生的星星助教帳號或 Email'), teacher_name: str('老師的名字，會寫在邀請裡'),
+              }, required: ['name', 'student_account'] },
+              annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }, allowedRoles: ['teacher'] },
             { name: 'get_student_profile', description: '取得一位學生的詳細資料',
               inputSchema: { type: 'object', properties: { student_id: str('學生 ID') }, required: ['student_id'] },
               annotations: { readOnlyHint: true, idempotentHint: true }, allowedRoles: ['teacher', 'student'] },
