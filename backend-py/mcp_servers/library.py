@@ -14,7 +14,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from models import MaterialEntity
 from services.range_service import list_lessons as split_lessons, select_range
 
-from .common import INVALID_PARAMS, RANGE_NOT_FOUND, db_session, fail, load_material, meta
+from .common import INVALID_PARAMS, RANGE_NOT_FOUND, db_session, fail, load_material, material_text, meta
 from .security import STUDENT, TEACHER, ToolGuard
 
 MAX_PAGE = 12000  # get_material 一次最多回多少字
@@ -28,7 +28,8 @@ guard = ToolGuard("library")
 
 
 def _summary(m: MaterialEntity) -> dict:
-    return {"id": str(m.id), "title": m.filename, "subject": m.subject, "grade": m.grade, "chars": len(m.content or "")}
+    return {"id": str(m.id), "title": m.filename, "subject": m.subject, "grade": m.grade, "chars": len(m.content or ""),
+            "source": m.source or "upload"}
 
 
 @guard.tool(mcp, roles=TEACHER + STUDENT)
@@ -58,7 +59,7 @@ def list_lessons(material_id: str, ctx: Context) -> dict:
     """列出一份教材分成哪幾課（課次、課名、字數），讓 AI 決定要讀哪一課。"""
     with guard.check(ctx), db_session() as db:
         m = load_material(db, material_id)
-        lessons = split_lessons(m.content or "")
+        lessons = split_lessons(material_text(m))
         return {"material": _summary(m), "lessons": lessons,
                 **meta("library", note="" if lessons else "這份教材沒有「第 N 課」標題，請用觀念關鍵字當 range")}
 
@@ -72,7 +73,7 @@ def get_material(material_id: str, ctx: Context, range: str = "", offset: int = 
             raise fail(INVALID_PARAMS, "offset 不能是負數，max_chars 要大於 0")
         max_chars = min(max_chars, MAX_PAGE)
         m = load_material(db, material_id)
-        text, found, missing = m.content or "", [], []
+        text, found, missing = material_text(m), [], []
         if range.strip():
             r = select_range(text, range)
             if not r.text:
@@ -94,7 +95,7 @@ def get_material(material_id: str, ctx: Context, range: str = "", offset: int = 
 def material_resource(material_id: str) -> str:
     """教材全文（給能讀 resource 的 client，例如 Claude Desktop）。"""
     with db_session() as db:
-        return load_material(db, material_id).content or ""
+        return material_text(load_material(db, material_id))
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ ALREADY_PAID = -32011
 LINE_NOT_LINKED = -32012
 DUPLICATE_INVITE = -32013
 RANGE_NOT_FOUND = -32020
+DRIVE_ONLY = -32021          # 教材在老師的 Google 雲端，後端讀不到內容
 AI_FAILED = -32030
 
 # 台灣沒有日光節約時間，固定 UTC+8。不用 ZoneInfo：Windows 沒有內建時區資料庫，要另外裝 tzdata
@@ -71,6 +72,14 @@ def parse_time(value: str, name: str) -> datetime:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=TAIPEI)
     return dt.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def material_text(m: MaterialEntity) -> str:
+    """教材全文。Google 雲端的教材內容不存在後端，AI 助理讀不到，請老師從頁面上選用。"""
+    if (m.source or "upload") == "drive" and not m.content:
+        raise fail(DRIVE_ONLY, f"「{m.filename}」放在老師的 Google 雲端，內容不存在 TeaTime 後端",
+                   "請老師在出題、上課或發布作業的頁面直接選這份教材，瀏覽器會用老師的授權從雲端讀取")
+    return m.content or ""
 
 
 def load_material(db, material_id: str) -> MaterialEntity:

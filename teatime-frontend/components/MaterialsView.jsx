@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { UploadCloud, Trash2, BookOpen, FileText, Loader, ChevronDown, ChevronUp } from 'lucide-react';
+import { UploadCloud, Trash2, BookOpen, FileText, Loader, ChevronDown, ChevronUp, Cloud, Lock, ExternalLink } from 'lucide-react';
 import { MaterialService } from '../services/api.js';
+import { pickDriveFiles } from '../src/auth/google.js';
 
 const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '物理', '化學', '生物', '歷史', '地理', '公民', '社會'];
 const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
@@ -22,10 +23,18 @@ function MaterialCard({ mat, onDelete, expanded, onToggle }) {
         <div className="bg-white rounded-xl border border-[#E8E6E1] p-4 flex flex-col gap-2">
             <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                    <FileText className="w-4 h-4 text-[#8299A8] flex-shrink-0" />
+                    {mat.source === 'drive'
+                        ? <Cloud className="w-4 h-4 text-[#5B7FA6] flex-shrink-0" />
+                        : <FileText className="w-4 h-4 text-[#8299A8] flex-shrink-0" />}
                     <span className="font-medium text-[#5D5963] text-sm truncate">{mat.filename}</span>
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
+                    {mat.source === 'drive' && (
+                        <a href={`https://drive.google.com/file/d/${encodeURIComponent(mat.driveFileId)}/view`} target="_blank" rel="noreferrer"
+                           className="p-1.5 rounded-lg text-[#B3B0A6] hover:text-[#5B7FA6] hover:bg-[#F4F4F1] transition-colors" title="在 Google 雲端開啟">
+                            <ExternalLink className="w-4 h-4" />
+                        </a>
+                    )}
                     <button
                         onClick={onToggle}
                         className="p-1.5 rounded-lg text-[#B3B0A6] hover:text-[#8299A8] hover:bg-[#F4F4F1] transition-colors"
@@ -44,6 +53,9 @@ function MaterialCard({ mat, onDelete, expanded, onToggle }) {
             </div>
 
             <div className="flex flex-wrap gap-1.5 text-xs">
+                {mat.source === 'drive' && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#5B7FA6]/10 text-[#5B7FA6] font-medium">Google 雲端</span>
+                )}
                 {mat.subject && (
                     <span className="px-2 py-0.5 rounded-full bg-[#8299A8]/10 text-[#8299A8] font-medium">{mat.subject}</span>
                 )}
@@ -61,7 +73,22 @@ function MaterialCard({ mat, onDelete, expanded, onToggle }) {
                 )}
             </div>
 
-            {expanded && mat.contentPreview && (
+            {mat.source === 'drive' && (
+                <p className="text-[11px] text-[#B3B0A6] font-sans">檔案留在你的 Google 雲端，TeaTime 只記檔名；用的時候才讀取，不會存到我們的資料庫。刪除這裡不會刪到雲端上的檔案。</p>
+            )}
+
+            {/* 雲端教材的預覽直接由 Google 顯示（用你瀏覽器登入的 Google 帳號），不經過 TeaTime 的伺服器 */}
+            {expanded && mat.source === 'drive' && (
+                <div className="rounded-lg overflow-hidden border border-[#E8E6E1] bg-[#F4F4F1]">
+                    <iframe title={`預覽：${mat.filename}`} src={`https://drive.google.com/file/d/${encodeURIComponent(mat.driveFileId)}/preview`}
+                            className="w-full h-[70vh] border-0" allow="autoplay" />
+                    <p className="text-[11px] text-[#B3B0A6] font-sans px-3 py-2 bg-white">
+                        看不到的話，按右上角的 <ExternalLink className="w-3 h-3 inline" /> 在 Google 雲端開啟（要用匯入時的那個 Google 帳號）。
+                    </p>
+                </div>
+            )}
+
+            {expanded && mat.source !== 'drive' && mat.contentPreview && (
                 <p className="text-xs text-[#5D5963] bg-[#F4F4F1] rounded-lg p-3 leading-relaxed whitespace-pre-wrap break-words">
                     {mat.contentPreview}{mat.contentLength > 200 ? '…' : ''}
                 </p>
@@ -82,6 +109,23 @@ export default function MaterialsView() {
     const [grade, setGrade]     = useState('');
 
     const fileRef = useRef(null);
+
+    // 從 Google 雲端匯入：打開 Google 的檔案選擇器，選好的檔案只把檔名和檔案 ID 記進教材庫
+    const [importing, setImporting] = useState(false);
+    const importFromDrive = async () => {
+        setImporting(true);
+        setError('');
+        try {
+            const files = await pickDriveFiles();
+            const added = [];
+            for (const f of files) added.push(await MaterialService.addDriveMaterial(f, subject, grade));
+            if (added.length) setMaterials(prev => [...added, ...prev.filter(m => !added.some(a => a.id === m.id))]);
+        } catch (e) {
+            setError(e.message);
+        } finally {
+            setImporting(false);
+        }
+    };
 
     const load = useCallback(async () => {
         try {
@@ -137,12 +181,12 @@ export default function MaterialsView() {
         <div className="max-w-3xl mx-auto space-y-6">
             <div>
                 <h2 className="text-xl font-bold text-[#5D5963] font-sans tracking-wide">教材庫</h2>
-                <p className="text-sm text-[#B3B0A6] font-sans mt-1">上傳課本或講義，出題和 AI 助教都可以直接選取使用。</p>
+                <p className="text-sm text-[#B3B0A6] font-sans mt-1">從 Google 雲端匯入或直接上傳課本、講義，出題、上課和 AI 助教都可以直接選取使用。</p>
             </div>
 
             {/* 上傳區 */}
             <div className="bg-white rounded-xl border border-[#E8E6E1] p-5 space-y-4">
-                <h3 className="text-sm font-semibold text-[#5D5963] font-sans">上傳新教材</h3>
+                <h3 className="text-sm font-semibold text-[#5D5963] font-sans">新增教材</h3>
 
                 <div className="grid grid-cols-2 gap-3">
                     <div>
@@ -167,6 +211,26 @@ export default function MaterialsView() {
                             {GRADE_OPTIONS.map(g => <option key={g}>{g}</option>)}
                         </select>
                     </div>
+                </div>
+
+                {/* 從 Google 雲端匯入（建議）：檔案留在老師自己的雲端 */}
+                <div className="rounded-xl border border-[#5B7FA6]/30 bg-[#5B7FA6]/5 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                        <p className="text-sm text-[#5D5963] font-sans font-medium flex items-center gap-1.5"><Cloud className="w-4 h-4 text-[#5B7FA6]" />從 Google 雲端匯入（建議）</p>
+                        <p className="text-xs text-[#8299A8] font-sans mt-1 flex items-start gap-1">
+                            <Lock className="w-3 h-3 flex-shrink-0 mt-0.5" />
+                            檔案留在你的雲端硬碟，TeaTime 只讀得到你在選擇器裡親手選的檔案，看不到其他東西。支援 PDF、Word、Google 文件。
+                        </p>
+                    </div>
+                    <button onClick={importFromDrive} disabled={importing}
+                            className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#5B7FA6] text-white text-sm font-sans font-medium hover:bg-[#4A6D93] disabled:opacity-60 whitespace-nowrap">
+                        {importing ? <Loader className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />}
+                        {importing ? '匯入中…' : '選擇雲端檔案'}
+                    </button>
+                </div>
+
+                <div className="flex items-center gap-3 text-xs text-[#B3B0A6] font-sans">
+                    <span className="flex-1 border-t border-[#E8E6E1]" />或直接上傳（內容會存在 TeaTime）<span className="flex-1 border-t border-[#E8E6E1]" />
                 </div>
 
                 <div

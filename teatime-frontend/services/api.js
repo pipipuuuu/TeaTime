@@ -171,6 +171,8 @@ export const ExamService = {
     },
 };
 
+const driveTextCache = new Map();
+
 export const MaterialService = {
     listMaterials: async () => {
         const res = await fetch(`${API_BASE_URL}/materials`);
@@ -191,8 +193,32 @@ export const MaterialService = {
         return res.json();
     },
 
+    // Google 雲端的教材：後端只有檔案 ID，內容由瀏覽器用老師的授權下載、交給後端轉成文字（不存），
+    // 讀過的放在這個分頁的記憶體裡，關掉分頁就沒了
     getMaterialContent: async (id) => {
         const res = await fetch(`${API_BASE_URL}/materials/${id}/content`);
+        await handleResponse(res);
+        const m = await res.json();
+        if (m.source !== 'drive') return m;
+        if (!driveTextCache.has(id)) {
+            const { downloadDriveFile } = await import('../src/auth/google.js');
+            const { blob, filename } = await downloadDriveFile(m);
+            const fd = new FormData();
+            fd.append('file', blob, filename);
+            const r = await fetch(`${API_BASE_URL}/materials/extract`, { method: 'POST', body: fd });
+            await handleResponse(r);
+            driveTextCache.set(id, (await r.json()).content || '');
+        }
+        return { ...m, content: driveTextCache.get(id) };
+    },
+
+    // 從 Google 雲端匯入：只把檔名和檔案 ID 記到教材庫
+    addDriveMaterial: async (file, subject = '', grade = '') => {
+        const res = await fetch(`${API_BASE_URL}/materials/drive`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fileId: file.id, name: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes, subject, grade }),
+        });
         await handleResponse(res);
         return res.json();
     },

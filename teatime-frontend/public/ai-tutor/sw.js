@@ -3,7 +3,7 @@
 // - 網頁本身用「先抓網路、失敗才用快取」，這樣改版後學生會拿到新版
 // - 上課提醒的通知由 home.js 呼叫 showNotification 顯示
 
-const CACHE = 'star-tutor-v8';
+const CACHE = 'star-tutor-v12';
 const SHELL = ['./', './index.html', './home.js', './manifest.webmanifest', './star-idle.png', './star-talk.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {

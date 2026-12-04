@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { BookOpen, X } from 'lucide-react';
 import { MaterialService } from '../../services/api.js';
 
-export default function AiTutorView() {
+// open：'new' 直接打開新發布、'history' 直接看發布紀錄（從學生資料的「課後作業」彈窗打開時用）
+export default function AiTutorView({ open = '' }) {
     const [materials, setMaterials]         = useState([]);
     const [selectedId, setSelectedId]       = useState('');
     const [selectedMat, setSelectedMat]     = useState(null);
@@ -88,7 +89,7 @@ export default function AiTutorView() {
 
             <iframe
                 ref={iframeRef}
-                src="/ai-tutor/index.html?mode=teacher"
+                src={`/ai-tutor/index.html?mode=teacher${open ? `&open=${open}` : ''}`}
                 className="flex-1 border-0 w-full"
                 title="課後作業"
                 allow="microphone"

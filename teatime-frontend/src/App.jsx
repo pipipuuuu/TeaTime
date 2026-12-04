@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { forgetGoogleTokens } from './auth/google.js';
 import { Menu, X, LogOut } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import UploadView from '../components/UploadView';
@@ -7,14 +8,12 @@ import TemplateEditorView from '../components/TemplateEditorView';
 import MaterialsView from '../components/MaterialsView';
 import EditorView from './views/EditorView';
 import LoginView from './views/LoginView';
-import RegisterView from './views/RegisterView';
 import CalendarView from './views/teacher/CalendarView';
 import StudentsView from './views/teacher/StudentsView';
 import ClassroomView from './views/teacher/ClassroomView';
 import AssistantView from './views/teacher/AssistantView';
 import ParentNotifyView from './views/teacher/ParentNotifyView';
 import ParentView from './views/parent/ParentView';
-import AiTutorView from './views/AiTutorView';
 import { setActor } from './mcp/client.js';
 
 // 三端架構：
@@ -50,11 +49,11 @@ function loadUser() {
 const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 11 ? '早安' : h >= 11 && h < 18 ? '午安' : '晚安'; };
 
 // 不需要內距、要佔滿整個畫面的頁面
-const FULL_BLEED = ['editor', 'template', 'classroom', 'assistant', 'homework'];
+const FULL_BLEED = ['editor', 'template', 'classroom', 'assistant'];
 
 function App() {
     const [user, setUser] = useState(loadUser);
-    const [authView, setAuthView] = useState('login');
+
     const [currentView, setCurrentView] = useState('calendar');
     const [editorExamIds, setEditorExamIds] = useState([]);
     const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -68,6 +67,8 @@ function App() {
     });
     const [classroom, setClassroom] = useState(null);
     const [reportStudent, setReportStudent] = useState(null);
+    // 從家長報告返回時，要回到哪一位學生的頁面
+    const [studentFocus, setStudentFocus] = useState(null);
 
     const login = (u) => {
         const normalized = { name: u.name || u.username || '老師', role: u.role || 'teacher', guest: !!u.guest,
@@ -79,15 +80,13 @@ function App() {
         setCurrentView('calendar');
     };
     const logout = () => {
+        forgetGoogleTokens(); // 撤銷這個分頁連接過的 Google 日曆、雲端授權，下一位登入的人用不到
         try { sessionStorage.removeItem(SESSION_KEY); } catch { /* 無痕模式 */ }
         setUser(null);
-        setAuthView('login');
     };
 
     if (!user) {
-        return authView === 'register'
-            ? <RegisterView onLogin={login} onGoLogin={() => setAuthView('login')} />
-            : <LoginView onLogin={login} onGoRegister={() => setAuthView('register')} onGuest={(role) => login(GUESTS[role])} />;
+        return <LoginView onLogin={login} onGuest={(role) => login(GUESTS[role])} />;
     }
 
     if (user.role === 'parent') return <ParentView user={user} onLogout={logout} />;
@@ -106,10 +105,15 @@ function App() {
         setReportStudent(studentId);
         setCurrentView('parents');
     };
+    const backToStudent = () => {
+        setStudentFocus(reportStudent);
+        setCurrentView('students');
+    };
 
     const handleNavigation = (view) => {
         if (view === 'editor') setEditorExamIds([]);
         if (view === 'parents') setReportStudent(null);
+        if (view === 'students') setStudentFocus(null);
         setCurrentView(view);
         setMobileSidebarOpen(false);
     };
@@ -170,10 +174,9 @@ function App() {
                         : currentView === 'assistant' ? 'overflow-hidden p-4 sm:p-6' : 'overflow-auto p-4 sm:p-6'
                 }`} key={currentView}>
                     {currentView === 'calendar' && <CalendarView onStartClass={startClass} />}
-                    {currentView === 'students' && <StudentsView onStartClass={startClass} onDraftReport={draftReport} teacherName={user.name} />}
+                    {currentView === 'students' && <StudentsView initialSelected={studentFocus} onStartClass={startClass} onDraftReport={draftReport} teacherName={user.name} />}
                     {currentView === 'assistant' && <AssistantView />}
-                    {currentView === 'parents' && <ParentNotifyView initialStudentId={reportStudent} />}
-                    {currentView === 'homework' && <AiTutorView />}
+                    {currentView === 'parents' && <ParentNotifyView initialStudentId={reportStudent} onBack={backToStudent} />}
                     {currentView === 'materials' && (
                         <MaterialsView />
                     )}

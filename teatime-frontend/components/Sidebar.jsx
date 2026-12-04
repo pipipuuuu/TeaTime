@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Database, UploadCloud, Layout, Settings, ChevronDown, Sliders, BookOpen, CalendarDays, Users, Bot, MessageCircle, Smartphone, ExternalLink, ClipboardList, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Database, UploadCloud, Layout, Settings, ChevronDown, Sliders, BookOpen, CalendarDays, Users, Bot, Smartphone, ExternalLink, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { STAR_TUTOR_URL } from '../src/views/LoginView.jsx';
 
 const LS_KEY = 'teatime_export_settings';
@@ -36,9 +36,7 @@ export default function Sidebar({ currentView, setCurrentView, collapsed = false
             { id: 'calendar',  icon: CalendarDays,  label: '行事曆',     desc: '排課・Google 日曆' },
             { id: 'students',  icon: Users,         label: '管理學生',   desc: '成效・開始上課' },
             { id: 'materials', icon: BookOpen,      label: '教材庫',     desc: '管理課本講義' },
-            { id: 'homework',  icon: ClipboardList, label: '課後作業',   desc: '發布・學生成效' },
             { id: 'assistant', icon: Bot,           label: 'AI 助理',    desc: 'MCP 工具・稽核' },
-            { id: 'parents',   icon: MessageCircle, label: '家長通知',   desc: '成效・繳費提醒' },
         ]},
         { title: '出題工具', items: [
             { id: 'upload',    icon: UploadCloud,   label: '智能出題',   desc: 'AI 命題' },

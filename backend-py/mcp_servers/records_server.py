@@ -262,6 +262,46 @@ def end_class_session(session_id: str, ctx: Context, note: str = "") -> dict:
         return {"session": _session_out(s), "minutes": minutes, **meta("records")}
 
 
+@guard.tool(mcp, roles=TEACHER)
+def list_class_history(student_id: str, ctx: Context, limit: int = 30) -> dict:
+    """這位學生上過的課（新的在前）：排過、已經開始的課，加上實際上課的時間和老師下課時寫的備忘錄。
+    只列這位老師自己的課。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        visible_subjects(db, actor, student_id)
+        if not 1 <= limit <= 200:
+            raise fail(INVALID_PARAMS, "limit 要在 1 到 200 之間")
+        now = utcnow()
+        classes = (db.query(ClassEntity)
+                   .filter(ClassEntity.teacher_id == actor.id, ClassEntity.student_id == student_id,
+                           ClassEntity.start_at <= now).all())
+        sessions = (db.query(ClassSessionEntity)
+                    .filter(ClassSessionEntity.teacher_id == actor.id, ClassSessionEntity.student_id == student_id)
+                    .all())
+        by_class: dict = {}
+        for s in sessions:
+            by_class.setdefault(s.class_id, []).append(s)
+
+        def minutes(s):
+            return max(1, round((s.ended_at - s.started_at).total_seconds() / 60)) if s.ended_at else None
+
+        items = []
+        for c in classes:
+            ss = sorted(by_class.pop(c.id, []), key=lambda s: s.started_at)
+            items.append({"classId": c.id, "subject": c.subject, "title": c.title or c.subject, "mode": c.mode,
+                          "start": iso(c.start_at), "end": iso(c.end_at), "held": bool(ss),
+                          "minutes": sum(minutes(s) or 0 for s in ss) or None,
+                          "note": "\n".join(s.note for s in ss if s.note)})
+        # 沒有排課、直接按「開始上課」的紀錄（或提早開始上的課）
+        for s in (x for v in by_class.values() for x in v):
+            c = db.get(ClassEntity, s.class_id) if s.class_id else None
+            items.append({"classId": s.class_id, "subject": c.subject if c else "",
+                          "title": (c.title or c.subject) if c else "臨時上課", "mode": "online",
+                          "start": iso(s.started_at), "end": iso(s.ended_at or s.started_at), "held": True,
+                          "minutes": minutes(s), "note": s.note or ""})
+        items.sort(key=lambda x: x["start"], reverse=True)
+        return {"classes": items[:limit], "total": len(items), **meta("records", **PII)}
+
+
 # ---------- Prompt（第 5 週：可重複使用的提示範本） ----------
 
 @mcp.prompt()

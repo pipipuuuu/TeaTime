@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Video, TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail } from 'lucide-react';
-import { callTool, refreshServer } from '../../mcp/client.js';
+import { Video, TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen } from 'lucide-react';
+import { callTool, refreshServer, getActor } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { STAR_TUTOR_URL } from '../LoginView.jsx';
-import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, fmtDate, fmtTime } from './ui.jsx';
+import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, ApprovalDialog, fmtDate, fmtTime } from './ui.jsx';
+import NewClassForm from './NewClassForm.jsx';
+import AiTutorView from '../AiTutorView.jsx';
 
 const TREND = {
     up: { icon: TrendingUp, text: '進步中', color: '#9CB39E' },
@@ -30,9 +32,9 @@ function parentGuide(invite) {
 }
 
 // 上方搜尋，下方每位學生一張卡片；點卡片才進入學生資料
-export default function StudentsView({ onStartClass, onDraftReport, teacherName = '老師' }) {
+export default function StudentsView({ initialSelected = null, onStartClass, onDraftReport, teacherName = '老師' }) {
     const list = useTool('records', 'list_students', {});
-    const [selected, setSelected] = useState(null);
+    const [selected, setSelected] = useState(initialSelected);
     const [q, setQ] = useState('');
     const [adding, setAdding] = useState(false);
 
@@ -199,19 +201,12 @@ function GuideBox({ invite }) {
     );
 }
 
+// 學生資料：第一排個人資料、排課；第二排 AI 分析、課後作業；最下面學習進度
 function StudentDetail({ studentId, onStartClass, onDraftReport }) {
     // 還沒接受邀請的學生只有邀請 ID（inv 開頭），還沒有成績和課表
     const linked = !studentId.startsWith('inv');
     const profile = useTool('records', 'get_student_profile', { student_id: studentId });
-    const perf = useTool('records', 'get_student_performance', linked ? { student_id: studentId } : null);
-    const practice = useTool('questions', 'recommend_practice', linked ? { student_id: studentId, count: 3 } : null);
-    const range = useMemo(() => ({ date_from: new Date().toISOString(), date_to: new Date(Date.now() + 14 * 86400_000).toISOString(), student_id: studentId }), [studentId]);
-    const upcoming = useTool('calendar', 'list_classes', linked ? range : null);
-
     const s = profile.data?.student;
-    const p = perf.data;
-    const trend = TREND[p?.trend || 'unknown'];
-    const nextClass = upcoming.data?.classes?.[0];
 
     if (profile.loading && !s) return <div className="morandi-card p-6"><Loading /></div>;
     if (profile.error) return <div className="morandi-card p-6"><ErrorBox error={profile.error} /></div>;
@@ -229,97 +224,344 @@ function StudentDetail({ studentId, onStartClass, onDraftReport }) {
                     {s.link !== 'declined' && <GuideBox invite={s.invite} />}
                 </div>
             )}
-            <div className="morandi-card p-5">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                        <div className="text-xl font-bold text-[#5D5963]">{s.name}</div>
-                        <div className="text-sm font-sans text-[#8299A8] mt-0.5">{[s.grade, s.school, s.subjects.join('、')].filter(Boolean).join('・')}</div>
-                        <div className="text-xs font-sans text-[#B3B0A6] mt-1">
-                            家長：{s.parent.name}（{s.parent.lineLinked ? '已綁定 LINE' : '尚未綁定 LINE'}）
-                        </div>
-                        {s.note && <div className="text-sm font-sans text-[#5D5963] mt-2 bg-[#F4F4F1] rounded px-2 py-1 inline-block">備註：{s.note}</div>}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <ProfileCard s={s} linked={linked} privacy={profile.data?._meta?.privacy_level} onDraftReport={() => onDraftReport(studentId)} />
+                <ScheduleCard s={s} linked={linked} onStartClass={onStartClass} />
+            </div>
+            {linked ? (
+                <>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <AiAnalysisCard s={s} />
+                        <HomeworkCard />
                     </div>
-                    {linked && <div className="flex flex-wrap gap-2">
-                        <Btn variant="ghost" onClick={() => onDraftReport(studentId)}><MessageCircle className="w-4 h-4" />家長報告</Btn>
-                        <Btn variant="green" onClick={() => onStartClass({ studentId, classId: nextClass?.id, materialId: nextClass?.materialId })}>
-                            <Video className="w-4 h-4" />開始上課
-                        </Btn>
-                    </div>}
+                    <ProgressCard studentId={studentId} />
+                </>
+            ) : (
+                <div className="morandi-card p-5 text-sm font-sans text-[#B3B0A6] text-center">學生接受邀請後，這裡會出現 AI 分析和學習進度。</div>
+            )}
+        </div>
+    );
+}
+
+function CardTitle({ children, right }) {
+    return (
+        <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="font-bold text-[#5D5963]">{children}</div>
+            {right}
+        </div>
+    );
+}
+
+function ProfileCard({ s, linked, privacy, onDraftReport }) {
+    const row = 'grid grid-cols-[4rem_1fr] gap-2 items-start text-sm font-sans';
+    return (
+        <div className="morandi-card p-5">
+            <CardTitle>學生資料</CardTitle>
+            <div className="text-2xl font-bold text-[#5D5963] mb-3">{s.name}</div>
+            <div className="space-y-2.5">
+                <div className={row}><span className="text-[#8299A8]">年級</span><span className="text-[#5D5963]">{s.grade || '—'}</span></div>
+                <div className={row}><span className="text-[#8299A8]">學校</span><span className="text-[#5D5963]">{s.school || '—'}</span></div>
+                <div className={row}><span className="text-[#8299A8]">科目</span>
+                    <span className="flex flex-wrap gap-1">{s.subjects.map(sub => <span key={sub} className="text-xs bg-[#F4F4F1] text-[#5D5963] rounded-full px-2 py-0.5">{sub}</span>)}</span>
                 </div>
-                <div className="mt-3 flex items-center gap-1 text-[11px] font-sans text-[#B3B0A6]">
-                    <Info className="w-3 h-3" />這份資料標記為 {profile.data?._meta?.privacy_level}，只給老師看（第 6 週 _meta 範例 3）
+                <div className={row}><span className="text-[#8299A8] pt-1.5">家長</span>
+                    <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-[#5D5963]">{s.parent.name}<span className="text-xs text-[#B3B0A6] ml-1">（{s.parent.lineLinked ? '已綁定 LINE' : '尚未綁定 LINE'}）</span></span>
+                        {linked && <Btn variant="ghost" className="!py-1 !px-2.5 text-xs" onClick={onDraftReport}><MessageCircle className="w-3.5 h-3.5" />家長報告</Btn>}
+                    </span>
                 </div>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="morandi-card p-4">
-                    <div className="text-xs font-sans text-[#8299A8] mb-1">平均分數</div>
-                    <div className="text-3xl font-bold text-[#5D5963]">{p?.average ?? '—'}</div>
-                    <div className="flex items-center gap-1 text-sm font-sans mt-1" style={{ color: trend.color }}>
-                        <trend.icon className="w-4 h-4" />{trend.text}
-                    </div>
-                    {p?._meta && <div className="text-[11px] font-sans text-[#B3B0A6] mt-2">可信度 {Math.round(p._meta.confidence * 100)}%（{p._meta.sample_size ?? 0} 筆紀錄）</div>}
+            {privacy && (
+                <div className="mt-4 flex items-center gap-1 text-[11px] font-sans text-[#B3B0A6]">
+                    <Info className="w-3 h-3" />這份資料標記為 {privacy}，只給老師看（第 6 週 _meta 範例 3）
                 </div>
-                <div className="morandi-card p-4">
-                    <div className="text-xs font-sans text-[#8299A8] mb-2">最常錯的觀念</div>
-                    {(p?.weakTopics || []).length === 0 ? <div className="text-sm text-[#B3B0A6] font-sans">沒有錯題紀錄</div> : (
-                        <div className="flex flex-wrap gap-1.5">
+            )}
+        </div>
+    );
+}
+
+// 排課：列出接下來兩週的課，可以直接上課，也可以幫這位學生新增課程
+function ScheduleCard({ s, linked, onStartClass }) {
+    const range = useMemo(() => ({ date_from: new Date().toISOString(), date_to: new Date(Date.now() + 14 * 86400_000).toISOString(), student_id: s.id }), [s.id]);
+    const upcoming = useTool('calendar', 'list_classes', linked ? range : null);
+    const [form, setForm] = useState(false);
+    const [approval, setApproval] = useState(null);
+    const [notice, setNotice] = useState(null);
+    const [history, setHistory] = useState(false);
+
+    const create = async () => {
+        const req = approval;
+        setApproval(null);
+        try {
+            await callTool('calendar', 'create_class', req.args, { approved: true });
+            setNotice({ ok: true, text: '已新增課程，學生的星星助教會收到上課提醒' });
+            setForm(false);
+            upcoming.reload();
+        } catch (e) { setNotice({ error: e }); }
+    };
+
+    const classes = upcoming.data?.classes || [];
+    return (
+        <div className="morandi-card p-5">
+            <CardTitle right={linked && (
+                <span className="flex gap-2">
+                    <Btn variant="ghost" className="!py-1.5 text-xs" onClick={() => setHistory(true)}><History className="w-3.5 h-3.5" />上過的課</Btn>
+                    <Btn className="!py-1.5 text-xs" onClick={() => { setNotice(null); setForm(true); }}><Plus className="w-3.5 h-3.5" />新增課程</Btn>
+                </span>
+            )}>
+                排課
+            </CardTitle>
+            {!linked ? <div className="text-sm font-sans text-[#B3B0A6]">學生接受邀請後才能排課。</div> : (
+                <>
+                    {notice && (notice.error ? <ErrorBox error={notice.error} /> :
+                        <div className="text-sm font-sans rounded-lg px-3 py-2 mb-3 bg-[#9CB39E]/10 border border-[#9CB39E]/40 text-[#5D5963]">{notice.text}</div>)}
+                    <ErrorBox error={upcoming.error} />
+                    {upcoming.loading && !upcoming.data ? <Loading /> : classes.length === 0 ? (
+                        <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">兩週內沒有排課</div>
+                    ) : (
+                        <ul className="space-y-2">
+                            {classes.map(c => (
+                                <li key={c.id} className="flex items-center gap-3 rounded-lg border border-[#E8E6E1] px-3 py-2">
+                                    <CalendarDays className="w-4 h-4 text-[#8299A8] flex-shrink-0" />
+                                    <span className="flex-1 min-w-0 text-sm font-sans">
+                                        <span className="block text-[#5D5963] font-medium">{fmtDate(c.start)} {fmtTime(c.start)}–{fmtTime(c.end)}</span>
+                                        <span className="block text-xs text-[#8299A8] truncate">{c.subject}・{c.title}・{c.mode === 'online' ? '線上' : '實體'}</span>
+                                    </span>
+                                    {c.mode === 'online'
+                                        ? <Btn variant="green" className="!py-1 !px-2.5 text-xs" onClick={() => onStartClass({ studentId: s.id, classId: c.id, materialId: c.materialId })}><Video className="w-3.5 h-3.5" />上課</Btn>
+                                        : <MapPin className="w-4 h-4 text-[#B3B0A6]" />}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    <div className="mt-3"><ToolBadge server="calendar" tool="list_classes" /></div>
+                </>
+            )}
+            {form && (
+                <NewClassForm student={s} onCancel={() => setForm(false)} onSubmit={(args, material) => setApproval({
+                    server: 'calendar', tool: 'create_class', args,
+                    summary: `幫 ${s.name} 新增一堂課，學生的星星助教 APP 會收到上課提醒。`,
+                    preview: `${args.subject}・${args.title}\n${new Date(args.start).toLocaleString('zh-TW')} – ${fmtTime(args.end)}` +
+                        (material ? `\n教材：${material.filename}` : ''),
+                })} />
+            )}
+            <ApprovalDialog request={approval} onApprove={create} onCancel={() => setApproval(null)} />
+            {history && <ClassHistory s={s} onClose={() => setHistory(false)} />}
+        </div>
+    );
+}
+
+// 上過的課：每堂課的時間、實際上了多久，和老師下課時寫的備忘錄
+function ClassHistory({ s, onClose }) {
+    const { data, error, loading } = useTool('records', 'list_class_history', { student_id: s.id, limit: 50 });
+    const list = data?.classes || [];
+    return (
+        <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-4" onClick={onClose}>
+            <div className="morandi-card w-full max-w-lg p-5 max-h-[85vh] flex flex-col" onClick={e => e.stopPropagation()}>
+                <div className="flex items-start justify-between mb-4">
+                    <div>
+                        <div className="font-bold text-[#5D5963]">{s.name} 上過的課</div>
+                        {data && <div className="text-xs font-sans text-[#8299A8]">共 {data.total} 堂</div>}
+                    </div>
+                    <button onClick={onClose} aria-label="關閉" className="text-[#B3B0A6] hover:text-[#5D5963]"><X className="w-4 h-4" /></button>
+                </div>
+                <div className="flex-1 min-h-0 overflow-auto space-y-2.5">
+                    <ErrorBox error={error} />
+                    {loading && !data ? <Loading /> : list.length === 0 ? (
+                        <div className="text-sm font-sans text-[#B3B0A6] py-8 text-center">還沒有上過課</div>
+                    ) : list.map((c, i) => (
+                        <div key={(c.classId || '') + i} className="rounded-lg border border-[#E8E6E1] p-3">
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                    <div className="text-sm font-sans font-medium text-[#5D5963]">{fmtDate(c.start)} {fmtTime(c.start)}–{fmtTime(c.end)}</div>
+                                    <div className="text-xs font-sans text-[#8299A8] truncate">{[c.subject, c.title, c.mode === 'offline' ? '實體' : '線上'].filter(Boolean).join('・')}</div>
+                                </div>
+                                {c.held
+                                    ? <span className="flex items-center gap-1 text-[11px] font-sans bg-[#9CB39E]/20 text-[#5E8A62] rounded-full px-2 py-0.5 flex-shrink-0"><Clock className="w-3 h-3" />{c.minutes ? `上了 ${c.minutes} 分鐘` : '上課中'}</span>
+                                    : <span className="text-[11px] font-sans bg-[#F4F4F1] text-[#B3B0A6] rounded-full px-2 py-0.5 flex-shrink-0">{c.mode === 'offline' ? '實體課' : '沒有上課紀錄'}</span>}
+                            </div>
+                            {c.note ? (
+                                <div className="mt-2 flex gap-1.5 rounded-lg bg-[#F4F4F1] px-3 py-2 text-sm font-sans text-[#5D5963] whitespace-pre-wrap">
+                                    <NotebookPen className="w-3.5 h-3.5 text-[#8299A8] flex-shrink-0 mt-0.5" />{c.note}
+                                </div>
+                            ) : c.held && <div className="mt-2 text-xs font-sans text-[#B3B0A6]">這堂課沒有寫備忘錄</div>}
+                        </div>
+                    ))}
+                </div>
+                <div className="mt-3"><ToolBadge server="records" tool="list_class_history" /></div>
+            </div>
+        </div>
+    );
+}
+
+// AI 分析：交給後端的 AI 助理，它會用 MCP 工具讀這位學生的成績和錯題，再寫成給老師看的分析
+async function postJson(url, body) {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+    if (!res) throw new Error('連不到後端，確認 backend-py 有在執行');
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.detail || `後端回應錯誤（HTTP ${res.status}）`);
+    return data;
+}
+
+function AiAnalysisCard({ s }) {
+    const key = `teatime_ai_analysis_${s.id}`;
+    const [result, setResult] = useState(() => { try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; } });
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState(null);
+
+    const analyze = async () => {
+        setBusy(true); setError(null);
+        try {
+            const r = await postJson('/api/agent/chat', {
+                actor: getActor(),
+                message: `請分析學生「${s.name}」（student_id：${s.id}）最近的學習成效：整體表現和趨勢、最常錯的觀念、下次上課建議加強什麼。` +
+                    '只讀資料，不要傳訊息、不要新增或修改任何資料。用條列、簡短的繁體中文回答。',
+            });
+            if (r.status === 'error') throw new Error(r.error);
+            const out = { text: r.answer || '（AI 沒有回覆內容）', at: new Date().toISOString() };
+            setResult(out);
+            try { sessionStorage.setItem(key, JSON.stringify(out)); } catch { /* 無痕模式 */ }
+        } catch (e) { setError({ message: e.message }); }
+        finally { setBusy(false); }
+    };
+
+    return (
+        <div className="morandi-card p-5">
+            <CardTitle right={<Btn variant="ghost" className="!py-1.5 text-xs" disabled={busy} onClick={analyze}><Sparkles className="w-3.5 h-3.5" />{busy ? '分析中…' : result ? '重新分析' : '產生分析'}</Btn>}>
+                AI 分析學生成效
+            </CardTitle>
+            <ErrorBox error={error} />
+            {busy && !result ? <Loading text="AI 正在讀取成績和錯題…" /> : result ? (
+                <>
+                    <div className="text-sm font-sans text-[#5D5963] whitespace-pre-wrap leading-relaxed">{result.text}</div>
+                    <div className="text-[11px] font-sans text-[#B3B0A6] mt-3">{new Date(result.at).toLocaleString('zh-TW')} 產生・AI 助理透過 MCP 讀取學習紀錄，僅供參考</div>
+                </>
+            ) : (
+                <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">按「產生分析」，AI 會整理這位學生的表現和下次上課建議。</div>
+            )}
+        </div>
+    );
+}
+
+// 課後作業：讀星星助教存的作業（tutor2.assignments，和 TeaTime 同一個網址所以讀得到）
+// 目前作業還沒有分學生，發布一份所有學生都會看到；之後搬到 Learning Records server 再改成每位學生自己的
+const HW_STATUS = { upcoming: ['還沒開始', 'bg-[#8299A8]/15 text-[#8299A8]'], active: ['進行中', 'bg-[#9CB39E]/20 text-[#5E8A62]'], ended: ['已結束', 'bg-[#F4F4F1] text-[#B3B0A6]'] };
+function readJson(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch { return []; } }
+
+function HomeworkCard() {
+    const [open, setOpen] = useState(null); // 'new' | 'history'
+    const [, refresh] = useState(0);
+    const close = () => { setOpen(null); refresh(n => n + 1); }; // 關掉時重新讀一次，剛發布的作業就會出現
+    const now = Date.now();
+    const subs = readJson('tutor2.submissions');
+    const list = readJson('tutor2.assignments').slice().sort((a, b) => b.start - a.start).slice(0, 5).map(a => {
+        const sub = subs.find(x => x.assignmentId === a.id);
+        return { a, sub, status: now < a.start ? 'upcoming' : now <= a.end ? 'active' : 'ended' };
+    });
+    return (
+        <div className="morandi-card p-5">
+            <CardTitle right={<Btn className="!py-1.5 text-xs" onClick={() => setOpen('new')}><Plus className="w-3.5 h-3.5" />發布新作業</Btn>}>課後作業</CardTitle>
+            {list.length === 0 ? (
+                <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">還沒有發布過作業</div>
+            ) : (
+                <ul className="space-y-2">
+                    {list.map(({ a, sub, status }) => (
+                        <li key={a.id} className="flex items-center gap-3 rounded-lg border border-[#E8E6E1] px-3 py-2">
+                            <ClipboardList className="w-4 h-4 text-[#8299A8] flex-shrink-0" />
+                            <span className="flex-1 min-w-0 text-sm font-sans">
+                                <span className="block text-[#5D5963] font-medium truncate">{a.subject}｜{a.title}</span>
+                                <span className="block text-xs text-[#8299A8]">
+                                    {fmtDate(new Date(a.start).toISOString())} – {fmtDate(new Date(a.end).toISOString())}
+                                    {sub ? `・答對 ${sub.score} / ${sub.results.length} 題${sub.done ? '・已完成' : '・複習中'}` : status !== 'upcoming' ? '・還沒寫' : ''}
+                                </span>
+                            </span>
+                            <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${HW_STATUS[status][1]}`}>{HW_STATUS[status][0]}</span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+            <div className="flex justify-between items-center mt-3">
+                <span className="text-[11px] font-sans text-[#B3B0A6]">目前作業發給所有學生，之後改成每位學生自己的</span>
+                {list.length > 0 && <button onClick={() => setOpen('history')} className="text-xs font-sans text-[#8299A8] hover:underline">看全部發布紀錄</button>}
+            </div>
+            {open && (
+                <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-2 sm:p-6" onClick={close}>
+                    <div className="morandi-card w-full max-w-5xl h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between px-4 py-3 border-b border-[#E8E6E1] flex-shrink-0">
+                            <div className="font-bold text-[#5D5963]">{open === 'history' ? '發布紀錄' : '發布作業'}</div>
+                            <button onClick={close} aria-label="關閉" className="text-[#B3B0A6] hover:text-[#5D5963]"><X className="w-5 h-5" /></button>
+                        </div>
+                        <div className="flex-1 min-h-0"><AiTutorView open={open} /></div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+function ProgressCard({ studentId }) {
+    const perf = useTool('records', 'get_student_performance', { student_id: studentId });
+    const practice = useTool('questions', 'recommend_practice', { student_id: studentId, count: 3 });
+    const p = perf.data;
+    const trend = TREND[p?.trend || 'unknown'];
+
+    return (
+        <div className="morandi-card p-5">
+            <CardTitle right={<ToolBadge server="records" tool="get_student_performance" />}>學習進度</CardTitle>
+            <ErrorBox error={perf.error} />
+            {perf.loading && !p ? <Loading /> : (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div>
+                    <div className="flex items-end gap-3 mb-4">
+                        <div className="text-4xl font-bold text-[#5D5963]">{p?.average ?? '—'}</div>
+                        <div className="pb-1">
+                            <div className="flex items-center gap-1 text-sm font-sans" style={{ color: trend.color }}><trend.icon className="w-4 h-4" />{trend.text}</div>
+                            {p?._meta && <div className="text-[11px] font-sans text-[#B3B0A6]">平均分數・可信度 {Math.round(p._meta.confidence * 100)}%（{p._meta.sample_size ?? 0} 筆紀錄）</div>}
+                        </div>
+                    </div>
+
+                    <div className="text-xs font-sans text-[#8299A8] mb-1.5">最常錯的觀念</div>
+                    {(p?.weakTopics || []).length === 0 ? <div className="text-sm text-[#B3B0A6] font-sans mb-4">沒有錯題紀錄</div> : (
+                        <div className="flex flex-wrap gap-1.5 mb-4">
                             {p.weakTopics.slice(0, 5).map(w => (
                                 <span key={w.topic} className="text-xs font-sans bg-[#BA8781]/10 text-[#BA8781] border border-[#BA8781]/30 rounded-full px-2 py-0.5">{w.topic} ×{w.count}</span>
                             ))}
                         </div>
                     )}
-                </div>
-                <div className="morandi-card p-4">
-                    <div className="text-xs font-sans text-[#8299A8] mb-2">下一堂課</div>
-                    {nextClass ? (
-                        <div className="text-sm font-sans text-[#5D5963]">
-                            <div className="font-medium">{fmtDate(nextClass.start)} {fmtTime(nextClass.start)}</div>
-                            <div className="text-[#8299A8]">{nextClass.subject}・{nextClass.title}</div>
-                        </div>
-                    ) : <div className="text-sm text-[#B3B0A6] font-sans">兩週內沒有排課</div>}
-                </div>
-            </div>
 
-            <div className="morandi-card p-5">
-                <div className="flex items-center justify-between mb-3">
-                    <div className="font-bold text-[#5D5963]">作業成績紀錄</div>
-                    <ToolBadge server="records" tool="get_student_performance" />
-                </div>
-                <ErrorBox error={perf.error} />
-                {perf.loading && !p ? <Loading /> : (
-                    <div className="space-y-2.5">
-                        {(p?.history || []).slice().reverse().map((h, i) => (
-                            <div key={i} className="grid grid-cols-[90px_1fr_40px] sm:grid-cols-[100px_160px_1fr_40px] items-center gap-3 text-sm font-sans">
+                    </div>
+                    <div>
+                    <div className="text-xs font-sans text-[#8299A8] mb-1.5">作業成績</div>
+                    <div className="space-y-2 mb-4">
+                        {(p?.history || []).slice(-6).reverse().map((h, i) => (
+                            <div key={i} className="grid grid-cols-[72px_1fr_32px] sm:grid-cols-[72px_120px_1fr_32px] items-center gap-2 text-xs font-sans">
                                 <span className="text-[#B3B0A6]">{fmtDate(h.date)}</span>
                                 <span className="text-[#5D5963] hidden sm:block truncate">{h.subject}・{h.unit}</span>
                                 <ScoreBar score={h.score} />
                                 <span className="text-right font-medium text-[#5D5963]">{h.score}</span>
                             </div>
                         ))}
+                        {(p?.history || []).length === 0 && <div className="text-sm text-[#B3B0A6] font-sans">還沒有作業紀錄</div>}
                     </div>
-                )}
-                <p className="text-xs font-sans text-[#B3B0A6] mt-3">分數由星星助教 APP 用程式對答案算出，再透過 records/record_attempt 寫回（程式負責算，AI 負責說明）。</p>
-            </div>
 
-            <div className="morandi-card p-5">
-                <div className="flex items-center justify-between mb-3">
-                    <div className="font-bold text-[#5D5963]">建議下次練習</div>
-                    <ToolBadge server="questions" tool="recommend_practice" />
+                    </div>
+                    <div>
+                    <div className="text-xs font-sans text-[#8299A8] mb-1.5">建議下次練習</div>
+                    <ErrorBox error={practice.error} />
+                    {practice.loading && !practice.data ? <Loading /> : practice.data && (
+                        <ul className="space-y-1.5 text-sm font-sans text-[#5D5963]">
+                            {practice.data.questions.map(q => (
+                                <li key={q.id} className="bg-[#F4F4F1] rounded px-3 py-2"><span className="text-xs text-[#BA8781] mr-2">{q.topic}</span>{q.stem}</li>
+                            ))}
+                            {practice.data.missing_topics.length > 0 && (
+                                <li className="text-[#8299A8] text-xs">題庫還沒有「{practice.data.missing_topics.join('」「')}」的題目，可以到「智能出題」產生。</li>
+                            )}
+                            {practice.data.topics.length === 0 && <li className="text-[#B3B0A6]">目前沒有需要加強的觀念</li>}
+                        </ul>
+                    )}
+                    </div>
                 </div>
-                <ErrorBox error={practice.error} />
-                {practice.loading && !practice.data ? <Loading /> : practice.data && (
-                    <ul className="space-y-1.5 text-sm font-sans text-[#5D5963]">
-                        {practice.data.questions.map(q => (
-                            <li key={q.id} className="bg-[#F4F4F1] rounded px-3 py-2"><span className="text-xs text-[#BA8781] mr-2">{q.topic}</span>{q.stem}</li>
-                        ))}
-                        {practice.data.missing_topics.length > 0 && (
-                            <li className="text-[#8299A8] text-xs">題庫還沒有「{practice.data.missing_topics.join('」「')}」的題目，可以到「智能出題」產生。</li>
-                        )}
-                        {practice.data.topics.length === 0 && <li className="text-[#B3B0A6]">目前沒有需要加強的觀念</li>}
-                    </ul>
-                )}
-            </div>
+            )}
         </div>
     );
 }

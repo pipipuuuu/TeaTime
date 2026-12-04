@@ -14,7 +14,7 @@ from sqlalchemy import false
 
 from models import ClassEntity, StudentEntity, TeacherEntity
 
-from .common import (INVALID_PARAMS, TAIPEI, TIME_CONFLICT, db_session, fail, iso, meta, parse_time, utcnow)
+from .common import (INVALID_PARAMS, TAIPEI, TIME_CONFLICT, db_session, fail, iso, load_material, meta, parse_time, utcnow)
 from .security import PARENT, STUDENT, TEACHER, ToolGuard, student_of, visible_subjects
 
 mcp = MCPServer(
@@ -69,8 +69,9 @@ def list_classes(date_from: str, date_to: str, ctx: Context, student_id: Optiona
 
 @guard.tool(mcp, roles=TEACHER, approval=True, read_only=False, idempotent=False)
 def create_class(student_id: str, subject: str, start: str, end: str, ctx: Context, title: str = "",
-                 mode: Literal["online", "offline"] = "online") -> dict:
+                 mode: Literal["online", "offline"] = "online", material_id: Optional[str] = None) -> dict:
     """新增一堂課。時間和老師自己其他的課重疊會失敗（錯誤碼 -32010），請先用 list_classes 查空檔。
+    material_id 是這堂課要用的教材（教材庫的 id，可省略），上課頁會直接打開這份教材。
     這是寫入動作：要先得到老師核准。"""
     with guard.check(ctx) as actor, db_session() as db:
         s, e = parse_time(start, "start"), parse_time(end, "end")
@@ -87,8 +88,10 @@ def create_class(student_id: str, subject: str, start: str, end: str, ctx: Conte
         if clash:
             raise fail(TIME_CONFLICT, f"時間和「{clash.title}」（{names.get(clash.student_id)}）重疊",
                        "換一個時段，或先用 list_classes 查空檔")
+        if material_id:
+            load_material(db, material_id)  # 找不到教材會丟 NOT_FOUND
         c = ClassEntity(id="c" + uuid.uuid4().hex[:10], teacher_id=actor.id, student_id=student_id, subject=subject,
-                        title=title or subject, start_at=s, end_at=e, mode=mode)
+                        title=title or subject, start_at=s, end_at=e, mode=mode, material_id=material_id or None)
         db.add(c)
         db.commit()
         return {"class": _out(c, names), **meta("calendar")}

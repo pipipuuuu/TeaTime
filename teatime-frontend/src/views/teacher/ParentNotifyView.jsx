@@ -8,14 +8,16 @@ import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ApprovalDialog } from '.
 // 繳費只做「提醒」，不經手任何金流。
 const fmtAt = (iso) => new Date(iso).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 
-export default function ParentNotifyView({ initialStudentId }) {
+// 從學生資料按「家長報告」進來時，返回會回到那位學生的頁面（onBack）
+export default function ParentNotifyView({ initialStudentId, onBack }) {
     const [selected, setSelected] = useState(initialStudentId || null);
 
     if (selected) {
+        const backToStudent = onBack && selected === initialStudentId;
         return (
             <div className="max-w-3xl mx-auto">
-                <button onClick={() => setSelected(null)} className="flex items-center gap-1 text-sm font-sans text-[#8299A8] hover:text-[#5D5963] mb-4">
-                    <ArrowLeft className="w-4 h-4" />回到家長列表
+                <button onClick={() => (backToStudent ? onBack() : setSelected(null))} className="flex items-center gap-1 text-sm font-sans text-[#8299A8] hover:text-[#5D5963] mb-4">
+                    <ArrowLeft className="w-4 h-4" />{backToStudent ? '回到學生資料' : '回到家長列表'}
                 </button>
                 <Conversation key={selected} studentId={selected} autoDraft={selected === initialStudentId} />
             </div>

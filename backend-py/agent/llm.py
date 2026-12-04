@@ -95,12 +95,24 @@ STEP_SCHEMA = {
 }
 
 
+def _params_text(schema: dict) -> str:
+    """參數寫成「student_id: string, count?: integer」這種簡短文字。
+    不直接貼 JSON Schema：Llama 在 JSON 模式下看到 schema 常常會把它照抄回來，而不是照格式回答。"""
+    props, required = schema.get("properties") or {}, set(schema.get("required") or [])
+    return ", ".join(f"{k}{'' if k in required else '?'}: {v.get('type', 'string')}" for k, v in props.items()) or "（不用參數）"
+
+
+STEP_EXAMPLE = json.dumps({"action": "call_tools", "calls": [
+    {"tool": "records__get_student_performance", "arguments_json": "{\"student_id\": \"s01\"}"}]}, ensure_ascii=False)
+
+
 def _chat_worker(messages, tools) -> LlmReply:
-    system = messages[0]["content"] + "\n\n可以用的工具（name、說明、參數 JSON Schema）：\n" + json.dumps(
-        [{"name": t["function"]["name"], "description": t["function"]["description"],
-          "parameters": t["function"]["parameters"]} for t in tools], ensure_ascii=False) + (
+    tool_lines = "\n".join(f"- {t['function']['name']}({_params_text(t['function']['parameters'])})：{t['function']['description']}"
+                           for t in tools)
+    system = messages[0]["content"] + "\n\n可以用的工具（工具名稱(參數，? 代表可省略)：說明）：\n" + tool_lines + (
         "\n\n每一步只回一個 JSON：要查資料就 action=call_tools，calls 放要呼叫的工具（可以一次好幾個），"
-        "arguments_json 是參數的 JSON 字串；資料夠了就 action=answer，answer 放給老師的回答。")
+        "arguments_json 是參數的 JSON 字串；資料夠了就 action=answer，answer 放給老師的回答。\n"
+        f"範例：{STEP_EXAMPLE}\n不要回傳格式說明或 schema 本身。")
     convo = []
     for m in messages[1:]:  # Worker 只收 user / assistant，把工具結果轉成文字
         if m["role"] == "tool":
@@ -112,14 +124,25 @@ def _chat_worker(messages, tools) -> LlmReply:
         else:
             convo.append({"role": m["role"], "content": m["content"] or ""})
     url = (os.getenv("WORKER_URL") or DEFAULT_WORKER_URL).rstrip("/")
-    resp = requests.post(url, json={"system": system, "messages": convo, "schema": STEP_SCHEMA, "maxTokens": 1500},
-                         timeout=120)
-    if resp.status_code != 200:
-        raise LlmError(f"Worker 回應 HTTP {resp.status_code}")
-    result = resp.json().get("result")
-    step = json.loads(result) if isinstance(result, str) else result
-    if not isinstance(step, dict):
-        raise LlmError("Worker 回傳的不是 JSON")
+    # Llama 偶爾回壞掉的 JSON（Worker 回 502），或只回 schema 本身沒有 action：重試，最多 3 次
+    step, status = None, 0
+    for _ in range(3):
+        resp = requests.post(url, json={"system": system, "messages": convo, "schema": STEP_SCHEMA, "maxTokens": 1500},
+                             timeout=120)
+        status = resp.status_code
+        if status == 200:
+            result = resp.json().get("result")
+            try:
+                step = json.loads(result) if isinstance(result, str) else result
+            except ValueError:
+                step = None
+            if isinstance(step, dict) and step.get("action") in ("call_tools", "answer"):
+                break
+        elif status != 502:
+            break
+        step = None
+    if step is None:
+        raise LlmError(f"Worker 回應 HTTP {status}" if status != 200 else "Worker 回傳的不是正確格式的 JSON，請再試一次")
     if step.get("action") == "call_tools" and step.get("calls"):
         calls = []
         for i, c in enumerate(step["calls"]):

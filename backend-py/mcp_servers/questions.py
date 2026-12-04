@@ -17,7 +17,7 @@ from schemas import ExamGenerateReq
 from services.exam_service import ExamService
 from services.range_service import select_range
 
-from .common import AI_FAILED, INVALID_PARAMS, RANGE_NOT_FOUND, db_session, fail, load_material, meta
+from .common import AI_FAILED, INVALID_PARAMS, RANGE_NOT_FOUND, db_session, fail, load_material, material_text, meta
 from .security import STUDENT, TEACHER, ToolGuard, student_of, visible_subjects
 
 LETTERS = "ABCDE"
@@ -146,7 +146,7 @@ def _scope(material_id: Optional[str], range: str) -> str:
     if not material_id:
         return ""
     with db_session() as db:
-        text = load_material(db, material_id).content or ""
+        text = material_text(load_material(db, material_id))
     if range.strip():
         r = select_range(text, range)
         if not r.text:

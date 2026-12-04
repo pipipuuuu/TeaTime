@@ -7,20 +7,30 @@ export default function GoogleSignInButton({ onLogin, role = 'teacher' }) {
     const box = useRef(null);
     const [state, setState] = useState('loading'); // loading | ready | off | busy
     const [message, setMessage] = useState('');
+    // App 每次重畫都會給新的 onLogin；用 ref 接住，按鈕才不會一直重畫
+    const onLoginRef = useRef(onLogin);
+    onLoginRef.current = onLogin;
 
     useEffect(() => {
-        let alive = true;
-        (async () => {
+        let alive = true, timer = null;
+        const start = async () => {
+            let clientId;
             try {
-                const clientId = await googleClientId();
+                clientId = await googleClientId();
+            } catch (e) {
+                // 後端還沒開或正在重開（--reload）：3 秒後自動再試，不用重新整理頁面
+                if (alive) { setState('off'); setMessage(`${e.message}，3 秒後自動重試…`); timer = setTimeout(start, 3000); }
+                return;
+            }
+            try {
                 if (!alive) return;
                 if (!clientId) { setState('off'); setMessage('Google 登入還沒設定：請在 backend-py/.env 填入 GOOGLE_CLIENT_ID'); return; }
-                setState('ready');
+                setState('ready'); setMessage('');
                 await renderGoogleButton(box.current, clientId, async (credential) => {
                     setState('busy'); setMessage('');
                     try {
                         const { user, session } = await signInWithGoogle(credential, role);
-                        onLogin({ ...user, session });
+                        onLoginRef.current({ ...user, session });
                     } catch (e) {
                         setState('ready'); setMessage(e.message);
                     }
@@ -28,9 +38,10 @@ export default function GoogleSignInButton({ onLogin, role = 'teacher' }) {
             } catch (e) {
                 if (alive) { setState('off'); setMessage(e.message); }
             }
-        })();
-        return () => { alive = false; };
-    }, [onLogin, role]);
+        };
+        start();
+        return () => { alive = false; clearTimeout(timer); };
+    }, [role]);
 
     return (
         <div>

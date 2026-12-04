@@ -23,6 +23,11 @@ class MaterialEntity(Base):
     content = Column(Text, nullable=True)
     file_size = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=datetime.now)
+    # source="drive"：檔案留在老師的 Google 雲端，這裡只記檔案 ID，不存內容（content 是空的）。
+    # 要用的時候由老師的瀏覽器用自己的授權從 Drive 下載，讀完就丟。
+    source = Column(String(10), nullable=True, default="upload")
+    drive_file_id = Column(String(200), nullable=True)
+    mime_type = Column(String(200), nullable=True)
 
 
 class ExamEntity(Base):
@@ -193,3 +198,14 @@ class AuditLogEntity(Base):
     code = Column(Integer, nullable=True)
     detail = Column(Text, nullable=True)
     ms = Column(Integer, nullable=True)
+
+
+class GoogleCalendarLinkEntity(Base):
+    """老師連接 Google 日曆後，後端保存的長期授權（只有 calendar.freebusy：只看得到忙碌時段）。
+    refresh token 用 TEATIME_SESSION_SECRET 衍生的金鑰加密後才存；老師按「取消連接」會向 Google 撤銷並刪除。"""
+    __tablename__ = "google_calendar_links"
+
+    teacher_id = Column(String(20), primary_key=True)
+    email = Column(String(200), nullable=False)
+    refresh_token_enc = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.now)

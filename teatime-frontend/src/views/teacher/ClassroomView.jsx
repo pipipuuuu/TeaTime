@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { MonitorUp, BookOpen, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff } from 'lucide-react';
+import { MonitorUp, BookOpen, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Eraser } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
+import { MaterialService } from '../../../services/api.js';
 import { ErrorBox, Btn, ToolBadge } from './ui.jsx';
 
 // 上課視訊頁。
@@ -10,6 +11,30 @@ import { ErrorBox, Btn, ToolBadge } from './ui.jsx';
 // 連線訊號（offer／answer／ICE）目前用 BroadcastChannel 傳，所以要在同一台電腦、同一個瀏覽器開兩個視窗；
 // 之後換成伺服器轉送（例如 Cloudflare Worker）就能跨裝置。視訊本身不需要是 MCP server；
 // MCP 只負責記錄上課（records/start_class_session、end_class_session）。
+//
+// 畫筆：老師在教材或分享的畫面上畫，學生看得到。教材用固定寬度（PAGE_W）排版再縮放，
+// 兩邊排出來的字一模一樣，筆跡座標才對得上；教材內容、捲動位置、筆跡都用 WebRTC data channel 傳給學生。
+// 星星助教那邊（ai-tutor/home.js 的 openClassroom）用同樣的 PAGE_W 和字型。
+export const PAGE_W = 720;
+export const PAGE_FONT = '"Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif';
+const PEN_COLORS = ['#e5484d', '#3b5bdb', '#26261f'];
+
+function drawStroke(ctx, st, map) {
+    if (st.pts.length === 0) return;
+    ctx.strokeStyle = st.color; ctx.lineWidth = st.size; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    st.pts.forEach(([x, y], i) => { const [px, py] = map(x, y); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+    if (st.pts.length === 1) { const [px, py] = map(...st.pts[0]); ctx.lineTo(px + 0.1, py); }
+    ctx.stroke();
+}
+
+// 影片實際顯示的範圍（object-contain 會留黑邊）
+function videoBox(video, w, h) {
+    const vw = video?.videoWidth || w, vh = video?.videoHeight || h;
+    const k = Math.min(w / vw, h / vh);
+    return { x: (w - vw * k) / 2, y: (h - vh * k) / 2, w: vw * k, h: vh * k };
+}
+
 export default function ClassroomView({ studentId, classId, materialId, onExit }) {
     const profile = useTool('records', 'get_student_profile', { student_id: studentId });
     const mats = useTool('library', 'search_materials', { query: '*' });
@@ -35,6 +60,15 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
     const remoteRef = useRef(null);
     const pcRef = useRef(null);
     const hangUpRef = useRef(() => {});
+
+    // ---- 畫筆 ----
+    const [pen, setPen] = useState(false);
+    const [penColor, setPenColor] = useState(PEN_COLORS[0]);
+    const dcRef = useRef(null);
+    const strokesRef = useRef({ material: [], screen: [] });
+    const pageWrapRef = useRef(null), pageRef = useRef(null), pageInkRef = useRef(null), screenInkRef = useRef(null);
+    const [zoom, setZoom] = useState(1);
+    const boardSend = (m) => { const dc = dcRef.current; if (dc?.readyState === 'open') dc.send(JSON.stringify(m)); };
 
     // 傳給學生的畫面：分享畫面時傳分享的畫面，否則傳鏡頭
     const outRef = useRef({});
@@ -62,6 +96,9 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
             pcRef.current = pc;
             pc.addTransceiver('video', { direction: 'sendrecv' });
             pc.addTransceiver('audio', { direction: 'sendrecv' });
+            const dc = pc.createDataChannel('board');
+            dcRef.current = dc;
+            dc.onopen = () => sendBoardStateRef.current();
             syncTracks();
             pc.onicecandidate = (e) => { if (e.candidate) send({ type: 'ice', candidate: e.candidate.toJSON() }); };
             pc.ontrack = (e) => setRemoteStream(e.streams[0] || new MediaStream([e.track]));
@@ -89,6 +126,77 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
     }, [room, syncTracks]);
     useEffect(() => { if (remoteRef.current) remoteRef.current.srcObject = remoteStream; }, [remoteStream]);
 
+    // 學生連上、換教材、切換教材／分享畫面時，把目前的板面整個傳一次（含已經畫好的筆跡）
+    const sendBoardStateRef = useRef(() => {});
+    sendBoardStateRef.current = () => {
+        boardSend({ t: 'stage', stage, title: material?.title || '', text: (material?.text || '').slice(0, 60000),
+                    strokes: strokesRef.current[stage] || [] });
+        const wrap = pageWrapRef.current;
+        if (stage === 'material' && wrap) boardSend({ t: 'scroll', y: wrap.scrollTop / zoom });
+    };
+    useEffect(() => { sendBoardStateRef.current(); }, [stage, material]); // eslint-disable-line react-hooks/exhaustive-deps
+    // 換教材時，舊教材上的筆跡清掉
+    useEffect(() => { strokesRef.current.material = []; redraw('material'); }, [material]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // 教材用固定寬度排版，再依畫面寬度縮放（CSS zoom）
+    useEffect(() => {
+        const wrap = pageWrapRef.current;
+        if (!wrap) return;
+        const ro = new ResizeObserver(() => setZoom(Math.max(0.3, wrap.clientWidth / PAGE_W)));
+        ro.observe(wrap);
+        return () => ro.disconnect();
+    }, [material, stage]);
+
+    const redraw = (which) => {
+        if (which === 'material') {
+            const c = pageInkRef.current, page = pageRef.current;
+            if (!c || !page) return;
+            c.width = PAGE_W; c.height = page.offsetHeight;
+            const ctx = c.getContext('2d');
+            ctx.clearRect(0, 0, c.width, c.height);
+            strokesRef.current.material.forEach(st => drawStroke(ctx, st, (x, y) => [x, y]));
+        } else {
+            const c = screenInkRef.current;
+            if (!c) return;
+            c.width = c.clientWidth; c.height = c.clientHeight;
+            const box = videoBox(screenRef.current, c.width, c.height);
+            const ctx = c.getContext('2d');
+            ctx.clearRect(0, 0, c.width, c.height);
+            strokesRef.current.screen.forEach(st => drawStroke(ctx, { ...st, size: st.size * box.w / 1000 }, (x, y) => [box.x + x * box.w, box.y + y * box.h]));
+        }
+    };
+    useEffect(() => { redraw('material'); }, [zoom, material]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // 在畫布上畫：教材用頁面座標（px），分享畫面用影片範圍內的比例（0～1）
+    const toPoint = (e) => {
+        const c = e.currentTarget, r = c.getBoundingClientRect();
+        if (stage === 'material') return [(e.clientX - r.left) / zoom, (e.clientY - r.top) / zoom];
+        const box = videoBox(screenRef.current, r.width, r.height);
+        return [(e.clientX - r.left - box.x) / box.w, (e.clientY - r.top - box.y) / box.h];
+    };
+    const drawing = useRef(null);
+    const onPenDown = (e) => {
+        if (!pen) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const [x, y] = toPoint(e);
+        const st = { id: Date.now() + Math.random(), color: penColor, size: stage === 'material' ? 3 : 4, pts: [[x, y]] };
+        strokesRef.current[stage].push(st);
+        drawing.current = st;
+        boardSend({ t: 'start', stage, id: st.id, color: st.color, size: st.size, x, y });
+        redraw(stage);
+    };
+    const onPenMove = (e) => {
+        const st = drawing.current;
+        if (!st) return;
+        const [x, y] = toPoint(e);
+        st.pts.push([x, y]);
+        boardSend({ t: 'pt', stage, id: st.id, x, y });
+        redraw(stage);
+    };
+    const onPenUp = () => { drawing.current = null; };
+    const clearInk = () => { strokesRef.current[stage] = []; boardSend({ t: 'clear', stage }); redraw(stage); };
+    const onPageScroll = (e) => boardSend({ t: 'scroll', y: e.currentTarget.scrollTop / zoom });
+
     // 開始上課：寫一筆上課紀錄（冪等：同一堂課重複按不會多一筆）
     useEffect(() => {
         callTool('records', 'start_class_session', { class_id: classId, student_id: studentId })
@@ -110,8 +218,16 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
 
     useEffect(() => {
         if (!matId) return;
+        // Google 雲端的教材後端讀不到內容，由瀏覽器用老師的授權從雲端讀
+        const meta = mats.data?.materials?.find(m => m.id === matId);
+        if (meta?.source === 'drive') {
+            MaterialService.getMaterialContent(matId)
+                .then(r => setMaterial({ material_id: r.id, title: r.filename, text: r.content }))
+                .catch(e => setError({ message: e.message }));
+            return;
+        }
         callTool('library', 'get_material', { material_id: matId }).then(r => setMaterial(r)).catch(setError);
-    }, [matId]);
+    }, [matId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => { if (screenRef.current) screenRef.current.srcObject = screenStream; }, [screenStream, stage]);
     useEffect(() => { if (camRef.current) camRef.current.srcObject = camStream; }, [camStream]);
@@ -187,10 +303,18 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
                     <span className="font-sans text-sm truncate">與 {studentName} 上課中</span>
                     <span className="font-mono text-xs bg-[#BA8781] rounded px-1.5 py-0.5">● {mm}:{ss}</span>
                 </div>
+                <div className="flex items-center gap-2 min-w-0">
+                {material && (
+                    <span className="hidden sm:flex items-center gap-1 text-[11px] font-sans text-white/60 flex-shrink-0">
+                        {material._meta?.source === 'google_drive' ? <Cloud className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
+                        {material._meta?.source === 'google_drive' ? '雲端教材' : '教材庫'}
+                    </span>
+                )}
                 <select value={matId} onChange={e => { setMatId(e.target.value); setStage('material'); }}
                         className="bg-white/10 text-white text-xs font-sans rounded px-2 py-1 max-w-[50%]">
                     {(mats.data?.materials || []).map(m => <option key={m.id} value={m.id} className="text-black">{m.title}</option>)}
                 </select>
+                </div>
             </div>
 
             {error && <div className="p-2"><ErrorBox error={error} /></div>}
@@ -199,17 +323,24 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
                 {/* 主畫面：教材 或 分享的畫面 */}
                 <div className="flex-1 min-h-0 rounded-xl bg-black/30 overflow-hidden flex items-center justify-center">
                     {stage === 'screen' && screenStream ? (
-                        <video ref={screenRef} autoPlay playsInline muted className="w-full h-full object-contain" />
+                        <div className="relative w-full h-full">
+                            <video ref={screenRef} autoPlay playsInline muted className="w-full h-full object-contain"
+                                   onLoadedMetadata={() => redraw('screen')} />
+                            <canvas ref={screenInkRef} className="absolute inset-0 w-full h-full"
+                                    style={{ pointerEvents: pen ? 'auto' : 'none', cursor: pen ? 'crosshair' : 'default', touchAction: 'none' }}
+                                    onPointerDown={onPenDown} onPointerMove={onPenMove} onPointerUp={onPenUp} onPointerCancel={onPenUp} />
+                        </div>
                     ) : material ? (
-                        <div className="w-full h-full overflow-auto bg-[#FDFCF8] text-[#5D5963] p-6 sm:p-10">
-                            <div className="flex items-center gap-2 mb-4 text-xs font-sans text-[#8299A8]">
-                                {material._meta?.source === 'google_drive' ? <Cloud className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
-                                {material._meta?.source === 'google_drive' ? '雲端教材' : '教材庫'}
-                                <ToolBadge server="library" tool="get_material" />
+                        <div ref={pageWrapRef} onScroll={onPageScroll} className="w-full h-full overflow-auto bg-[#FDFCF8]">
+                            {/* 固定寬度排版、再縮放：學生那邊排出來一模一樣，筆跡才對得上 */}
+                            <div ref={pageRef} className="relative" style={{ width: PAGE_W, zoom, fontFamily: PAGE_FONT, color: '#5D5963', padding: 40, boxSizing: 'border-box' }}>
+                                <h3 style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.4, margin: '0 0 16px' }}>{material.title}</h3>
+                                <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: PAGE_FONT, fontSize: 18, lineHeight: 1.75, margin: 0 }}>{material.text}</pre>
+                                {material.truncated && <p className="mt-4 text-sm opacity-60">（教材很長，這裡先顯示前 {material.text.length} 字）</p>}
+                                <canvas ref={pageInkRef} className="absolute inset-0"
+                                        style={{ width: '100%', height: '100%', pointerEvents: pen ? 'auto' : 'none', cursor: pen ? 'crosshair' : 'default', touchAction: 'none' }}
+                                        onPointerDown={onPenDown} onPointerMove={onPenMove} onPointerUp={onPenUp} onPointerCancel={onPenUp} />
                             </div>
-                            <h3 className="text-2xl font-bold mb-4">{material.title}</h3>
-                            <pre className="whitespace-pre-wrap font-serif text-lg leading-relaxed">{material.text}</pre>
-                            {material.truncated && <p className="mt-4 text-sm opacity-60">（教材很長，這裡先顯示前 {material.text.length} 字）</p>}
                         </div>
                     ) : <span className="text-white/50 text-sm font-sans">請選擇教材</span>}
                 </div>
@@ -243,6 +374,16 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
             <div className="h-16 flex items-center justify-center gap-3 border-t border-white/10 flex-shrink-0">
                 <CtrlBtn active={stage === 'material'} onClick={() => setStage('material')} icon={BookOpen} label="教材" />
                 <CtrlBtn active={stage === 'screen'} onClick={shareScreen} icon={MonitorUp} label="分享畫面" />
+                <CtrlBtn active={pen} onClick={() => setPen(v => !v)} icon={Pencil} label="畫筆" />
+                {pen && (
+                    <div className="flex items-center gap-1.5 bg-white/10 rounded-full px-2 py-1">
+                        {PEN_COLORS.map(c => (
+                            <button key={c} onClick={() => setPenColor(c)} aria-label="筆的顏色"
+                                    className={`w-6 h-6 rounded-full border-2 ${penColor === c ? 'border-white' : 'border-transparent'}`} style={{ backgroundColor: c }} />
+                        ))}
+                        <button onClick={clearInk} title="清除筆跡" aria-label="清除筆跡" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-white/20"><Eraser className="w-4 h-4" /></button>
+                    </div>
+                )}
                 <CtrlBtn active={!!camStream} onClick={toggleCam} icon={camStream ? Camera : CameraOff} label="鏡頭" />
                 <CtrlBtn active={!!micStream} onClick={toggleMic} icon={micStream ? Mic : MicOff} label="麥克風" />
                 {ending ? (

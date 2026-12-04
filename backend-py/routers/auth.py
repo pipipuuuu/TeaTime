@@ -31,7 +31,11 @@ class GoogleLoginReq(BaseModel):
 
 @router.get("/config")
 def config():
-    return {"googleClientId": google_client_id()}
+    # API 金鑰和專案編號是給 Google Picker（從雲端硬碟選教材）用的，本來就會出現在瀏覽器裡，不是密碼；
+    # 請在 Google Cloud Console 把金鑰限制成只能從你的網址、只能呼叫 Picker API。
+    return {"googleClientId": google_client_id(),
+            "googleApiKey": os.getenv("GOOGLE_API_KEY", "").strip(),
+            "googleAppId": os.getenv("GOOGLE_CLOUD_PROJECT_NUMBER", "").strip()}
 
 
 @router.post("/google")

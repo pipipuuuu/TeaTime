@@ -1770,7 +1770,11 @@ if (TEACHER) {
   document.title = "課後作業";
   document.querySelectorAll('#v-t-home [data-go="home"]').forEach(b => { b.hidden = true; });
 }
-go(TEACHER ? "t-home" : "home");
+// TeaTime 可以用 ?mode=teacher&open=new 直接打開「新發布」，&open=history 直接看過往發布紀錄
+const OPEN = new URLSearchParams(location.search).get("open");
+if (TEACHER && OPEN === "new") { go("t-publish"); openWizard(null, false); }
+else if (TEACHER && OPEN === "history") go("t-history");
+else go(TEACHER ? "t-home" : "home");
 })();
 </script>
 <script src="home.js"></script>

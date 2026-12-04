@@ -32,7 +32,7 @@
   };
   const SUBJECT_COLOR = { 數學: "#3b5bdb", 國文: "#e5484d", 社會: "#2f9e5b", 英文: "#b7791f" };
 
-  const K_USER = "star_user", K_ACCOUNTS = "star_accounts", K_NOTIFIED = "star_notified";
+  const K_USER = "star_user", K_NOTIFIED = "star_notified";
   const REMIND_BEFORE_MIN = 10;
 
   const store = {
@@ -139,18 +139,11 @@
   .st-logo svg{width:38px;height:38px;color:#fff}
   .st-brand h1{font-size:30px;font-weight:900}
   .st-brand p{color:var(--muted);font-size:14px}
-  .st-form{display:grid;gap:12px}
-  .st-form label{display:grid;gap:5px;font-weight:700;font-size:14px}
-  .st-form input,.st-form select{width:100%;border:1.5px solid var(--line);border-radius:12px;background:#fff;padding:9px 12px}
-  .st-form .primary{width:100%;padding:10px}
   .st-google{display:grid;gap:10px;justify-items:center;text-align:center}
   .st-google small{color:var(--muted);font-size:13px}
   .st-google #stGoogleBtn{width:100%;display:flex;justify-content:center;min-height:44px}
-  .st-or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px}
-  .st-or::before,.st-or::after{content:"";flex:1;border-top:1px solid var(--line)}
   .st-guest{border-top:1px solid var(--line);padding-top:14px;display:grid;gap:8px;text-align:center}
-  .st-guest small,.st-switch{color:var(--muted);font-size:13px;text-align:center}
-  .st-link{border:0;background:none;padding:0;color:var(--blue);font-weight:700;text-decoration:underline}
+  .st-guest small{color:var(--muted);font-size:13px;text-align:center}
   .st-nav{position:sticky;top:0;z-index:15;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 -16px 18px;padding:10px 16px;background:rgba(233,230,220,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
   .st-tabs{display:flex;gap:4px;overflow-x:auto}
   .st-tabs button{border:0;background:none;padding:8px 14px;border-radius:999px;font-weight:700;white-space:nowrap;color:var(--muted)}
@@ -219,6 +212,16 @@
   .st-room .stage{flex:1;min-height:0;position:relative;display:grid;place-items:center;padding:12px}
   .st-room .stage video.remote{width:100%;height:100%;object-fit:contain;border-radius:14px;background:#000}
   .st-room .wait{color:rgba(255,255,255,.6);text-align:center;font-size:14px;display:grid;gap:8px;justify-items:center}
+  .st-room .board{position:absolute;inset:12px;overflow:auto;background:#FDFCF8;border-radius:14px}
+  .st-room .page{position:relative;width:720px;padding:40px;box-sizing:border-box;color:#5D5963;font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif}
+  .st-room .page h3{font-size:26px;font-weight:700;line-height:1.4;margin:0 0 16px}
+  .st-room .page pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:18px;line-height:1.75;margin:0}
+  .st-room .page canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .st-room .vid{position:relative;width:100%;height:100%}
+  .st-room .vid canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .st-room .vid.tile{position:absolute;left:22px;bottom:22px;width:min(32vw,200px);height:auto;aspect-ratio:4/3;z-index:2}
+  .st-room .vid.tile video.remote{object-fit:cover;border:2px solid rgba(255,255,255,.3);border-radius:12px}
+  .st-room .vid.tile canvas{display:none}
   .st-room .self{position:absolute;right:22px;bottom:22px;width:min(32vw,200px);aspect-ratio:4/3;border-radius:12px;background:#000;object-fit:cover;border:2px solid rgba(255,255,255,.3)}
   .st-room footer{display:flex;justify-content:center;gap:12px;padding:12px;border-top:1px solid rgba(255,255,255,.12)}
   .st-room footer button{background:rgba(255,255,255,.12);border-color:transparent;color:#fff;min-width:84px}
@@ -237,8 +240,8 @@
   const MIC_OFF_SVG = ICON('<path d="m2 2 20 20"/><path d="M18.9 13.2A7 7 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.3V5a3 3 0 0 0-5.7-1.3"/><path d="M9 9v3a3 3 0 0 0 5.1 2.1"/><path d="M12 19v3"/>');
   const STAR_SVG = '<svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true"><path d="M24 5l5.9 12 13.2 1.9-9.6 9.3 2.3 13.1L24 35.1l-11.8 6.2 2.3-13.1-9.6-9.3L18.1 17z"/></svg>';
 
-  function renderAuth(root, mode, error = "") {
-    const login = mode === "login";
+  // 登入只用 Google：選好 Gmail 帳號就登入，第一次登入自動建帳號，不用另外註冊或設密碼
+  function renderAuth(root) {
     root.innerHTML = `
       <div class="st-auth">
         <div class="st-brand">
@@ -247,59 +250,21 @@
           <p>TeaTime 學生 APP・課後複習的好夥伴</p>
         </div>
         <div class="card">
-          <h3>${login ? "登入帳號" : "註冊帳號"}</h3>
+          <h3>登入</h3>
           <div class="st-google">
             <small>用 Google 帳號登入就好，第一次登入會自動建立帳號。老師用你的 Gmail 邀請你，登入後就會在信箱收到。</small>
             <div id="stGoogleBtn"></div>
             <div class="err-box" id="stGoogleErr" hidden></div>
           </div>
-          <div class="st-or">或用帳號密碼</div>
-          <form class="st-form" novalidate>
-            ${login ? "" : `
-              <label>姓名<input name="name" type="text" autocomplete="name" placeholder="例如：林小明"></label>
-              <label>年級<select name="grade"><option>國一</option><option>國二</option><option>國三</option></select></label>`}
-            <label>帳號<input name="account" type="text" autocomplete="username" placeholder="請輸入帳號"></label>
-            ${login ? "" : `<label>Email（可不填，老師也可以用 Email 邀請你）<input name="email" type="email" autocomplete="email" placeholder="例如：xiaoming@gmail.com"></label>`}
-            <label>密碼<input name="password" type="password" autocomplete="${login ? "current-password" : "new-password"}" placeholder="${login ? "請輸入密碼" : "至少 6 個字"}"></label>
-            ${login ? "" : `<label>確認密碼<input name="password2" type="password" autocomplete="new-password" placeholder="再輸入一次密碼"></label>`}
-            ${error ? `<div class="err-box">${esc(error)}</div>` : ""}
-            <button type="submit" class="primary">${login ? "登入" : "註冊並登入"}</button>
-          </form>
-          ${login ? `
-            <div class="st-guest">
-              <small>或先用訪客身分體驗</small>
-              <button type="button" id="stGuest">以訪客身分進入（林小明）</button>
-            </div>` : ""}
-          <div class="st-switch">${login ? "還沒有帳號？" : "已經有帳號了？"}
-            <button type="button" class="st-link" id="stSwitch">${login ? "立即註冊" : "回到登入"}</button>
+          <div class="st-guest">
+            <small>或先用訪客身分體驗</small>
+            <button type="button" id="stGuest">以訪客身分進入（林小明）</button>
           </div>
         </div>
       </div>`;
 
-    root.querySelector("#stSwitch").addEventListener("click", () => renderAuth(root, login ? "register" : "login"));
     mountGoogleButton(root.querySelector("#stGoogleBtn"), root.querySelector("#stGoogleErr"));
-    root.querySelector("#stGuest")?.addEventListener("click", () => signIn(GUEST));
-    root.querySelector("form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const f = Object.fromEntries(new FormData(e.target));
-      const account = (f.account || "").trim();
-      const accounts = store.get(K_ACCOUNTS, []);
-      if (!account || !f.password) return renderAuth(root, mode, "請填寫帳號與密碼");
-      if (login) {
-        const acc = accounts.find((a) => a.account === account);
-        if (!acc || acc.hash !== await hash(account + ":" + f.password)) return renderAuth(root, mode, "帳號或密碼不正確");
-        return signIn({ id: acc.id, name: acc.name, grade: acc.grade, school: acc.school || "", account: acc.account, email: acc.email || "" });
-      }
-      const name = (f.name || "").trim();
-      if (!name) return renderAuth(root, mode, "請填寫姓名");
-      if (f.password.length < 6) return renderAuth(root, mode, "密碼至少要 6 個字");
-      if (f.password !== f.password2) return renderAuth(root, mode, "兩次輸入的密碼不一樣");
-      if (accounts.some((a) => a.account === account)) return renderAuth(root, mode, "這個帳號已經有人用了");
-      const email = (f.email || "").trim();
-      const acc = { id: "u" + Date.now(), account, email, name, grade: f.grade, school: "", hash: await hash(account + ":" + f.password) };
-      store.set(K_ACCOUNTS, [...accounts, acc]);
-      signIn({ id: acc.id, name, grade: acc.grade, school: "", account, email });
-    });
+    root.querySelector("#stGuest").addEventListener("click", () => signIn(GUEST));
   }
 
   /* ---- 用 Google 登入：選好 Gmail 帳號，後端驗證後回傳學生資料和登入憑證 ---- */
@@ -307,12 +272,20 @@
     const fromConfig = (window.TUTOR_CONFIG || {}).googleClientId;
     if (fromConfig) return fromConfig;
     const res = await fetch("/api/auth/config").catch(() => null);
-    return res?.ok ? ((await res.json()).googleClientId || "") : "";
+    if (!res?.ok) throw new Error("backend");
+    return (await res.json()).googleClientId || "";
   }
   async function mountGoogleButton(box, errBox) {
     const showErr = (msg) => { errBox.textContent = msg; errBox.hidden = !msg; };
     try {
-      const clientId = await googleLoginClientId();
+      let clientId;
+      try { clientId = await googleLoginClientId(); }
+      catch {
+        // 後端還沒開或正在重開：3 秒後自動再試（登入頁還在畫面上才試）
+        showErr("連不到 TeaTime 後端，3 秒後自動重試…");
+        return setTimeout(() => { if (box.isConnected) mountGoogleButton(box, errBox); }, 3000);
+      }
+      showErr("");
       if (!clientId) { box.innerHTML = '<button type="button" disabled style="width:100%">用 Google 登入</button>'; return showErr("Google 登入還沒設定：請在 backend-py/.env 填入 GOOGLE_CLIENT_ID"); }
       await loadGis();
       window.google.accounts.id.initialize({
@@ -716,7 +689,8 @@
       <header><span class="live">上課</span><b>${esc(cls.subject)}・${esc(cls.title)}</b><span id="rmStatus" style="margin-left:auto;opacity:.75">連線中…</span></header>
       <div class="stage">
         <div class="wait" id="rmWait"><img src="star-idle.png" alt="" style="width:80px">等老師開始上課…<small>老師在 TeaTime 按「上課」後，就會自動連上</small></div>
-        <video class="remote" id="rmRemote" autoplay playsinline hidden></video>
+        <div class="board" id="rmBoard" hidden><div class="page" id="rmPage"><h3 id="rmTitle"></h3><pre id="rmText"></pre><canvas id="rmInk"></canvas></div></div>
+        <div class="vid" id="rmVid" hidden><video class="remote" id="rmRemote" autoplay playsinline></video><canvas id="rmScreenInk"></canvas></div>
         <video class="self" id="rmSelf" autoplay playsinline muted></video>
       </div>
       <footer>
@@ -744,7 +718,65 @@
 
     function closePeer() {
       pc?.close(); pc = null; pending = [];
-      $r("rmRemote").hidden = true; $r("rmWait").hidden = false;
+      $r("rmVid").hidden = true; $r("rmBoard").hidden = true; $r("rmWait").hidden = false;
+      board.stage = null;
+    }
+
+    // ---- 老師的板面：教材（和老師一樣用 720px 寬排版再縮放）、分享的畫面，加上老師的筆跡 ----
+    const PAGE_W = 720;
+    const board = { stage: null, strokes: { material: [], screen: [] }, zoom: 1 };
+    function drawStroke(ctx, st, map) {
+      if (!st.pts.length) return;
+      ctx.strokeStyle = st.color; ctx.lineWidth = st.size; ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.beginPath();
+      st.pts.forEach(([x, y], i) => { const [px, py] = map(x, y); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+      if (st.pts.length === 1) { const [px, py] = map(...st.pts[0]); ctx.lineTo(px + 0.1, py); }
+      ctx.stroke();
+    }
+    function redraw() {
+      if (board.stage === "material") {
+        const c = $r("rmInk"), page = $r("rmPage");
+        c.width = PAGE_W; c.height = page.offsetHeight;
+        const ctx = c.getContext("2d");
+        board.strokes.material.forEach((st) => drawStroke(ctx, st, (x, y) => [x, y]));
+      } else if (board.stage === "screen") {
+        const c = $r("rmScreenInk"), v = $r("rmRemote");
+        c.width = c.clientWidth; c.height = c.clientHeight;
+        const vw = v.videoWidth || c.width, vh = v.videoHeight || c.height, k = Math.min(c.width / vw, c.height / vh);
+        const box = { x: (c.width - vw * k) / 2, y: (c.height - vh * k) / 2, w: vw * k, h: vh * k };
+        const ctx = c.getContext("2d");
+        board.strokes.screen.forEach((st) => drawStroke(ctx, { ...st, size: st.size * box.w / 1000 }, (x, y) => [box.x + x * box.w, box.y + y * box.h]));
+      }
+    }
+    function fitPage() {
+      board.zoom = Math.max(0.3, $r("rmBoard").clientWidth / PAGE_W);
+      $r("rmPage").style.zoom = board.zoom;
+      redraw();
+    }
+    const ro = new ResizeObserver(() => (board.stage === "material" ? fitPage() : redraw()));
+    ro.observe($r("rmBoard")); ro.observe($r("rmVid"));
+    $r("rmRemote").addEventListener("loadedmetadata", redraw);
+    function onBoard(m) {
+      if (m.t === "stage") {
+        board.stage = m.stage;
+        board.strokes[m.stage] = m.strokes || [];
+        const material = m.stage === "material";
+        $r("rmBoard").hidden = !material;
+        $r("rmVid").classList.toggle("tile", material);
+        if (material) { $r("rmTitle").textContent = m.title; $r("rmText").textContent = m.text; fitPage(); }
+        else redraw();
+      } else if (m.t === "start") {
+        board.strokes[m.stage].push({ id: m.id, color: m.color, size: m.size, pts: [[m.x, m.y]] });
+        if (m.stage === board.stage) redraw();
+      } else if (m.t === "pt") {
+        const st = board.strokes[m.stage].find((x) => x.id === m.id);
+        if (st) { st.pts.push([m.x, m.y]); if (m.stage === board.stage) redraw(); }
+      } else if (m.t === "clear") {
+        board.strokes[m.stage] = [];
+        if (m.stage === board.stage) redraw();
+      } else if (m.t === "scroll") {
+        $r("rmBoard").scrollTop = m.y * board.zoom;
+      }
     }
     ch.onmessage = async ({ data }) => {
       if (data.role !== "teacher") return;
@@ -754,7 +786,8 @@
         await media;
         pc = new RTCPeerConnection();
         pc.onicecandidate = (e) => { if (e.candidate) send({ type: "ice", candidate: e.candidate.toJSON() }); };
-        pc.ontrack = (e) => { const v = $r("rmRemote"); v.srcObject = e.streams[0] || new MediaStream([e.track]); v.hidden = false; $r("rmWait").hidden = true; };
+        pc.ontrack = (e) => { const v = $r("rmRemote"); v.srcObject = e.streams[0] || new MediaStream([e.track]); $r("rmVid").hidden = false; $r("rmWait").hidden = true; };
+        pc.ondatachannel = (e) => { e.channel.onmessage = (msg) => { try { onBoard(JSON.parse(msg.data)); } catch { /* 格式不對就略過 */ } }; };
         pc.onconnectionstatechange = () => { if (pc) status({ connected: "已連線", connecting: "連線中…", disconnected: "連線中斷", failed: "連線失敗" }[pc.connectionState] || ""); };
         local?.getTracks().forEach((t) => pc.addTrack(t, local));
         await pc.setRemoteDescription(data.sdp);
@@ -781,7 +814,7 @@
     $r("rmMic").addEventListener("click", (e) => toggle(e.currentTarget, "audio"));
     $r("rmLeave").addEventListener("click", () => {
       send({ type: "leave" });
-      ch.close(); closePeer();
+      ch.close(); closePeer(); ro.disconnect();
       local?.getTracks().forEach((t) => t.stop());
       room.remove();
       document.body.style.overflow = "";
@@ -794,7 +827,7 @@
     if (!root) return;
     const user = store.get(K_USER, null);
     document.body.classList.toggle("st-in", !!user);
-    if (user) renderShell(root, user); else renderAuth(root, "login");
+    if (user) renderShell(root, user); else renderAuth(root);
     if (user && data.key !== user.account && !data.loading) loadData(user);
   }
 
