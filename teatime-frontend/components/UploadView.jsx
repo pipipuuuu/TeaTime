@@ -1,4 +1,9 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/components/UploadView.jsx
+// 這是什麼：「智能出題」頁（System 1 原本的功能）：選教材和範圍、設定題型題數，AI 一題一題出（串流顯示進度）。
+// 對應課程（PPT）：【第 10 週 P34】串流與漸進式結果；【第 12 週 P3】先取教材範圍（Retrieval）再交給 AI 出題
+// ======================================================================
+import { useRef, useState, useEffect, useCallback } from 'react';
 import {
     UploadCloud, Play, CheckCircle, XCircle, AlertTriangle, Loader,
     ChevronDown, ChevronUp, FileText, Plus, Minus, BookOpen, Image,

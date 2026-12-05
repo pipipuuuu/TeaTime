@@ -1,3 +1,8 @@
+# ======================================================================
+# 檔案：backend-py/database.py
+# 這是什麼：資料庫連線設定。預設用 SQLite（不用安裝，資料存在 backend-py/teatime.db）；
+#          .env 設 USE_POSTGRES=1 或 DATABASE_URL 就改用 PostgreSQL。
+# ======================================================================
 import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base

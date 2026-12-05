@@ -1,3 +1,8 @@
+# ======================================================================
+# 檔案：backend-py/services/prompt_service.py
+# 這是什麼：組出題用的 system prompt／user prompt，以及要求 AI 回傳的 JSON Schema（結構化輸出）。
+# 對應課程（PPT）：【第 5 週 P14–P17】提示設計原則；【第 6 週 P26】提示是 AI 推理的橋樑
+# ======================================================================
 from typing import Optional, Dict, Any
 
 from services.prompt_catalog import SUB_TYPES, GROUP_TYPES

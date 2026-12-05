@@ -1,6 +1,10 @@
+# ======================================================================
+# 檔案：backend-py/services/word_export_service.py
+# 這是什麼：把題目排成 Word 考卷（python-docx）：紙張、字型、題號樣式、作答區。
+# ======================================================================
 import re
 from io import BytesIO
-from typing import List, Optional
+from typing import List
 
 from docx import Document
 from docx.shared import Pt, Mm, RGBColor

@@ -1,4 +1,8 @@
-import React, { useEffect, useState } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/src/views/teacher/NewClassForm.jsx
+// 這是什麼：「新增課程」表單（科目、日期時間、長度、上課方式、教材）。送出後由 StudentsView 呼叫 calendar/create_class。
+// ======================================================================
+import { useEffect, useState } from 'react';
 import { AlertTriangle, BookOpen, Upload, Loader } from 'lucide-react';
 import { Btn, fmtTime } from './ui.jsx';
 import { fetchBusy, freeBusyConnected, loadCalendarStatus } from '../../auth/google.js';

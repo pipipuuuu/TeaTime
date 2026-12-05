@@ -1,3 +1,17 @@
+# ======================================================================
+# 檔案：backend-py/mcp_servers/common.py
+# 這是什麼：5 個 MCP Server 共用的小工具，每個 server 都會 import 這裡。
+# 裡面有：
+#   1. 錯誤碼表（INVALID_PARAMS、FORBIDDEN…）和 fail()：工具失敗時回傳統一格式的錯誤
+#   2. meta()：每個工具結果都附上 _meta（資料時間、來源、可信度、隱私等級）
+#   3. db_session()：開／關資料庫連線
+#   4. 時間工具：資料庫存 UTC，顯示用台灣時間
+#   5. load_material() / material_text()：讀教材
+# 對應課程（PPT）：
+#   【第 6 週 P6–P7】韌性與錯誤回應：錯誤要有代碼、說明，還要告訴 AI 下一步怎麼做（hint）
+#   【第 6 週 P18–P20】資源的中繼資料：資料新鮮度、可信度、角色與隱私
+#   【第 12 週 P16 Pillar 4】來源追溯（provenance）：_meta.source 說明資料是哪個 server 給的
+# ======================================================================
 """MCP server 共用的小工具：錯誤碼、_meta、資料庫連線、時間格式。"""
 import json
 from contextlib import contextmanager
@@ -27,6 +41,8 @@ AI_FAILED = -32030
 TAIPEI = timezone(timedelta(hours=8), "Asia/Taipei")
 
 
+# 【第 6 週 P7 錯誤回應】回傳 {code, message, hint}。hint 是給 AI 看的「下一步建議」，
+# AI 收到錯誤後可以照著 hint 自己修正（例如先呼叫 list_students 拿到正確的 student_id）。
 def fail(code: int, message: str, hint: str = "") -> ToolError:
     """工具失敗時丟這個。內容是 JSON，client 讀得出錯誤碼和建議（第 6 週 P6：錯誤要告訴 AI 下一步怎麼做）。"""
     body = {"code": code, "message": message}
@@ -35,11 +51,14 @@ def fail(code: int, message: str, hint: str = "") -> ToolError:
     return ToolError(json.dumps(body, ensure_ascii=False))
 
 
+# 【第 6 週 P18–P19、第 12 週 P16】每個結果都帶 _meta：last_updated（資料新鮮度）、source（來源追溯），
+# 呼叫時還可以加 confidence（可信度）、privacy_level（隱私等級）。
 def meta(source: str, **extra) -> dict:
     """每個結果都附 _meta：資料時間、來源，另外可以加可信度、隱私等級（第 6 週 P18–P20）。"""
     return {"_meta": {"last_updated": datetime.now(timezone.utc).isoformat(), "source": source, **extra}}
 
 
+# 資料庫連線：with db_session() as db: ... 離開 with 區塊時一定會關掉連線（就算中間出錯）
 @contextmanager
 def db_session():
     db = SessionLocal()
@@ -74,6 +93,8 @@ def parse_time(value: str, name: str) -> datetime:
     return dt.astimezone(timezone.utc).replace(tzinfo=None)
 
 
+# 【第 6 週 P6 韌性】Google 雲端的教材內容不在後端，直接丟出清楚的錯誤（DRIVE_ONLY）＋下一步建議，
+# 而不是回傳空字串讓 AI 以為教材是空的、自己亂編內容。
 def material_text(m: MaterialEntity) -> str:
     """教材全文。Google 雲端的教材內容不存在後端，AI 助理讀不到，請老師從頁面上選用。"""
     if (m.source or "upload") == "drive" and not m.content:

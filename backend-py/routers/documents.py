@@ -1,3 +1,8 @@
+# ======================================================================
+# 檔案：backend-py/routers/documents.py
+# 這是什麼：智能出題頁用的文件 API：上傳講義轉文字、預覽「出題範圍」會取到哪一段、上傳圖片請 AI 看圖說明。
+# 對應課程（PPT）：【第 12 週 P3】RAG 的 Retrieval：range-preview 讓老師先看到 AI 會拿到哪一段教材
+# ======================================================================
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from fastapi.responses import PlainTextResponse
 from services.scan_service import ScanService

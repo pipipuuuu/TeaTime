@@ -1,3 +1,17 @@
+# ======================================================================
+# 檔案：backend-py/mcp_servers/questions.py
+# 這是什麼：Question Bank MCP Server（題庫）。AI 出題 ＋ 用「程式」逐題檢查（System 2 的驗證工具）。
+# 誰會用到：AI 助理、老師端智能出題
+# 提供的能力：validate_question（程式檢查一題）、generate_questions（出題＋自動檢查）、recommend_practice（依弱點推薦練習題）
+# 這個檔案的區塊：
+#   1. 上半部 check_question()、mark_duplicates()：檢查規則（純程式，不用 AI）
+#   2. 下半部三個 Tool
+# 對應課程（PPT）：
+#   【期末報告 System 2】AI 驗證：用程式規則擋住 System 1 的幻覺（每條規則都對應 Verification Log 的一個缺陷）
+#   【第 11 週 P44】專業團隊模式：出題（AI）和檢查（程式）分開，各做各的專業
+#   【第 12 週 P49–P51】生成品質評估：答案要「忠於」檢索到的教材（faithfulness）
+#   【第 12 週 P3】RAG：generate_questions 先檢索教材範圍（_scope），再交給 AI 生成
+# ======================================================================
 """Question Bank Server：出題，並用程式檢查每一題（System 2 的驗證工具）。
 
 validate_question 針對 Verification Log 裡的缺陷各有一條規則：
@@ -20,6 +34,7 @@ from services.range_service import select_range
 from .common import AI_FAILED, INVALID_PARAMS, RANGE_NOT_FOUND, db_session, fail, load_material, material_text, meta
 from .security import STUDENT, TEACHER, ToolGuard, student_of, visible_subjects
 
+# ---- 檢查規則用到的正規表示式 ----
 LETTERS = "ABCDE"
 NEGATION = re.compile(r"不是|並非|並不|錯誤|不正確|不對|有誤|無關|不屬於|不符|而非|排除|迷思")
 OPTION_PREFIX = re.compile(r"^\s*[\(（]?\s*[A-Ea-e]\s*[\)）.．、:：]?\s*")
@@ -67,6 +82,7 @@ def _sentences(text: str) -> List[str]:
     return [s for s in re.split(r"[。；;！!？?\n]", text or "") if s.strip()]
 
 
+# 【System 2 驗證】一題選擇題的所有規則。每條規則都回傳 pass／level／detail，前端照著顯示紅黃綠
 def check_question(stem: str, options: List[str], answer: Union[str, List[str]], explanation: str = "",
                    q_type: str = "single", scope_text: str = "") -> dict:
     """程式檢查一題選擇題。回傳 checks（每條規則的結果）和 valid（沒有 error 就算通過）。"""
@@ -132,6 +148,7 @@ def _similar(a: str, b: str) -> bool:
     return len(na) >= 2 and sorted(na) == sorted(nb)
 
 
+# 【System 2】整批比對重複題（Verification Log 國文 Case 2：分批出題沒有共享紀錄，出了重複題）
 def mark_duplicates(questions: List[dict]) -> None:
     """整批題目互相比對，題幹幾乎一樣的後面那題標成錯誤（國文 Case 2：分批沒有共享紀錄）。"""
     for i, q in enumerate(questions):
@@ -142,6 +159,7 @@ def mark_duplicates(questions: List[dict]) -> None:
         v["valid"] = not any(c["level"] == "error" for c in v["checks"])
 
 
+# 【第 12 週 P3 Retrieval】先從教材庫取出這次出題的範圍，後面拿來檢查「題目有沒有超出範圍」
 def _scope(material_id: Optional[str], range: str) -> str:
     if not material_id:
         return ""
@@ -155,6 +173,7 @@ def _scope(material_id: Optional[str], range: str) -> str:
     return text
 
 
+# 【System 2】程式檢查，不呼叫 AI：AI 說錯也擋得住（_meta.checked_by = program）
 @guard.tool(mcp, roles=TEACHER)
 def validate_question(stem: str, options: List[str], answer: Union[str, List[str]], ctx: Context, explanation: str = "",
                       q_type: str = "single", material_id: Optional[str] = None, range: str = "") -> dict:
@@ -170,6 +189,7 @@ def validate_question(stem: str, options: List[str], answer: Union[str, List[str
     return {**result, **meta("questions", checked_by="program")}
 
 
+# 【第 12 週 P3 RAG 生成】依教材範圍出題 → 每一題都跑 check_question → 回傳通過／失敗數
 @guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False)
 def generate_questions(material_id: str, range: str, ctx: Context, count: int = 5, subject: Optional[str] = None,
                        grade: Optional[str] = None, difficulty: int = 2) -> dict:
@@ -215,6 +235,7 @@ def _weak_topics(db, student_id: str, subjects: Optional[List[str]]) -> List[str
     return [t for t, _ in sorted(counts.items(), key=lambda kv: -kv[1])]
 
 
+# 【第 11 週 P35 共享情境】讀 records 的作業紀錄（常錯觀念），再到題庫找題目；題庫沒有的列在 missing_topics
 @guard.tool(mcp, roles=TEACHER + STUDENT)
 def recommend_practice(ctx: Context, student_id: Optional[str] = None, count: int = 3) -> dict:
     """依學生最常錯的觀念，從題庫找練習題（題幹或主題有提到那個觀念、而且通過檢查的題目）。

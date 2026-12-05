@@ -1,3 +1,20 @@
+// ======================================================================
+// 檔案：ai-tutor/home.js（teatime-frontend/public/ai-tutor/home.js 是同一份的複本，兩份要一起改）
+// 這是什麼：星星助教 APP（學生端）的外框：登入、首頁、學習分析、行事曆、信箱、上課視訊。
+//          作業和 AI 家教對話在 index.html；這個檔案負責「跟 TeaTime 後端拿資料」的部分。
+// 這個檔案的區塊（往下依序）：
+//   1. 訪客示範資料、小工具
+//   2. MCP client：mcp(user, server, tool, args)
+//   3. loadData：一次平行讀課表、成效、邀請、老師
+//   4. 登入（Google）／第一次登入填基本資料
+//   5. 首頁、記給老師的問題、信箱、學習分析、行事曆、上課提醒、視訊教室
+// 對應課程（PPT）：
+//   【第 5 週 P3–P4】星星助教是另一個 MCP Host／Client，和老師端連同一組 server
+//   【第 11 週 P33–P35】標準化協定＋共享資源層：老師端、學生端、家長頁讀的是同一份資料
+//   【第 9 週 P20–P22】情境式授權：學生只拿得到自己的資料（server 會檢查）
+//   【第 10 週 P50、P59】Promise.allSettled 平行呼叫 4 個工具
+//   【第 12 週 P32】優雅降級：連不到後端時，訪客改看示範資料，不會整個 APP 壞掉
+// ======================================================================
 // 星星助教 APP 的學生端外框：登入／註冊／訪客、上方導覽列、個人檔案，以及三個頁面：
 //   首頁：問候、下一堂課（加入視訊）、尚未完成的作業、隨時問星星助教
 //   學習分析：成績、完成率、要再練習的觀念、作業與發問紀錄
@@ -61,6 +78,7 @@
     return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
+  // 【第 5 週 P8–P9】tools/call 的 JSON-RPC 請求；【第 5 週 P31】_meta 帶身分和登入憑證
   // ---- MCP client ----
   // 和老師端一樣用 JSON-RPC 2.0 呼叫 /api/mcp/<server>/mcp；_meta 帶「我是誰」
   const actorOf = (user) => ({ role: "student", id: user.account, account: user.account, email: user.email || "" });
@@ -107,6 +125,7 @@
       weak: Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([t]) => t) };
   }
 
+  // 【第 10 週 P59 平行】4 個工具一起呼叫；【第 12 週 P32 優雅降級】有的失敗也不影響其他的
   async function loadData(user) {
     const key = user.account;
     data = { ...data, key, loading: true };
@@ -136,6 +155,7 @@
   const myClasses = () => [...data.classes].sort((a, b) => a.start - b.start);
 
   // 作業交卷時（index.html 的 submitHomework 會發這個事件），把分數和錯的觀念寫回 records server
+  // 【第 11 週 P35 共享資源層】學生交卷 → records/record_attempt 寫回 → 老師端馬上看得到成績
   window.addEventListener("star:submitted", async (e) => {
     const user = store.get(K_USER, null);
     if (!user || !data.online) return;
@@ -351,6 +371,7 @@
   const STAR_SVG = '<svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true"><path d="M24 5l5.9 12 13.2 1.9-9.6 9.3 2.3 13.1L24 35.1l-11.8 6.2 2.3-13.1-9.6-9.3L18.1 17z"/></svg>';
 
   // 登入只用 Google：選好 Gmail 帳號就登入，第一次登入自動建帳號，不用另外註冊或設密碼
+  // ---- 登入（只用 Google）----
   function renderAuth(root) {
     root.innerHTML = `
       <div class="st-auth">
@@ -433,6 +454,7 @@
   }
 
   /* ---- 第一次登入：問年級和學校（存在 records server，老師端看到的是同一份） ---- */
+  // 第一次登入：填姓名、年級、學校（records/get_my_profile、update_my_profile）
   function renderOnboarding(root, user) {
     if (root.querySelector("#stOnb")) return; // 表單已經在畫面上，不要洗掉學生打到一半的字
     root.innerHTML = `<div class="st-auth" id="stOnb"><div class="card"><div class="hint" id="onbMsg">確認你的資料中…</div></div></div>`;
@@ -497,6 +519,7 @@
 
   /* ---- 信箱：老師的課程邀請（records server） ---- */
   const invitesFor = () => data.invites;
+  // 接受／拒絕老師的邀請（records/answer_invite）：學生同意後，老師才看得到學生資料
   async function answerInvite(user, id, accept) {
     try { await mcp(user, "records", "answer_invite", { invite_id: id, accept }); }
     catch (e) { note = "沒有送出：" + e.message; }
@@ -544,6 +567,7 @@
   }
 
   /* ======================= page 1: home ======================= */
+  // ---- 首頁 ----
   function renderHome(body, user) {
     const now = new Date();
     const next = myClasses().find((c) => endOf(c) > now);
@@ -612,6 +636,7 @@
   // 資料存在後端（records/save_question_for_teacher、list_my_questions_for_teacher），換裝置也看得到以前記的。
   const wd = (d) => "日一二三四五六"[d.getDay()];
   const mdw = (d) => `${d.getMonth() + 1}/${d.getDate()}（${wd(d)}）`;
+  // 記給老師的問題（records/save_question_for_teacher、list_my_questions_for_teacher）
   function openQuestions(teacher, user) {
     if (!teacher) return;
     const room = document.createElement("div");
@@ -672,6 +697,7 @@
   }
 
   /* ======================= inbox ======================= */
+  // ---- 信箱：老師的課程邀請 ----
   function renderInbox(body, user) {
     const list = invitesFor();
     const fmtDate = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${hhmm(d)}`; };
@@ -700,6 +726,7 @@
   const reportsOf = () => store.get("tutor2.reports", []).filter((r) => !r.studentId || r.studentId === window.starStudentId).sort((a, b) => b.at - a.at);
   window.addEventListener("star:reports", () => { if (page === "stats") render(); });
 
+  // ---- 學習分析（records/get_student_performance）----
   function renderStats(body, user) {
     // 這位學生有上的科目（老師教的、有成績、有作業、有聊天報告）；沒有的科目按鈕變淡不能按
     const has = new Set([...(data.perf?.subjects || []), ...data.teachers.flatMap((t) => t.subjects),
@@ -852,6 +879,7 @@
   const modeColor = (c) => MODE_COLOR[c.mode === "offline" ? "offline" : "online"];
   let openDay = null;
 
+  // ---- 行事曆（calendar/list_classes）----
   function renderCalendar(body, user) {
     const classes = myClasses();
     const canNotify = "Notification" in window;
@@ -954,6 +982,7 @@
   // 學生和 TeaTime 老師端的上課頁（ClassroomView）用同一堂課的 id 當教室。
   // 連線訊號（offer／answer／ICE）目前用 BroadcastChannel 傳，所以老師和學生要在同一台電腦、同一個瀏覽器開兩個視窗；
   // 之後換成 Cloudflare Worker 之類的伺服器轉送，就能跨裝置上課。
+  // ---- 視訊教室（WebRTC，和老師端 ClassroomView 用同一堂課的 id 當教室）----
   function openClassroom(cls, user) {
     if (!cls) return;
     const room = document.createElement("div");

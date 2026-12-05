@@ -1,4 +1,8 @@
-import React, { useState, useEffect } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/components/ExamEditModal.jsx
+// 這是什麼：修改一題題目的視窗。
+// ======================================================================
+import { useState, useEffect } from 'react';
 import { X, Save, Loader } from 'lucide-react';
 import { ExamService } from '../services/api.js';
 

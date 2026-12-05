@@ -1,3 +1,9 @@
+// ======================================================================
+// 檔案：ai-tutor/cloudflare/worker.js
+// 這是什麼：部署在 Cloudflare 的 AI 後端（tutor.sapple0403.workers.dev）。星星助教、老師端出題、AI 助理（JSON 模式）都打這裡。
+//          呼叫 Workers AI 的 Llama 3.3 70B（和課堂 Lab 用同一個模型），另外有 Azure 語音合成。
+// 對應課程（PPT）：【第 12 週 P20】模型在雲端（HTTPS API），MCP server 在本機（STDIO）── 兩條路徑分開
+// ======================================================================
 // 課後 AI 助教：Cloudflare Worker 後端
 // 網頁把提示詞和對話送到這裡，這裡呼叫 Workers AI（Llama），再把結果回傳給網頁。
 // 需要在 Worker 的設定中加入一個 Workers AI 綁定，變數名稱為 AI。

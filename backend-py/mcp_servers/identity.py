@@ -1,3 +1,13 @@
+# ======================================================================
+# 檔案：backend-py/mcp_servers/identity.py
+# 這是什麼：登入憑證（session token）的發放與驗證。Google 登入成功後，後端用這裡發一張「有簽名的憑證」，
+#          之後每次呼叫 MCP 工具，server 都靠這張憑證知道「你是誰」。
+# 誰會用到：routers/auth.py（發憑證）、security.py（驗證每一次工具呼叫）、routers/agent.py、routers/google_calendar.py
+# 對應課程（PPT）：
+#   【第 9 週 P10】MCP 身分驗證（Authentication）：先確認「你是誰」，才談「你能做什麼」
+#   【第 6 週 P27】Server 端的身分驗證與授權
+#   【第 12 週 P54】Authentication（你是誰）≠ Authorization（你能看什麼）：這個檔案只負責前者
+# ======================================================================
 """登入身分：Google 登入後，後端發一張自己簽名的「登入憑證」（session token）。
 
 流程：
@@ -41,6 +51,8 @@ def _sign(body: str) -> str:
     return _b64(hmac.new(_secret, body.encode(), hashlib.sha256).digest())
 
 
+# 發憑證：把身分（角色、id、email）加上到期時間，再用 HMAC-SHA256 簽名。
+# 瀏覽器拿得到內容，但改了任何一個字，簽名就對不上。
 def issue_session(identity: dict) -> str:
     """identity 例如 {"role": "teacher", "id": "t1a2b3c4", "email": "...", "name": "..."}"""
     payload = {**identity, "exp": int(time.time()) + SESSION_TTL_SECONDS}
@@ -48,6 +60,7 @@ def issue_session(identity: dict) -> str:
     return f"{body}.{_sign(body)}"
 
 
+# 驗證憑證：簽名不對、過期、角色不認得，一律回 None（不說哪裡錯，避免被拿來試）
 def verify_session(token: str) -> dict | None:
     """簽名對、沒過期才回傳身分；其他情況一律回 None（不說是哪裡錯，避免被拿來試）。"""
     try:
@@ -62,6 +75,7 @@ def verify_session(token: str) -> dict | None:
     return payload
 
 
+# 訪客示範模式的開關：期末 demo 時可以用訪客；正式上線設成 0，只接受 Google 登入過的人
 def demo_actor_allowed() -> bool:
     """沒有登入憑證時，要不要接受瀏覽器自己寫的身分（訪客示範用）。
     正式部署設 TEATIME_ALLOW_DEMO_ACTOR=0，就只接受 Google 登入過的身分。"""

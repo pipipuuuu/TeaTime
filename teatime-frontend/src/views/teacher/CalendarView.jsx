@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/src/views/teacher/CalendarView.jsx
+// 這是什麼：老師端「行事曆」頁。月曆上顯示所有課（線上藍、實體紅），點一天看那天的課，可以直接開始上課。
+//          有連接 Google 日曆的話，也會顯示老師其他行程的「忙碌時段」（只有時間，看不到內容）。
+// 用到的 MCP 工具：calendar/list_classes
+// ======================================================================
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Video, CalendarCheck, MapPin, X, Clock, BookOpen, Lock } from 'lucide-react';
 import { connectFreeBusy, disconnectFreeBusy, fetchBusy, freeBusyConnected, loadCalendarStatus } from '../../auth/google.js';
 import { useTool } from '../../mcp/useTool.js';
@@ -181,6 +187,7 @@ export default function CalendarView({ onStartClass }) {
 }
 
 // 點某一天：列出這天每堂課的詳細資料，按「上課」才進視訊頁面
+// 點某一天跳出的視窗：那天的課＋忙碌時段
 function DayDetail({ day, classes, busy, onClose, onStartClass }) {
     const now = useNow();
     return (

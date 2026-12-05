@@ -1,3 +1,14 @@
+# ======================================================================
+# 檔案：backend-py/mcp_servers/notify_server.py
+# 這是什麼：Notify MCP Server（家長通知）。家長報告、傳訊息給家長、繳費提醒（只提醒，不碰金流）。
+# 誰會用到：老師端「家長通知」、家長頁、AI 助理
+# 對應課程（PPT）：
+#   【第 9 週 P33】資料最小化：給家長的報告只有這位學生自己的數字，不帶排名、不帶其他學生
+#   【第 6 週 P9、第 7 週 P31】使用者同意：AI 可以「草擬」，但「送出」一定要老師核准（approval=True）
+#   【第 9 週 P23–P24】意圖式授權：送出類工具會再被 AI 助理的 interceptor 檢查老師是不是真的要傳
+#   【第 5 週 P14–P17】Prompt Provider：parent_message_tone（給家長的語氣）
+#   【第 6 週 P5】語境理解：已經繳費的不會再提醒（-32011），家長沒綁 LINE 會說清楚（-32012）
+# ======================================================================
 """Notify Server：家長報告、繳費提醒（只提醒，不經手任何金流）。
 
 傳給家長的訊息現在存在 parent_messages 表（channel = "LINE(mock)"），家長端示範頁讀得到；
@@ -45,6 +56,7 @@ def _student(db, student_id: str) -> StudentEntity:
     return s
 
 
+# 傳 LINE 的唯一出口。之後接 LINE Messaging API 只要改這裡（其他工具不用動）
 def _deliver(db, teacher_id: str, s: StudentEntity, kind: str, text: str) -> MessageEntity:
     """傳 LINE 給家長。現在先存進資料庫（家長端示範頁看得到），之後換成 LINE Messaging API 的 push message。"""
     if not s.parent_line_linked:
@@ -54,6 +66,7 @@ def _deliver(db, teacher_id: str, s: StudentEntity, kind: str, text: str) -> Mes
     return m
 
 
+# 老師的家長名單（只有自己學生的家長）
 @guard.tool(mcp, roles=TEACHER)
 def list_parents(ctx: Context) -> dict:
     """你每位學生的家長、LINE 綁定狀態、最後一則訊息和還沒繳的學費。"""
@@ -71,6 +84,7 @@ def list_parents(ctx: Context) -> dict:
         return {"parents": out, **meta("notify")}
 
 
+# 【第 9 週 P20–P22】老師看自己傳的；家長看所有老師傳給自己的
 @guard.tool(mcp, roles=TEACHER + PARENT)
 def list_messages(student_id: str, ctx: Context) -> dict:
     """傳給這位學生家長的訊息（由舊到新）。老師看到自己傳的；家長看到所有老師傳給自己的。"""
@@ -82,6 +96,7 @@ def list_messages(student_id: str, ctx: Context) -> dict:
         return {"messages": [_message_out(m) for m in q.order_by(MessageEntity.sent_at)], **meta("notify")}
 
 
+# 【第 9 週 P33 資料最小化】草擬報告（不會送出）。數字和 records 用同一份計算（performance.py）
 @guard.tool(mcp, roles=TEACHER)
 def draft_parent_report(student_id: str, ctx: Context, period: Literal["week", "month"] = "week") -> dict:
     """草擬給家長的成效報告（還不會送出）。數字和 records 的 get_student_performance 一樣，
@@ -115,6 +130,7 @@ def list_payment_status(ctx: Context, month: Optional[str] = None) -> dict:
         return {"payments": [_payment_out(p, db.get(StudentEntity, p.student_id)) for p in rows], **meta("notify")}
 
 
+# 【第 6 週 P9】寫入＋要核准：用 LINE 傳繳費提醒
 @guard.tool(mcp, roles=TEACHER, approval=True, read_only=False, idempotent=False)
 def send_payment_reminder(payment_id: str, ctx: Context) -> dict:
     """用 LINE 傳繳費提醒給家長（只提醒，不收款）。需要老師核准。已繳的會失敗（-32011）。"""
@@ -134,6 +150,7 @@ def send_payment_reminder(payment_id: str, ctx: Context) -> dict:
         return {"sent": True, "channel": m.channel, "text": text, **meta("notify")}
 
 
+# 【第 6 週 P9】寫入＋要核准：老師看過內容才送出
 @guard.tool(mcp, roles=TEACHER, approval=True, read_only=False, idempotent=False)
 def send_line_message(student_id: str, text: str, ctx: Context) -> dict:
     """把老師核准過的訊息用 LINE 傳給家長。需要老師核准。"""
@@ -146,6 +163,7 @@ def send_line_message(student_id: str, text: str, ctx: Context) -> dict:
         return {"sent": True, "channel": m.channel, "message": _message_out(m), **meta("notify")}
 
 
+# 【第 5 週 P14–P17 Prompt Provider】可重複使用的語氣範本
 @mcp.prompt()
 def parent_message_tone(draft: str) -> str:
     """給家長的訊息語氣：正向、具體、不和其他學生比較。"""

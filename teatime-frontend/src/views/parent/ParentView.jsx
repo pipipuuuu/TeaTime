@@ -1,4 +1,12 @@
-import React, { useState } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/src/views/parent/ParentView.jsx
+// 這是什麼：家長端示範頁（之後改成 LINE）。家長只看得到自己孩子的：成效、接下來的課、老師傳來的訊息。
+// 用到的 MCP 工具：records/get_student_performance、calendar/get_upcoming_reminders、notify/list_messages
+// 對應課程（PPT）：
+//   【第 9 週 P20–P22】情境式授權：頁面下面有兩顆「權限測試」按鈕，故意去查別人的孩子，示範 server 會擋下（-32002）
+//   【第 11 週 P35】共享資源層：家長和老師讀的是同一個 server、同一份資料
+// ======================================================================
+import { useState } from 'react';
 import { LogOut, ShieldAlert, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';

@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/components/MaterialsView.jsx
+// 這是什麼：「教材庫」頁：上傳教材、從 Google 雲端匯入、改科目年級、刪除。
+//          這裡的教材就是 library MCP server 查得到的那些（AI 出題、上課、發布作業都從這裡選）。
+// 對應課程（PPT）：【第 12 週 P10、P15】RAG 的知識來源：上傳的和雲端的教材，對 AI 來說都用同一個 MCP 介面讀
+// ======================================================================
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { UploadCloud, Trash2, BookOpen, FileText, Loader, ChevronDown, ChevronUp, Cloud, Lock, ExternalLink } from 'lucide-react';
 import { MaterialService } from '../services/api.js';
 import { pickDriveFiles } from '../src/auth/google.js';

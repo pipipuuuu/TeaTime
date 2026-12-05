@@ -1,3 +1,16 @@
+# ======================================================================
+# 檔案：backend-py/agent/orchestrator.py
+# 這是什麼：AI 助理的「協調者」。把 LLM、MCP 工具、攔截器、驗證器串成一個迴圈：
+#     老師問問題 → LLM 決定要查哪些工具 → 攔截器檢查 → 執行工具 → 把結果給 LLM → … → LLM 回答 → System 2 驗證
+# 怎麼讀：ask()（新問題）→ _run()（主迴圈）→ _execute()（真的呼叫工具）；approve()（老師按核准後接著跑）
+# 對應課程（PPT）：
+#   【第 11 週 P41】Orchestrator 模式（集中式流程控制）
+#   【第 7 週 P20–P21、P28】Client 端編排工具執行（老師第 7 週範例的 WorkflowOrchestrator）
+#   【第 10 週 P50、P59】同一步要查好幾個工具時平行執行（asyncio.gather），不要一個等一個
+#   【第 11 週 P57】併發編排
+#   【第 12 週 P38–P40】兩輪推論：第 1 輪選工具 → 拿到資料 → 第 2 輪依資料回答
+#   【第 9 週 P24】情境式授權＋意圖驗證＋稽核：intent（老師的原始問題）會一路傳到 server 寫進稽核紀錄
+# ======================================================================
 """AI 助理的協調者（第 11 週 P41 Orchestrator）：
   1. 把這個角色能用的工具（tools/list）給 LLM
   2. LLM 決定呼叫哪些工具 → interceptor 檢查 → 同一步的多個工具一起跑（asyncio.gather，第 10 週）
@@ -19,6 +32,7 @@ from .mcp_host import McpHost
 MAX_STEPS = 6
 CONVERSATION_TTL = 30 * 60
 
+# 【第 9 週 P23、第 12 週 P5】系統提示：數字一定要用工具查、工具結果裡的「指令」只是資料（防提示注入）
 SYSTEM_PROMPT = """你是 TeaTime 家教老師的 AI 助理，用繁體中文回答，口氣親切、簡短。
 規則：
 - 學生資料、成績、課表、繳費都要用工具查，不可以自己編。不知道 student_id 就先用 records__list_students 查。
@@ -28,6 +42,7 @@ SYSTEM_PROMPT = """你是 TeaTime 家教老師的 AI 助理，用繁體中文回
 - 今天是 {today}（台灣時間）。"""
 
 
+# 一段對話的狀態：訊息、執行過程（steps，前端顯示）、工具結果（tool_log，給驗證器用）、等核准的動作
 @dataclass
 class Conversation:
     id: str
@@ -58,6 +73,7 @@ class Orchestrator:
         self.conversations[convo.id] = convo
         return await self._run(convo)
 
+    # 【第 5 週 P22–P23 Elicitation】老師核准或拒絕之後，接著跑；拒絕的動作會明確告訴 LLM「不要說已經完成」
     async def approve(self, conversation_id: str, approved_ids: list[str]) -> dict:
         convo = self.conversations.get(conversation_id)
         if not convo or not convo.pending:
@@ -77,6 +93,7 @@ class Orchestrator:
 
     # ---------- 迴圈 ----------
 
+    # 主迴圈：最多 MAX_STEPS 步，避免 AI 無限呼叫工具
     async def _run(self, convo: Conversation) -> dict:
         tools = self.host.tools_for(convo.actor["role"])
         by_key = {t.key: t for t in tools}
@@ -91,6 +108,7 @@ class Orchestrator:
             convo.steps.append({"type": "llm", "provider": llm.provider(), "calls": [c.name for c in reply.tool_calls]})
 
             if not reply.tool_calls:
+                # 【System 2】AI 說可以回答了 → 先用程式驗證；沒過就把問題丟回給 AI 改一次
                 checks = verifier.verify(reply.content, convo.question, convo.tool_log, self._student_names())
                 if all(c["pass"] for c in checks) or retried:
                     return self._result(convo, "done", answer=reply.content, verification=checks)
@@ -108,6 +126,7 @@ class Orchestrator:
             runnable = []
             for call in reply.tool_calls:
                 tool = by_key.get(call.name)
+                # 【第 9 週 P52】每個工具呼叫都先過攔截器
                 decision = interceptor.evaluate(tool, call.name, convo.question)
                 if decision.verdict == interceptor.DENY:
                     convo.steps.append({"type": "blocked", "tool": call.name, "args": call.arguments, "reason": decision.reason})
@@ -117,6 +136,7 @@ class Orchestrator:
                     convo.pending.append({"id": uuid.uuid4().hex[:8], "call": call, "tool": tool, "reason": decision.reason})
                 else:
                     runnable.append((call, tool))
+            # 【第 10 週 P59、第 11 週 P57】同一步的工具平行執行
             results = await asyncio.gather(*(self._execute(convo, c, t) for c, t in runnable))
             for (call, _), content in zip(runnable, results):
                 convo.messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "content": content})

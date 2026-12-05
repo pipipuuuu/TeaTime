@@ -1,3 +1,9 @@
+# ======================================================================
+# 檔案：backend-py/mcp_servers/seed.py
+# 這是什麼：建立資料表＋放示範資料。後端啟動時（main.py）呼叫一次 init_db()。
+# 示範資料是 demo 用的「劇本」：王老師 t01、陳老師 t02（只教林小明英文）、學生 s01–s05、家長林媽媽。
+# 陳老師這個角色是專門用來示範【第 9 週 情境式授權】：老師只看得到自己教的學生和科目。
+# ======================================================================
 """建資料表、補新欄位、放示範資料。後端啟動時呼叫一次 init_db()。
 
 示範資料和前端以前的假資料一樣（林小明 s01 … 李志豪 s05），時間以第一次啟動那天為準。
@@ -65,6 +71,7 @@ def init_db() -> None:
         _seed(db)
 
 
+# 舊的 teatime.db 少了新欄位時自動補上（不用刪資料庫重來）
 def _add_missing_columns() -> None:
     """舊的資料庫（例如之前版本建的 classes 表）缺新欄位時補上。create_all 只會建新表，不會改舊表。"""
     insp = inspect(engine)
@@ -84,6 +91,7 @@ def _utc(local: datetime) -> datetime:
     return local.astimezone(timezone.utc).replace(tzinfo=None)
 
 
+# 每張表是空的才放示範資料：已經有資料就不會蓋掉
 def _seed(db) -> None:
     """每張表是空的才放示範資料，已經有資料就不動。"""
     today = datetime.now(TAIPEI).replace(hour=0, minute=0, second=0, microsecond=0)

@@ -1,3 +1,12 @@
+# ======================================================================
+# 檔案：backend-py/routers/agent.py
+# 這是什麼：AI 助理的 HTTP API。老師端「AI 助理」頁（AssistantView.jsx）呼叫這裡，這裡再交給 agent/orchestrator.py。
+#     POST /api/agent/chat     老師問問題
+#     POST /api/agent/approve  老師核准（或拒絕）AI 想做的寫入動作
+#     GET  /api/agent/status   現在用哪個 LLM、每個 server 怎麼連的、有幾個工具
+#     GET  /api/agent/audit    server 端的稽核紀錄
+# 對應課程（PPT）：【第 9 週 P10】身分驗證；【第 9 週 P36】稽核；【第 5 週 P33】誰可以讀稽核日誌（目前沒有限制，見報告建議）
+# ======================================================================
 """AI 助理 API。老師端「AI 助理」頁呼叫這裡；這裡再用 MCP client 呼叫各個 MCP server。"""
 from typing import Literal, Optional
 
@@ -35,6 +44,7 @@ class ApproveReq(BaseModel):
     approved: list[str] = []
 
 
+# 【第 9 週 P10】有 Google 登入憑證就以憑證為準（瀏覽器寫的身分不算數）
 def verified_actor(actor: Actor) -> dict:
     """有登入憑證就用憑證裡的身分（並把憑證一起交給 MCP server 再驗一次）；沒有就是訪客示範身分。"""
     if actor.session:

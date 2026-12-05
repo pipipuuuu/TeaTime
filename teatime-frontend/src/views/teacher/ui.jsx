@@ -1,3 +1,7 @@
+// ======================================================================
+// 檔案：teatime-frontend/src/views/teacher/ui.jsx
+// 這是什麼：老師端各頁共用的小元件：頁面標題、載入中、錯誤框、按鈕、核准對話框、分數條、上課按鈕。
+// ======================================================================
 import React from 'react';
 import { ShieldCheck, X, Loader, AlertTriangle, Plug, Video } from 'lucide-react';
 
@@ -14,6 +18,7 @@ export function PageHeader({ title, desc, children }) {
 }
 
 // 標示這一塊畫面的資料是從哪個 MCP 工具來的（方便期末 Demo 時說明）
+// 顯示「這塊資料來自哪個 MCP server 的哪個工具」，讓老師（和評審）看得到資料來源（第 12 週 P52 透明度）
 export function ToolBadge({ server, tool }) {
     return (
         <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[#8299A8] bg-[#F4F4F1] border border-[#E8E6E1] rounded-full px-2 py-0.5">
@@ -26,6 +31,7 @@ export function Loading({ text = '讀取中…' }) {
     return <div className="flex items-center gap-2 text-sm text-[#B3B0A6] font-sans py-6"><Loader className="w-4 h-4 animate-spin" />{text}</div>;
 }
 
+// 顯示 MCP 錯誤：錯誤碼＋訊息＋server 給的 hint（第 6 週 P7）
 export function ErrorBox({ error }) {
     if (!error) return null;
     return (
@@ -56,7 +62,7 @@ export function Btn({ children, variant = 'primary', className = '', ...props })
     );
 }
 
-// Elicitation：AI 或畫面要呼叫 requiresApproval 的工具時，先跳出來問老師（第 4 週 P22–P23）
+// Elicitation：AI 或畫面要呼叫 requiresApproval 的工具時，先跳出來問老師（第 5 週 P22–P23）
 export function ApprovalDialog({ request, onApprove, onCancel }) {
     if (!request) return null;
     return (

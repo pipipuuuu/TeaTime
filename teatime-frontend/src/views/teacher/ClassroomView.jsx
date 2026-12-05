@@ -1,10 +1,19 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/src/views/teacher/ClassroomView.jsx
+// 這是什麼：「上課」頁（視訊教室）。中間顯示教材或分享的畫面，老師可以用畫筆標註，學生在星星助教看得到。
+// 用到的 MCP 工具：
+//   records/start_class_session、end_class_session（記錄上課時間和備忘錄）
+//   records/get_student_profile（學生資料）
+//   library/search_materials、get_material（從教材庫打開教材）
+// 視訊本身用 WebRTC，不是 MCP（MCP 適合「工具和資料」，不適合即時影音串流）。
+// ======================================================================
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MonitorUp, BookOpen, Loader2, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Lasso, Trash2 } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { MaterialService } from '../../../services/api.js';
 import { driveReady } from '../../auth/google.js';
-import { ErrorBox, Btn, ToolBadge } from './ui.jsx';
+import { ErrorBox, Btn } from './ui.jsx';
 
 // 上課視訊頁。
 // 畫面主要顯示「教材」或「老師分享的畫面」。
@@ -48,6 +57,7 @@ function videoBox(video, w, h) {
 
 // React 開發模式會把 effect 跑兩次：同一堂課正在開始時，第二次直接用同一個請求，不要送兩次
 const starting = new Map();
+// 【第 6 週 P6 冪等】同一堂課只建一筆上課紀錄（React 開發模式會跑兩次 effect）
 function startSession(classId, studentId) {
     const key = `${classId}|${studentId}`;
     if (!starting.has(key)) {
@@ -58,6 +68,7 @@ function startSession(classId, studentId) {
     return starting.get(key);
 }
 
+// ---- 主畫面：教材／分享畫面＋畫筆＋視訊＋下課備忘錄 ----
 export default function ClassroomView({ studentId, classId, materialId, onExit }) {
     const profile = useTool('records', 'get_student_profile', { student_id: studentId });
     const mats = useTool('library', 'search_materials', { query: '*' });
@@ -160,7 +171,7 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
         const wrap = pageWrapRef.current;
         if (stage === 'material' && wrap) boardSend({ t: 'scroll', y: wrap.scrollTop / zoom });
     };
-    useEffect(() => { sendBoardStateRef.current(); }, [stage, material]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { sendBoardStateRef.current(); }, [stage, material]);
     // 換教材時，舊教材上的筆跡清掉
     useEffect(() => { strokesRef.current.material = []; redraw('material'); }, [material]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -1,3 +1,11 @@
+# ======================================================================
+# 檔案：backend-py/routers/auth.py
+# 這是什麼：Google 登入 API。老師端和星星助教都用這裡登入；第一次登入就自動建帳號（不用另外註冊、不用密碼）。
+# 流程：瀏覽器拿到 Google 的 ID token → 這裡驗證是真的 Google 發的 → 發 TeaTime 自己的登入憑證（identity.py）
+# 對應課程（PPT）：
+#   【第 9 週 P10–P11】身分驗證；【第 11 週 P58–P59】OAuth 2.1 與信任
+#   【第 12 週 P54】先 Authentication（你是誰），MCP server 才能做 Authorization（你能看什麼）
+# ======================================================================
 """登入 API：用 Google 登入（Sign in with Google）。註冊和登入是同一個動作：第一次登入就自動建帳號。
 
 老師端和星星助教都用這裡：
@@ -29,6 +37,7 @@ class GoogleLoginReq(BaseModel):
     role: Literal["teacher", "student"] = "teacher"
 
 
+# 前端要畫「用 Google 登入」按鈕，需要先知道 Google 用戶端 ID（這不是密碼，本來就公開）
 @router.get("/config")
 def config():
     # API 金鑰和專案編號是給 Google Picker（從雲端硬碟選教材）用的，本來就會出現在瀏覽器裡，不是密碼；
@@ -38,6 +47,7 @@ def config():
             "googleAppId": os.getenv("GOOGLE_CLOUD_PROJECT_NUMBER", "").strip()}
 
 
+# 【第 9 週 P10】驗證 Google ID token：簽名、有效期限、是不是發給我們這個用戶端 ID
 @router.post("/google")
 def google_login(req: GoogleLoginReq):
     client_id = google_client_id()

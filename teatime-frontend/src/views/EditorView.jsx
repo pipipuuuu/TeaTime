@@ -1,4 +1,12 @@
-import React, { useEffect, useState, useCallback, useRef, useMemo, Component } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/src/views/EditorView.jsx
+// 這是什麼：考卷排版編輯器（System 1 原本的功能）：設定紙張、字型、題號樣式，預覽後匯出 Word／PDF／Typst。
+// 這個檔案的區塊：
+//   1. buildQuestionsTypst / generateTypstCode：把題目轉成 Typst 排版語言
+//   2. PDFPreviewModal：列印預覽
+//   3. EditorView：左邊設定、右邊即時預覽
+// ======================================================================
+import { useEffect, useState, useCallback, useRef, useMemo, Component } from 'react';
 import { createPortal } from 'react-dom';
 import { ExamService } from '../../services/api.js';
 import {
@@ -19,6 +27,7 @@ import {
 } from '../../components/examLayoutShared.jsx';
 
 // ── Typst 代碼產生器 ───────────────────────────────────────────────────────
+// ---- 1. 題目 → Typst 程式碼 ----
 function buildQuestionsTypst(settings, exams) {
     if (exams.length === 0) {
         const sectionTitle = buildSectionTitle(settings);
@@ -185,6 +194,7 @@ const PAPER_WIDTH_MM = { a4: 210, a3: 297, b5: 176, 'us-letter': 216 };
 // ── PDF 預覽 Modal ────────────────────────────────────────────────────────
 // 使用 ExamPrintContent（含解析渲染邏輯）而非 ExamPreview，
 // 這樣教師版的解答頁才能正確顯示。
+// ---- 2. PDF 預覽視窗 ----
 function PDFPreviewModal({ settings, selectedExams, compiling, onClose, onPrint, onCompile }) {
     const [mode, setMode] = useState(settings.showAnswerKey ? 'teacher' : 'student');
     const effSettings = mode === 'teacher'
@@ -263,6 +273,7 @@ function PDFPreviewModal({ settings, selectedExams, compiling, onClose, onPrint,
 }
 
 // ── 主元件 ────────────────────────────────────────────────────────────────
+// ---- 3. 編輯器主畫面 ----
 export default function EditorView({ initialExamIds = [] }) {
     const [settings, setSettings]             = useState(DEFAULT_SETTINGS);
     const [allExams, setAllExams]             = useState([]);
@@ -369,13 +380,6 @@ export default function EditorView({ initialExamIds = [] }) {
             setSettings({ ...DEFAULT_SETTINGS, ...t.settings });
             showToast(`已套用範本「${name}」`);
         }
-    };
-    const deleteTemplate = (name) => {
-        if (!window.confirm(`確定要刪除範本「${name}」嗎？`)) return;
-        const updated = templates.filter(t => t.name !== name);
-        setTemplates(updated);
-        localStorage.setItem(TEMPLATE_KEY, JSON.stringify(updated));
-        showToast(`範本「${name}」已刪除`);
     };
 
     // ── 拖拉排序 ──────────────────────────────────────────────────────

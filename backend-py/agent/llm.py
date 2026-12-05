@@ -1,3 +1,15 @@
+# ======================================================================
+# 檔案：backend-py/agent/llm.py
+# 這是什麼：和語言模型（Llama 3.3 70B，Cloudflare Workers AI）溝通的地方。
+#          把對話和工具清單交給模型，模型回答「要呼叫哪些工具」或「最後的回答」。
+# 兩種接法：
+#   1. 原生 function calling（OpenAI SDK 格式，和老師第 12 週範例 code 一樣：chat.completions.create(tools=...)）
+#   2. 透過星星助教共用的 Cloudflare Worker：沒有原生工具呼叫，就請模型照 JSON Schema 回「步驟」
+# 對應課程（PPT）：
+#   【第 7 週 P9】整合方式：Direct model integration ── 把模型的 tool call 對應到 MCP 的 tools/call
+#   【第 12 週 P38–P39】LLM 決定要用哪個工具（tool_choice="auto"），並保留 assistant 的 tool_calls 讓第二輪推論有上下文
+#   【第 6 週 P6 韌性】模型偶爾回壞掉的 JSON：自動重試，最多 3 次
+# ======================================================================
 """AI 助理用的 LLM。回傳「要呼叫哪些工具」或「最後的回答」。
 
 兩種接法（.env 設定）：
@@ -20,6 +32,7 @@ log = logging.getLogger(__name__)
 CF_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
 
 
+# 模型要呼叫的一個工具：名稱＋參數
 @dataclass
 class ToolCall:
     id: str
@@ -51,6 +64,7 @@ def provider() -> str:
     return f"openai-compatible（{s[2]}）" if s else "cloudflare-worker（JSON 模式）"
 
 
+# 對外只有這一個函式：給 messages 和 tools，回 LlmReply（content 或 tool_calls）
 async def chat(messages: list[dict], tools: list[dict]) -> LlmReply:
     """messages 用 OpenAI 格式；tools 是 OpenAI function 格式。"""
     settings = _openai_settings()
@@ -65,6 +79,7 @@ async def chat(messages: list[dict], tools: list[dict]) -> LlmReply:
         raise LlmError("AI 暫時連不上語言模型，請確認網路，或 .env 裡的 LLM 設定（見 .env.example）") from e
 
 
+# 【第 12 週 P38】接法 1：原生 function calling（tools=…, tool_choice="auto"）
 def _chat_openai(settings, messages, tools) -> LlmReply:
     from openai import OpenAI
     base_url, api_key, model = settings
@@ -83,6 +98,7 @@ def _chat_openai(settings, messages, tools) -> LlmReply:
 
 # ---- Worker JSON 模式 ----
 
+# 接法 2 用的 JSON Schema：模型每一步只能回「call_tools」或「answer」兩種格式（結構化輸出）
 STEP_SCHEMA = {
     "type": "object",
     "properties": {
@@ -106,6 +122,7 @@ STEP_EXAMPLE = json.dumps({"action": "call_tools", "calls": [
     {"tool": "records__get_student_performance", "arguments_json": "{\"student_id\": \"s01\"}"}]}, ensure_ascii=False)
 
 
+# 接法 2：透過 Cloudflare Worker（JSON 模式）
 def _chat_worker(messages, tools) -> LlmReply:
     tool_lines = "\n".join(f"- {t['function']['name']}({_params_text(t['function']['parameters'])})：{t['function']['description']}"
                            for t in tools)

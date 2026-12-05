@@ -1,4 +1,18 @@
 <!doctype html>
+<!--
+  檔案：ai-tutor/index.html（teatime-frontend/public/ai-tutor/index.html 是同一份的複本，兩份要一起改）
+  這是什麼：星星助教 APP 的主頁面：
+    - 學生：寫作業 → 自動批改 → 星星助教用語音一題一題引導訂正；也可以隨時問問題
+    - 老師模式（?mode=teacher）：發布作業的精靈、看學生的練習報告
+    畫面（HTML）在上半部，程式（script 區塊）在下半部，用 /* ==== */ 分成幾個區塊。
+  System 1 / System 2 對照（期末報告的核心）：
+    config.js 的 mode = "sys1"：AI 的輸出直接相信（連批改都交給 AI）
+    config.js 的 mode = "sys2"：打開所有程式檢查。程式裡每個檢查都有標 SYS2，搜尋「SYS2」就找得到
+  對應課程（PPT）：
+    【期末報告 System 1 → System 2】Reflection：原本的缺陷 → 加了什麼檢查 → 改善後的結果
+    【第 5 週 P17】提示設計；結構化輸出（JSON Schema）
+    【第 12 週 P5】用教材接地（grounding），減少幻覺
+-->
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
@@ -488,6 +502,7 @@ const CFG = Object.assign({ provider: "cloudflare", workerUrl: "https://tutor.sa
   Object.fromEntries(Object.entries(window.TUTOR_CONFIG || {}).filter(([, v]) => v !== "")));
 // "sys1" = the course's System 1 baseline: the model's output is trusted as is (it even grades the homework).
 // "sys2" turns on every check the system runs on AI output; each one is marked with SYS2 below.
+<!-- 【System 1 vs System 2】這個開關決定要不要跑下面所有標了 SYS2 的程式檢查 -->
 const SYS2 = CFG.mode === "sys2";
 const useClaude = () => CFG.provider === "claude";
 const hasAI = () => useClaude() ? !!CFG.apiKey : !!CFG.workerUrl;
@@ -699,6 +714,7 @@ function normalizeQuestions(x) {
 }
 // common characters that only appear in simplified Chinese
 const SIMPLIFIED = /[们这个说时为么还没过来对开关见间问题学习应该与数将会让从发经变确实现识读写课练讲试]/;
+<!-- 【System 2】AI 出完題後的程式檢查（選項數、答案範圍、簡體字…） -->
 function checkQuestions(qs) {
   const warns = [], blocks = [];
   if (!SYS2) return { warns, blocks };
@@ -724,6 +740,7 @@ function checkQuestions(qs) {
   return { warns, blocks };
 }
 // keep only report problems whose evidence is something the student really said or wrote
+<!-- 【System 2】AI 寫的學生報告：每個「問題」都要能在對話紀錄裡找到證據，找不到就刪掉（第 12 週 P51 忠實度） -->
 function checkReport(rep, sub) {
   const norm = s => String(s).toLowerCase().replace(/[^a-z0-9一-鿿]/g, "");
   const said = [...sub.chat.filter(m => m.role === "student").map(m => m.text), ...sub.results.map(r => r.given || "")].map(norm).filter(Boolean);
@@ -745,6 +762,7 @@ function cleanSpoken(text) {
 /* ---------- grading (by code in sys2; by the model in sys1) ---------- */
 const answerText = q => q.type === "choice" ? `${"ABCD"[q.answer]}. ${q.options[q.answer]}` : q.accept.join(" 或 ");
 const normAns = s => String(s).normalize("NFKC").toLowerCase().replace(/\s+/g, "").replace(/[。．.，,、！!？?]+$/, "");
+<!-- 【System 2】程式對答案批改（不讓 AI 批改，AI 可能把錯的改成對的） -->
 function grade(a, given) {
   const results = a.questions.map((q, i) => {
     const g = given[i];
@@ -754,6 +772,7 @@ function grade(a, given) {
   return { results, score: results.filter(r => r.correct).length };
 }
 // sys1: same results shape as grade(), but whether each answer is right comes from the model
+<!-- 【System 1】讓 AI 批改（sys1 模式才用，用來對照 AI 會犯的錯） -->
 async function gradeByAI(a, given) {
   const { results } = grade(a, given);
   const res = await askAI({ system: GRADE_SYSTEM, effort: "low", schema: GRADE_SCHEMA, maxTokens: 1024,

@@ -1,3 +1,9 @@
+// ======================================================================
+// 檔案：teatime-frontend/src/mcp/useTool.js
+// 這是什麼：React 用的小工具。畫面一載入就自動呼叫某個 MCP 工具，回傳 { data, error, loading, reload }。
+// 用法：const perf = useTool('records', 'get_student_performance', { student_id: 's01' });
+//       args 傳 null 代表「先不要呼叫」（例如還沒選學生）。
+// ======================================================================
 import { useCallback, useEffect, useState } from 'react';
 import { callTool, getAuditLog, subscribeAudit } from './client.js';
 

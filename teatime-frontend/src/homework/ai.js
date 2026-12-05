@@ -1,3 +1,9 @@
+// ======================================================================
+// 檔案：teatime-frontend/src/homework/ai.js
+// 這是什麼：老師端「發布作業」用的 AI：依教材出 5 題、規劃學生寫錯時星星助教要怎麼教。
+//          直接呼叫 Cloudflare Worker（和星星助教共用），不經過 MCP。
+// 對應課程（PPT）：【期末報告 System 1 / System 2】strictChecks()：sys2 模式才跑程式檢查，方便 demo 兩者的差別
+// ======================================================================
 // 發布作業時呼叫 AI 出題：和星星助教用同一個 Cloudflare Worker（Workers AI），設定也讀星星助教的 config.js。
 import { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, answerText } from './prompts.js';
 

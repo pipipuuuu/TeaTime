@@ -1,3 +1,24 @@
+# ======================================================================
+# 檔案：backend-py/mcp_servers/records_server.py
+# 這是什麼：Learning Records MCP Server（學習紀錄）。學生名單、老師邀請學生、成績、上課紀錄、學生想問老師的問題。
+# 誰會用到：三端都用 ── 老師端學生管理、星星助教（學生）、家長頁，還有 AI 助理
+# 這個檔案的區塊（往下捲依序是）：
+#   1. 輸出格式 _xxx_out()
+#   2. 老師：學生名單、邀請學生
+#   3. 學生：接受邀請、自己的基本資料、我的老師
+#   4. 成績：高階摘要 get_student_performance vs 低階原始紀錄 list_attempts
+#   5. 上課紀錄：開始上課／下課
+#   6. 學生記給老師的問題（上課前一天才傳給老師）
+#   7. 上課歷史
+#   8. Prompt：週報範本
+# 對應課程（PPT）：
+#   【第 6 週 P24】高階工具 vs 低階工具
+#   【第 6 週 P25】不確定性：_meta.confidence
+#   【第 6 週 P20】隱私等級：成績類結果標 privacy_level = restricted_pii
+#   【第 9 週 P20–P22】情境式授權：三端都用同一個 server，但每個人看到的資料不一樣
+#   【第 9 週 P33】資料最小化：學生接受邀請前，老師看不到學生的姓名學校
+#   【第 5 週 P14–P17】Prompt Provider：weekly_progress_report
+# ======================================================================
 """Learning Records Server：學生資料、老師和學生的連結（邀請）、作業成績、上課紀錄。
 
 三端都用這個 server，但看到的東西不一樣（第 9 週情境式授權）：
@@ -26,6 +47,7 @@ mcp = MCPServer(
                  "student_id 不知道時先用 list_students 查。",
 )
 guard = ToolGuard("records")
+# 【第 6 週 P20、第 9 週 P30】這類結果帶 privacy_level，client 看到就知道要小心處理（例如不要整段丟給外部服務）
 PII = {"privacy_level": "restricted_pii"}
 
 
@@ -46,6 +68,7 @@ def _student_out(s: StudentEntity, subjects: List[str], full: bool = False) -> d
     return out
 
 
+# 【第 9 週 P33 資料最小化】還沒接受邀請：老師只看得到自己輸入的 Gmail
 def _pending_out(inv: InviteEntity, teacher_name: str) -> dict:
     """還沒接受的邀請也列在學生名單裡，老師才知道在等誰。
     學生按「接受」之前，老師只看得到自己輸入的 Gmail，看不到學生的姓名、年級、學校（要學生同意才會出現）。"""
@@ -73,6 +96,7 @@ def _resolve(db, actor, student_id: Optional[str]) -> str:
 
 # ---------- 老師：學生名單、邀請 ----------
 
+# 【第 9 週 P20–P22】老師只拿得到「自己的」學生（my_student_ids），不是全部學生
 @guard.tool(mcp, roles=TEACHER)
 def list_students(ctx: Context) -> dict:
     """列出你教的學生（基本資料和你教的科目），也包含還在等回覆的邀請（link 是 pending／declined）。"""
@@ -105,6 +129,7 @@ def get_student_profile(student_id: str, ctx: Context) -> dict:
         return {"student": _student_out(s, subjects, full=True), **meta("records", **PII)}
 
 
+# 寫入型 Tool：老師邀請學生（學生按接受後才建立師生關係＝學生同意）
 @guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False)
 def invite_student(student_account: str, ctx: Context, subjects: List[str] = [], parent_name: str = "") -> dict:
     """新增學生：用學生登入星星助教的 Gmail 寄邀請，學生在 APP 按「接受」後才會出現在你的學生名單。
@@ -219,6 +244,8 @@ def list_my_teachers(ctx: Context) -> dict:
 
 # ---------- 成績：高階摘要 vs 低階原始紀錄（第 6 週 P23–P24） ----------
 
+# 【第 6 週 P24 高階工具】一次回傳整理好的摘要，AI 不用自己算平均（自己算容易出錯＝幻覺來源）
+# 【第 6 週 P25】_meta 帶 confidence 和 sample_size，資料少時 AI 要提醒老師
 @guard.tool(mcp, roles=TEACHER + STUDENT + PARENT)
 def get_student_performance(ctx: Context, student_id: Optional[str] = None, subject: Optional[str] = None) -> dict:
     """高階工具：學生的平均分數、趨勢（up/down/flat）、最常錯的觀念和每次分數。
@@ -236,6 +263,7 @@ def get_student_performance(ctx: Context, student_id: Optional[str] = None, subj
             **meta("records", confidence=confidence, sample_size=n, **PII)}
 
 
+# 【第 6 週 P24 低階工具】原始紀錄，需要細節時才用
 @guard.tool(mcp, roles=TEACHER)
 def list_attempts(student_id: str, ctx: Context, limit: int = 20) -> dict:
     """低階工具：每一次作業的原始紀錄（新的在後面），給需要細節的時候用。"""
@@ -248,6 +276,7 @@ def list_attempts(student_id: str, ctx: Context, limit: int = 20) -> dict:
                              for a in rows], **meta("records", **PII)}
 
 
+# 星星助教交卷後寫回成績。分數是程式對答案算的，不讓 AI 算（避免 AI 改分數）
 @guard.tool(mcp, roles=STUDENT, read_only=False, idempotent=False)
 def record_attempt(subject: str, unit: str, score: int, ctx: Context, wrong_topics: List[str] = [],
                    student_id: Optional[str] = None) -> dict:
@@ -272,6 +301,7 @@ def _session_out(s: ClassSessionEntity) -> dict:
             "endedAt": iso(s.ended_at), "note": s.note or ""}
 
 
+# 【第 6 週 P6 韌性、冪等（idempotent）】重複呼叫不會多一筆：網路重送、React 開發模式跑兩次都安全
 @guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
 def start_class_session(student_id: str, ctx: Context, class_id: Optional[str] = None) -> dict:
     """按下「開始上課」時記錄開始時間。同一位學生已經有還沒結束的上課紀錄時，回傳那一筆，不會多一筆（冪等）。"""
@@ -354,6 +384,7 @@ def _my_teacher(db, actor, teacher_id: str) -> StudentEntity:
     return me
 
 
+# 學生端寫入：記下想問老師的問題（上課前 24 小時才讓老師看到）
 @guard.tool(mcp, roles=STUDENT, read_only=False, idempotent=False)
 def save_question_for_teacher(teacher_id: str, text: str, ctx: Context) -> dict:
     """學生記下下堂課要問老師的問題。不會馬上傳給老師：上課前一天（開課前 24 小時）才一起出現在老師那邊。"""
@@ -393,6 +424,7 @@ def list_my_questions_for_teacher(teacher_id: str, ctx: Context) -> dict:
                 **meta("records")}
 
 
+# 老師端讀取：只看得到「已經到了上課前一天」的問題，而且只看自己學生的
 @guard.tool(mcp, roles=TEACHER)
 def list_student_questions(student_id: str, ctx: Context) -> dict:
     """學生記下來要問我的問題，依「哪一堂課前傳來的」分組（新的在前）。只會看到已經到了上課前一天的問題。"""
@@ -414,6 +446,7 @@ def list_student_questions(student_id: str, ctx: Context) -> dict:
         return {"batches": batches, **meta("records", **PII)}
 
 
+# 上課歷史：排過的課＋實際上課時間＋老師的備忘錄
 @guard.tool(mcp, roles=TEACHER)
 def list_class_history(student_id: str, ctx: Context, limit: int = 30) -> dict:
     """這位學生上過的課（新的在前）：排過、已經開始的課，加上實際上課的時間和老師下課時寫的備忘錄。
@@ -467,6 +500,8 @@ def list_class_history(student_id: str, ctx: Context, limit: int = 30) -> dict:
 
 # ---------- Prompt（第 5 週：可重複使用的提示範本） ----------
 
+# 【第 5 週 P14–P17 Prompt Provider】可重複使用的提示範本（prompts/list、prompts/get 拿得到）。
+# 範本裡就寫好「只能用資料裡的數字」，從源頭減少幻覺
 @mcp.prompt()
 def weekly_progress_report(student_name: str, performance_json: str) -> str:
     """把一位學生的成效（get_student_performance 的結果）整理成給老師看的週報。"""

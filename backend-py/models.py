@@ -1,3 +1,14 @@
+# ======================================================================
+# 檔案：backend-py/models.py
+# 這是什麼：資料庫的資料表定義（SQLAlchemy ORM）。每個 class 就是一張表。
+#   上半部：智能出題原本就有的表（materials 教材、exam_entities 題目）
+#   下半部：三端共用、由 MCP server 管理的表（老師、學生、師生關係、邀請、課程、作業成績、上課紀錄、
+#          學生問題、繳費、家長訊息、稽核紀錄、Google 日曆連結）
+# 資料庫預設是 SQLite（backend-py/teatime.db），也可以換 PostgreSQL（見 database.py）。
+# 對應課程（PPT）：
+#   【第 12 週 P15】MCP 標準化的是「介面」，不是資料庫：資料庫換了，client 不用改
+#   【第 9 週 P36】audit_logs：稽核紀錄表
+# ======================================================================
 import uuid
 from datetime import datetime
 from sqlalchemy import Column, String, Integer, Boolean, DateTime, Text, JSON, Uuid

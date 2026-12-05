@@ -1,8 +1,12 @@
-import React, { useEffect, useState } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/components/DashboardView.jsx
+// 這是什麼：「題庫」頁（System 1 原本的功能）：出過的題目依批次列出，可以篩題型、布魯姆層次，檢查重複題，請 AI 給改題建議。
+// ======================================================================
+import { useEffect, useState } from 'react';
 import {
     FileText, Loader, RefreshCw, UploadCloud, Eye, Edit3, Trash2,
     Layout, Search, SlidersHorizontal, X, CheckSquare, Square, Layers,
-    ChevronDown, ChevronRight, Package, Sparkles, BarChart2,
+    ChevronDown, ChevronRight, Sparkles, BarChart2,
     AlertTriangle, CheckCircle2, XCircle,
 } from 'lucide-react';
 import { ExamService } from '../services/api.js';
@@ -46,13 +50,6 @@ function getStemText(exam) {
         } catch {}
     }
     return null;
-}
-
-function formatDate(dateStr) {
-    if (!dateStr) return '';
-    try {
-        return new Date(dateStr).toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' });
-    } catch { return ''; }
 }
 
 function formatDateTime(dateStr) {

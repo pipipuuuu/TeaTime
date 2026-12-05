@@ -1,3 +1,8 @@
+# ======================================================================
+# 檔案：backend-py/schemas.py
+# 這是什麼：REST API 的請求／回應格式（Pydantic），FastAPI 用它自動檢查前端送來的資料。
+#          主要給智能出題（exams）和 Word 匯出（export）用。
+# ======================================================================
 from __future__ import annotations
 from typing import Optional, List, Any, Dict
 from datetime import datetime

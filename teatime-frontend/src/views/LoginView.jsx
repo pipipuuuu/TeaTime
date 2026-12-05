@@ -1,4 +1,8 @@
-import React from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/src/views/LoginView.jsx
+// 這是什麼：登入頁。用 Google 登入，或用訪客身分體驗（王老師、陳老師、家長）。也有連到星星助教 APP 的入口。
+// ======================================================================
+
 import { BookOpen, UserRound, Users, Smartphone } from 'lucide-react';
 
 // 星星助教 APP 的網址（PWA，見 ai-tutor/）。

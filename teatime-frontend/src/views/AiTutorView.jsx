@@ -1,4 +1,8 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/src/views/AiTutorView.jsx
+// 這是什麼：在老師端裡面嵌入星星助教（iframe，老師模式），並把教材庫的教材傳給它。
+// ======================================================================
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { BookOpen, X } from 'lucide-react';
 import { MaterialService } from '../../services/api.js';
 

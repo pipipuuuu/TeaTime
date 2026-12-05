@@ -1,5 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Video, TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen } from 'lucide-react';
+// ======================================================================
+// 檔案：teatime-frontend/src/views/teacher/StudentsView.jsx
+// 這是什麼：「學生管理」頁。左邊學生名單（可以篩年級、科目），右邊一位學生的詳細資料卡片：
+//   基本資料、課表（可新增課程、開始上課）、上課紀錄、課後作業、學生想問的問題、學習進度＋AI 成效分析
+// 用到的 MCP 工具：
+//   records/list_students、get_student_profile、get_student_performance、invite_student、list_class_history、list_student_questions
+//   calendar/list_classes、create_class（要核准）；questions/recommend_practice
+// 對應課程（PPT）：
+//   【第 9 週 P20–P22】老師只看得到自己教的學生和科目
+//   【第 6 週 P25】成效卡片會顯示 confidence（資料少時提醒）
+//   【第 11 週 P41】AI 成效分析：交給後端 AI 助理（Orchestrator）用 MCP 工具讀資料再回答
+// ======================================================================
+import { useEffect, useMemo, useState } from 'react';
+import { TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen } from 'lucide-react';
 import { callTool, refreshServer, getActor } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { STAR_TUTOR_URL } from '../LoginView.jsx';
@@ -48,6 +60,7 @@ function parentGuide(invite) {
 }
 
 // 上方搜尋，下方每位學生一張卡片；點卡片才進入學生資料
+// ---- 主畫面：學生名單＋右邊詳細資料 ----
 export default function StudentsView({ initialSelected = null, onStartClass, onDraftReport, teacherName = '老師' }) {
     const list = useTool('records', 'list_students', {});
     const [selected, setSelected] = useState(initialSelected);
@@ -142,6 +155,7 @@ export default function StudentsView({ initialSelected = null, onStartClass, onD
 }
 
 // 新增學生：填資料後寄邀請到學生的星星助教信箱；送出後給一段可以直接傳給家長的說明
+// 新增學生：輸入學生的 Gmail 寄邀請（records/invite_student）
 function AddStudent({ teacherName, onClose, onInvited }) {
     // 姓名、年級、學校不用填：用學生自己在星星助教填的資料
     const [f, setF] = useState({ student_account: '', subjects: ['數學'], parent_name: '' });
@@ -234,6 +248,7 @@ function GuideBox({ invite }) {
 }
 
 // 學生資料：第一排個人資料、排課；第二排 AI 分析、課後作業；最下面學習進度
+// 一位學生的所有卡片
 function StudentDetail({ studentId, onStartClass, onDraftReport }) {
     // 還沒接受邀請的學生只有邀請 ID（inv 開頭），還沒有成績和課表
     const linked = !studentId.startsWith('inv');
@@ -284,6 +299,7 @@ function CardTitle({ children, right }) {
     );
 }
 
+// 卡片：基本資料、家長
 function ProfileCard({ s, linked, privacy, onDraftReport }) {
     const row = 'grid grid-cols-[4rem_1fr] gap-2 items-start text-sm font-sans';
     return (
@@ -321,6 +337,7 @@ function classWhen(startIso, endIso) {
     return `${day}${fmtTime(startIso)}–${nextDay}${fmtTime(endIso)}（${Math.round((e - s) / 60000)} 分鐘）`;
 }
 
+// 卡片：接下來的課、新增課程（calendar/create_class，要核准）
 function ScheduleCard({ s, linked, onStartClass }) {
     // 從 4 小時前開始查，正在上的課也會列出來（已經結束的不列）
     const range = useMemo(() => ({ date_from: new Date(Date.now() - 4 * 3600_000).toISOString(), date_to: new Date(Date.now() + 14 * 86400_000).toISOString(), student_id: s.id }), [s.id]);
@@ -394,6 +411,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
 }
 
 // 上過的課：每堂課的時間、實際上了多久，和老師下課時寫的備忘錄
+// 上過的課＋老師的備忘錄（records/list_class_history）
 function ClassHistory({ s, onClose }) {
     const { data, error, loading } = useTool('records', 'list_class_history', { student_id: s.id, limit: 50 });
     const list = data?.classes || [];
@@ -453,6 +471,7 @@ async function postJson(url, body) {
 }
 
 // AI 成效分析：放在「學習進度」卡片裡
+// 【第 11 週 P41】AI 成效分析：問後端 AI 助理，它自己決定要呼叫哪些 MCP 工具
 function AiAnalysisBlock({ s }) {
     const key = `teatime_ai_analysis_${s.id}`;
     const [result, setResult] = useState(() => { try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; } });
@@ -495,6 +514,7 @@ function AiAnalysisBlock({ s }) {
 }
 
 // 課後作業：這位學生的作業（存在 tutor2.assignments，和星星助教同一個網址所以讀得到；每份作業記著發給哪位學生）
+// 卡片：課後作業
 function HomeworkCard({ s }) {
     const [open, setOpen] = useState(null); // 'new' | 'history'
     const [notice, setNotice] = useState('');
@@ -550,6 +570,7 @@ function HomeworkCard({ s }) {
 }
 
 // 學生訊息：學生在星星助教「記下堂課要問的」問題。上課前一天（開課前 24 小時）才會一起傳到這裡。
+// 卡片：學生記下要問老師的問題（上課前一天才看得到）
 function StudentMessagesCard({ s }) {
     const res = useTool('records', 'list_student_questions', { student_id: s.id });
     const batches = res.data?.batches || [];
@@ -586,6 +607,7 @@ function StudentMessagesCard({ s }) {
     );
 }
 
+// 卡片：學習進度（平均、趨勢、常錯觀念、推薦練習）
 function ProgressCard({ s, studentId }) {
     const perf = useTool('records', 'get_student_performance', { student_id: studentId });
     const practice = useTool('questions', 'recommend_practice', { student_id: studentId, count: 3 });

@@ -1,4 +1,8 @@
-import React from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/components/ExamDetailModal.jsx
+// 這是什麼：題庫裡點一題跳出的詳細資料視窗（題目、選項、答案、解析）。
+// ======================================================================
+
 import { X, CheckCircle, BookOpen, Star, Calendar, Edit3, Trash2, Layout } from 'lucide-react';
 
 const BLOOM_COLORS = {

@@ -1,7 +1,11 @@
-import React, { useState, useRef } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/components/TemplateEditorView.jsx
+// 這是什麼：考卷樣板編輯器：設定考卷的版面（標題、欄位、字型），存成樣板之後重複使用。
+// ======================================================================
+import { useState } from 'react';
 import {
-    Bookmark, BookmarkCheck, X, RotateCcw, Maximize2, Type, Layout,
-    ListOrdered, AlignLeft, Award, Save, Trash2, Check,
+    Bookmark, BookmarkCheck, RotateCcw, Maximize2, Type, Layout,
+    ListOrdered, AlignLeft, Save, Trash2, Check,
 } from 'lucide-react';
 import {
     DEFAULT_SETTINGS, TEMPLATE_KEY, LS_KEY,

@@ -1,3 +1,7 @@
+# ======================================================================
+# 檔案：backend-py/routers/export.py
+# 這是什麼：把題目匯出成 Word（.docx）考卷。實際排版在 services/word_export_service.py。
+# ======================================================================
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from schemas import WordExportReq

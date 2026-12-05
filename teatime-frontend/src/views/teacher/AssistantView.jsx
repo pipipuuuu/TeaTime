@@ -1,4 +1,16 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/src/views/teacher/AssistantView.jsx
+// 這是什麼：「AI 助理」頁。三個分頁：
+//   1. 對話（Chat）：老師用中文問問題 → 後端 AI 助理用 MCP 工具查資料 → 回答。
+//      會顯示「執行過程」（呼叫了哪些工具、有沒有被擋、有沒有用快取）和「System 2 驗證」結果；
+//      AI 想做寫入動作（傳訊息、排課）時會跳出核准對話框。
+//   2. 工具清單（ToolCatalog）：即時用 tools/list、resources/list、prompts/list 問 5 個 server 有什麼能力
+//   3. 稽核紀錄（AuditLog）：server 端每一次工具呼叫的紀錄
+// 對應課程（PPT）：
+//   【第 11 週 P41】Orchestrator；【第 9 週 P52】攔截器；【第 5 週 P22】Elicitation（核准）
+//   【第 7 週 P7、第 12 週 P14】能力探索；【第 9 週 P36】稽核；【期末 System 2】驗證結果要讓使用者看得到
+// ======================================================================
+import { useRef, useState, useEffect, useCallback } from 'react';
 import { Send, Bot, Wrench, ScrollText, ListTree, CheckCircle2, XCircle, Zap, ShieldCheck, ShieldAlert, Brain, RefreshCw } from 'lucide-react';
 import { getActor, listCapabilities } from '../../mcp/client.js';
 import { MCP_SERVERS, PLANNED_TOOLS } from '../../mcp/catalog.js';
@@ -63,6 +75,7 @@ function approvalRequest(p) {
     return { server: p.server, tool: p.tool, args: p.args, summary: `AI 想執行 ${p.tool}（${p.reason}），要執行嗎？`, preview: previews[p.tool]?.() };
 }
 
+// ---- 1. 對話 ----
 function Chat() {
     const [messages, setMessages] = useState([
         { role: 'assistant', text: '老師好！我可以幫你查學生成效、看課表、排課、整理繳費狀況。下面有幾個範例可以點。' },
@@ -142,6 +155,7 @@ function Chat() {
 }
 
 // 執行過程：後端 orchestrator 回傳的每一步
+// 執行過程：每一步是 LLM 思考、呼叫工具、被攔截器擋下、還是驗證沒過重寫
 function Trace({ steps }) {
     const row = (icon, text, key) => (
         <div key={key} className="flex items-start gap-1.5 text-[11px] font-mono text-[#8299A8]">{icon}<span className="break-all">{text}</span></div>
@@ -163,6 +177,7 @@ function Trace({ steps }) {
     );
 }
 
+// 【System 2】三條驗證規則的結果
 function Verification({ checks }) {
     const ok = checks.every(c => c.pass);
     return (

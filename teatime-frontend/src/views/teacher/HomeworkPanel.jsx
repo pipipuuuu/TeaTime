@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/src/views/teacher/HomeworkPanel.jsx
+// 這是什麼：學生管理裡的「課後作業」：發布作業（選教材 → AI 出題 → 老師修改 → AI 規劃教法 → 發布）和發布紀錄。
+// 用到的 MCP 工具：records/list_class_history（帶出最近上課用的教材）
+// 對應課程（PPT）：【期末 System 1 / System 2】AI 出的題目和教法，老師都可以先看、先改，才發布給學生（human-in-the-loop）
+// ======================================================================
+import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Upload, Loader, Sparkles, Plus, Trash2, CheckCircle2, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Send, Cloud } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { MaterialService } from '../../../services/api.js';
@@ -30,6 +36,7 @@ function Section({ n, title, done, children, hint }) {
 
 // ---------------- 發布作業（給一位學生） ----------------
 // 教材：直接用老師最近一次上這位學生的課選的教材；那堂課沒有選教材才讓老師上傳，科目只能選這位學生有上的。
+// ---- 發布作業（分步驟的表單）----
 export function HomeworkPublish({ student, onPublished }) {
     const subjects = student.subjects?.length ? student.subjects : ['數學'];
 
@@ -260,6 +267,7 @@ export function HomeworkPublish({ student, onPublished }) {
     );
 }
 
+// 一題的編輯器：題目、選項、答案、解析
 function QuestionEditor({ q, i, onChange, onDelete }) {
     const setOpt = (j, v) => onChange({ options: q.options.map((o, k) => (k === j ? v : o)) });
     return (
@@ -300,6 +308,7 @@ function QuestionEditor({ q, i, onChange, onDelete }) {
 }
 
 // ---------------- 這位學生的發布紀錄 ----------------
+// ---- 發布紀錄＋學生交卷狀況 ----
 export function HomeworkHistory({ student }) {
     const [list, setList] = useState(() => assignmentsOf(student.id));
     const [open, setOpen] = useState(null);

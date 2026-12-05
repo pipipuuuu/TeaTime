@@ -1,8 +1,13 @@
+# ======================================================================
+# 檔案：backend-py/routers/exams.py
+# 這是什麼：智能出題（System 1 原本就有的功能）的 REST API：出題、串流出題進度、修改、刪除、AI 改題建議。
+#          MCP 版的出題在 mcp_servers/questions.py（多了程式驗證），兩邊共用 services/exam_service.py。
+# 對應課程（PPT）：【第 10 週 P34】串流與漸進式結果：/generate-stream 一題一題回傳進度，老師不用乾等
+# ======================================================================
 import json
 import asyncio
 import threading
 import uuid
-from typing import List
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session

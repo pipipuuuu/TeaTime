@@ -1,3 +1,13 @@
+// ======================================================================
+// 檔案：teatime-frontend/src/auth/google.js
+// 這是什麼：所有和 Google 有關的瀏覽器端程式：
+//   1. 用 Google 登入（Sign in with Google）→ 交給後端 /api/auth/google 換 TeaTime 的登入憑證
+//   2. 連接 Google 日曆（只要「忙碌時段」權限）→ 排課時避開老師有事的時間
+//   3. Google 雲端硬碟：用 Google Picker 選教材、下載教材內容
+// 對應課程（PPT）：
+//   【第 9 週 P10】身分驗證；【第 11 週 P58–P59】OAuth 授權與信任
+//   【第 9 週 P33】最小權限：日曆只要 freebusy、雲端只要 drive.file（只看得到老師自己選的檔案）
+// ======================================================================
 // 用 Google 登入（Sign in with Google）。
 // 按鈕由 Google 的 GIS 畫，按下去選 Gmail 帳號，Google 回傳一張 ID token（credential），
 // 再交給後端 /api/auth/google 驗證：第一次登入會自動建帳號，回傳使用者資料和登入憑證（session）。
@@ -26,6 +36,7 @@ export async function googleClientId() {
 }
 
 /** 在 el 裡畫出「用 Google 登入」按鈕；選好帳號後呼叫 onCredential(ID token) */
+// ---- 1. Google 登入按鈕 ----
 export async function renderGoogleButton(el, clientId, onCredential) {
     await loadGis();
     window.google.accounts.id.initialize({
@@ -141,6 +152,7 @@ export async function loadCalendarStatus() {
 }
 
 /** 跳出 Google 授權視窗，請老師同意讀取「有空／忙碌」；同意後交給後端保存 */
+// ---- 2. Google 日曆：老師按「連接」時跳授權視窗，授權碼交給後端保存 ----
 export async function connectFreeBusy() {
     const email = signedInEmail();
     if (!email) throw new Error('要先用 Google 登入 TeaTime，才能連接你的 Google 日曆（訪客模式不能連接）');
@@ -187,6 +199,7 @@ export async function fetchBusy(timeMin, timeMax) {
 }
 
 /** 把 Google 的 ID token 交給後端驗證，回傳 { user, session } */
+// 把 Google 的 ID token 交給後端驗證，換回 TeaTime 的登入憑證（session）
 export async function signInWithGoogle(credential, role = 'teacher') {
     const res = await fetch('/api/auth/google', {
         method: 'POST',
@@ -239,6 +252,7 @@ const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 const PICKABLE = ['application/pdf', DOCX, 'text/plain', 'text/markdown', GOOGLE_DOC];
 
 /** 打開 Google 的檔案選擇器，回傳老師選的檔案 [{ id, name, mimeType, sizeBytes }]；按取消回傳 [] */
+// ---- 3. Google 雲端：打開檔案選擇器 ----
 export async function pickDriveFiles() {
     const { googleClientId: clientId, googleApiKey: apiKey, googleAppId: appId } = await googleConfig();
     if (!clientId) throw new Error('Google 還沒設定：請在 backend-py/.env 填入 GOOGLE_CLIENT_ID');

@@ -1,4 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/src/auth/GoogleSignInButton.jsx
+// 這是什麼：「用 Google 登入」按鈕（React 元件）。登入成功後回傳使用者資料和登入憑證給 onLogin。
+//          後端還沒設定 GOOGLE_CLIENT_ID 時，會顯示提示而不是壞掉的按鈕。
+// ======================================================================
+import { useEffect, useRef, useState } from 'react';
 import { Loader } from 'lucide-react';
 import { googleClientId, renderGoogleButton, signInWithGoogle } from './google.js';
 

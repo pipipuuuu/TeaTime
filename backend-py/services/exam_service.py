@@ -1,14 +1,20 @@
+# ======================================================================
+# 檔案：backend-py/services/exam_service.py
+# 這是什麼：出題的主流程：準備教材範圍 → 分批請 AI 出題 → 結構檢查（validation_service）→ 存進資料庫。
+#          老師端智能出題頁和 MCP 的 questions server 都用這一份。
+# 對應課程（PPT）：【第 10 週 P33】批次處理：一次請 AI 出好幾題，減少來回次數
+# ======================================================================
 import json
 import re
 import uuid
 import logging
-from typing import List, Optional, Callable, Tuple
+from typing import List, Optional, Callable
 from datetime import datetime
 from sqlalchemy.orm import Session
 
 from models import ExamEntity
 from schemas import ExamGenerateReq, ExamUpdateReq, QuestionTypeEntry
-from services.ai_service import AIService, AIQuotaError
+from services.ai_service import AIService
 from services.prompt_service import PromptService
 from services.validation_service import ValidationPipelineService, ValidationResult
 from services.range_service import select_range

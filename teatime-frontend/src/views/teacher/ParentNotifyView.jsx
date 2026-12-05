@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/src/views/teacher/ParentNotifyView.jsx
+// 這是什麼：「家長通知」頁。左邊家長列表，右邊和某位家長的訊息紀錄；可以請 AI 草擬報告，老師改過、按核准才送出。
+// 用到的 MCP 工具：notify/list_parents、list_messages、draft_parent_report、send_line_message（要核准）
+// 對應課程（PPT）：【第 6 週 P9 使用者同意】【第 9 週 P33 資料最小化】
+// ======================================================================
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Send, Bell, Search, ArrowLeft, ChevronRight, Link2Off, Sparkles, MessageCircle } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
@@ -27,6 +33,7 @@ export default function ParentNotifyView({ initialStudentId, onBack }) {
 }
 
 // 上方搜尋，下方每位家長一張卡片
+// 左邊：家長列表（LINE 綁定狀態、最後一則訊息、未繳學費）
 function ParentList({ onOpen }) {
     const { data, error, loading } = useTool('notify', 'list_parents', {});
     const [q, setQ] = useState('');
@@ -85,6 +92,7 @@ function ParentList({ onOpen }) {
 }
 
 // 一位家長的訊息紀錄 + 傳新訊息
+// 右邊：訊息紀錄＋草擬／送出
 function Conversation({ studentId, autoDraft }) {
     const parents = useTool('notify', 'list_parents', {});
     const history = useTool('notify', 'list_messages', { student_id: studentId });

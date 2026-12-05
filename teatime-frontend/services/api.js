@@ -1,3 +1,8 @@
+// ======================================================================
+// 檔案：teatime-frontend/services/api.js
+// 這是什麼：呼叫後端一般 REST API 的地方（不是 MCP）：出題 ExamService、教材 MaterialService。
+//          MCP 的呼叫在 src/mcp/client.js。
+// ======================================================================
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '/api').replace(/\/$/, '');
 
 const handleResponse = async (res) => {
@@ -238,36 +243,3 @@ export const MaterialService = {
     },
 };
 
-// 帳號登入（Python 後端還沒有 /auth，失敗時請先用訪客登入）
-export const AuthService = {
-    login: async (form) => {
-        let res;
-        try {
-            res = await fetch(`${API_BASE_URL}/auth/login`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(form),
-            });
-        } catch {
-            throw new Error('連不到後端，請先用下方的訪客登入');
-        }
-        if (res.status === 404) throw new Error('帳號系統還沒接上，請先用下方的訪客登入');
-        await handleResponse(res);
-        return res.json();
-    },
-    register: async (form) => {
-        let res;
-        try {
-            res = await fetch(`${API_BASE_URL}/auth/register`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(form),
-            });
-        } catch {
-            throw new Error('連不到後端，請先用訪客登入');
-        }
-        if (res.status === 404) throw new Error('帳號系統還沒接上，請先用訪客登入');
-        await handleResponse(res);
-        return res.json();
-    },
-};

@@ -1,8 +1,12 @@
+// ======================================================================
+// 檔案：teatime-frontend/components/examLayoutShared.jsx
+// 這是什麼：考卷排版共用的設定和元件（紙張大小、字型、題號樣式、預覽），EditorView 和 TemplateEditorView 都用。
+// ======================================================================
 /**
  * Shared constants, utilities, and UI/preview components for the exam layout system.
  * Used by both EditorView and TemplateEditorView.
  */
-import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import React, { useState, useRef, useLayoutEffect } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
 // ── 常數 ─────────────────────────────────────────────────────────────────
@@ -616,12 +620,7 @@ export function ExamPrintContent({ settings, selectedExams, screenPadding = fals
         items: group.items.map(q => ({ ...q, _qNum: _qNum++ })),
     }));
 
-    // 所有已編號題目（用於答案卷）
-    const allNumberedQs = groupsWithNums.flatMap(g => g.items);
-
     const hrStyle = { margin: `${ptPx(2)}px 0`, border: 'none', borderTop: '0.5pt solid #888' };
-    // hPad 留空：左右邊距由 @page CSS margin 處理，避免重複 padding 導致跑版
-    const hPad   = {};
 
     // ── 單題渲染（教師版：答案/解析直接放題目下方；學生版：保留作答空格）────
     const renderQuestion = (q, spacing) => {

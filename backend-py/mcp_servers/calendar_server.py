@@ -1,3 +1,16 @@
+# ======================================================================
+# 檔案：backend-py/mcp_servers/calendar_server.py
+# 這是什麼：Calendar MCP Server（行事曆）。排課、查課表、上課提醒。
+# 誰會用到：老師端行事曆／學生管理（CalendarView、StudentsView）、星星助教首頁和行事曆、AI 助理
+# 提供的能力：
+#   Tools    ：list_classes（查課）、create_class（排課，要核准）、get_upcoming_reminders（上課提醒）
+#   Resource ：calendar://week/{teacher_id}（某位老師這週的課表）
+# 對應課程（PPT）：
+#   【第 5 週 P7–P13】Server 的兩種能力：Tool（做事）和 Resource（讀資料，用 URI 定位）
+#   【第 6 週 P38–P44】MCP SDK v2 高階寫法：用 decorator 註冊工具，schema 從型別自動產生
+#   【第 9 週 P20–P22】情境式授權：老師只看自己的課，學生／家長只看那位學生的課
+#   【第 6 週 P7】錯誤回應：時間衝突回 -32010，並告訴 AI 先查空檔
+# ======================================================================
 """Calendar Server：排課、查課表、上課提醒。老師端行事曆和星星助教 APP 讀的是同一份課表。
 
 （檔名不叫 calendar.py，是為了不要蓋掉 Python 內建的 calendar 模組。）
@@ -17,6 +30,7 @@ from models import ClassEntity, StudentEntity, TeacherEntity
 from .common import (INVALID_PARAMS, TAIPEI, TIME_CONFLICT, db_session, fail, iso, load_material, meta, parse_time, utcnow)
 from .security import PARENT, STUDENT, TEACHER, ToolGuard, student_of, visible_subjects
 
+# 【第 6 週 P44】建立 MCP Server。instructions 會在連線（initialize）時交給 client，告訴 AI 這些工具該怎麼搭配使用
 mcp = MCPServer(
     "TeaTime Calendar",
     instructions="查課表用 list_classes；排課前先用 list_classes 看那段時間有沒有空，再用 create_class（需要老師核准）。"
@@ -37,6 +51,7 @@ def _names(db) -> dict:
     return {**{s.id: s.name for s in db.query(StudentEntity)}, **{t.id: t.name for t in db.query(TeacherEntity)}}
 
 
+# 【第 9 週 P20–P22 情境式授權】依「呼叫的人是誰」決定能查哪些課
 def _scope(db, actor, student_id: Optional[str]):
     """依身分決定查哪些課。學生沒指定 student_id 就是查自己。"""
     q = db.query(ClassEntity)
@@ -52,6 +67,7 @@ def _scope(db, actor, student_id: Optional[str]):
     return q.filter(ClassEntity.student_id == student_id)
 
 
+# 【第 5 週 P7–P9】Tool：唯讀，查一段時間的課。函式的參數型別會自動變成 tools/list 裡的 inputSchema
 @guard.tool(mcp, roles=TEACHER + STUDENT + PARENT)
 def list_classes(date_from: str, date_to: str, ctx: Context, student_id: Optional[str] = None) -> dict:
     """列出一段時間內開始的課程（依時間排序），可用學生篩選。date_from、date_to 用 ISO 8601。"""
@@ -67,6 +83,7 @@ def list_classes(date_from: str, date_to: str, ctx: Context, student_id: Optiona
     return {"classes": classes, **meta("calendar", google_synced=False, total=len(classes))}
 
 
+# 【第 9 週 P24、第 6 週 P9】寫入型 Tool：approval=True，老師沒按核准就會被 security.py 擋下（-32003）
 @guard.tool(mcp, roles=TEACHER, approval=True, read_only=False, idempotent=False)
 def create_class(student_id: str, subject: str, start: str, end: str, ctx: Context, title: str = "",
                  mode: Literal["online", "offline"] = "online", material_id: Optional[str] = None) -> dict:
@@ -83,6 +100,7 @@ def create_class(student_id: str, subject: str, start: str, end: str, ctx: Conte
         if subject not in subjects:
             raise fail(INVALID_PARAMS, f"你沒有教這位學生{subject}", "你教的科目：" + "、".join(subjects))
         names = _names(db)
+        # 【第 6 週 P7】撞課檢查：失敗時回 TIME_CONFLICT，hint 告訴 AI「先用 list_classes 查空檔」
         clash = (db.query(ClassEntity)
                  .filter(ClassEntity.teacher_id == actor.id, ClassEntity.start_at < e, ClassEntity.end_at > s).first())
         if clash:
@@ -97,6 +115,7 @@ def create_class(student_id: str, subject: str, start: str, end: str, ctx: Conte
         return {"class": _out(c, names), **meta("calendar")}
 
 
+# 給星星助教做上課提醒：學生看得到所有老師的課
 @guard.tool(mcp, roles=TEACHER + STUDENT + PARENT)
 def get_upcoming_reminders(ctx: Context, student_id: Optional[str] = None, within_hours: int = 24) -> dict:
     """某位學生接下來 within_hours 小時內要上的課（所有老師的課），給星星助教 APP 做上課提醒。
@@ -112,6 +131,7 @@ def get_upcoming_reminders(ctx: Context, student_id: Optional[str] = None, withi
         return {"reminders": [_out(c, names) for c in rows], **meta("calendar")}
 
 
+# 【第 5 週 P11–P13 Resource】用 URI 範本 calendar://week/{teacher_id} 讀資料（resources/read）
 @mcp.resource("calendar://week/{teacher_id}", mime_type="application/json")
 def teacher_week(teacher_id: str) -> dict:
     """某位老師本週（週一到週日，台灣時間）的課表。"""
@@ -125,6 +145,8 @@ def teacher_week(teacher_id: str) -> dict:
         return {"classes": [_out(c, names) for c in rows], **meta("calendar")}
 
 
+# 【第 10 週 P41 STDIO 主迴圈】單獨執行（python -m mcp_servers.calendar_server）時走 stdio，
+# AI 助理後端、Claude Desktop、MCP Inspector 都可以這樣連
 if __name__ == "__main__":
     from .seed import init_db
     init_db()

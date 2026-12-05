@@ -1,7 +1,13 @@
+// ======================================================================
+// 檔案：teatime-frontend/src/homework/prompts.js
+// 這是什麼：發布作業用的提示詞（prompt）和 JSON Schema，以及 AI 出完題後的程式檢查（checkQuestions）。
+// 對應課程（PPT）：
+//   【第 5 週 P17】提示設計原則；結構化輸出：用 JSON Schema 限制 AI 回傳的格式
+//   【System 2】checkQuestions：檢查選項數、答案範圍、有沒有簡體字……，不靠 AI 自己判斷
+// ======================================================================
 // 發布作業用的出題、教學方式提示詞，以及檢查 AI 題目的規則。
 // 這些是從星星助教（ai-tutor/index.html）原樣搬過來的：提示詞經過三輪測試和幻覺紀錄，內容不要在這裡另外改，
 // 要改的話兩邊一起改（或之後把星星助教老師端的舊出題頁刪掉，只留這一份）。
-/* eslint-disable */
 const str = v => (typeof v === "string" ? v : v == null ? "" : String(v)).trim();
 const arr = v => (Array.isArray(v) ? v : []);
 
@@ -61,6 +67,7 @@ function normalizeQuestions(x) {
 }
 // common characters that only appear in simplified Chinese
 const SIMPLIFIED = /[们这个说时为么还没过来对开关见间问题学习应该与数将会让从发经变确实现识读写课练讲试]/;
+// 【System 2】AI 出完題後用程式逐題檢查
 function checkQuestions(qs, SYS2) {
   const warns = [], blocks = [];
   if (!SYS2) return { warns, blocks };

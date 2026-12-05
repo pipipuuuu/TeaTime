@@ -1,4 +1,8 @@
-import React, { useState, useEffect } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/components/Sidebar.jsx
+// 這是什麼：老師端左邊的選單（可以收合）。
+// ======================================================================
+import { useState, useEffect } from 'react';
 import { Database, UploadCloud, Layout, Settings, ChevronDown, Sliders, BookOpen, CalendarDays, Users, Bot, Smartphone, ExternalLink, PanelLeftClose, PanelLeftOpen, FileDown } from 'lucide-react';
 import { STAR_TUTOR_URL } from '../src/views/LoginView.jsx';
 

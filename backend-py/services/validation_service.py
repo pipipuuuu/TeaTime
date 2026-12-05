@@ -1,6 +1,11 @@
+# ======================================================================
+# 檔案：backend-py/services/validation_service.py
+# 這是什麼：System 1 原本就有的「結構檢查」：AI 回傳的 JSON 格式對不對、答案是不是 A–D。
+#          更進一步的內容檢查（答案唯一、解析一致、在教材範圍內）在 mcp_servers/questions.py。
+# ======================================================================
 import json
 import re
-from typing import Dict, Any
+from typing import Dict
 from dataclasses import dataclass
 
 VALID_SINGLE = {"A", "B", "C", "D"}

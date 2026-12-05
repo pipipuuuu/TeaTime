@@ -1,3 +1,19 @@
+# ======================================================================
+# 檔案：backend-py/mcp_servers/library.py
+# 這是什麼：Textbook Library MCP Server（教材庫）。讓 AI 自己「查」教材，而不是把整本課本塞進 prompt。
+#          這個 server 就是 TeaTime 的 MCP-RAG：Retrieval（找教材、找課次）→ 給 AI → AI 依教材出題／回答。
+# 誰會用到：AI 助理、questions server（出題前先取教材範圍）、星星助教
+# 提供的能力：
+#   Tools    ：search_materials（搜尋）、list_lessons（看有哪幾課）、get_material（只讀需要的課，太長會分頁）
+#   Resource ：library://material/{material_id}（教材全文）
+# 對應課程（PPT）：
+#   【第 12 週 P3】RAG 三步驟：檢索 Retrieval → 增強 Augmentation → 生成 Generation
+#   【第 12 週 P15 Pillar 2】標準化檢索：不管教材是上傳的還是 Google 雲端的，client 都用同一個 tools/call
+#   【第 12 週 P16 Pillar 4】來源追溯：結果帶 material_id、title、found／missing，AI 回答可以引用出處
+#   【第 12 週 P44】多階段檢索（由粗到細）：search_materials → list_lessons → get_material
+#   【第 7 週 P14–P17、第 10 週 P12】情境管理：只拿需要的那幾課，不浪費 token，也不會被截斷
+#   【第 6 週 P16–P17】漸進揭露：先給摘要，需要再拿全文；太長就分頁（next_offset）
+# ======================================================================
 """Textbook Library Server：讓 AI 自己查教材，而不是由程式先截一段塞進 prompt。
 
 System 1 的問題（Verification Log 國文 Case 1）：程式把整冊課本濃縮成 4000 字再給 AI，
@@ -17,6 +33,7 @@ from services.range_service import list_lessons as split_lessons, select_range
 from .common import INVALID_PARAMS, RANGE_NOT_FOUND, db_session, fail, load_material, material_text, meta
 from .security import STUDENT, TEACHER, ToolGuard
 
+# 【第 10 週 P12 上下文載入瓶頸】一次最多回 12000 字，超過就分頁
 MAX_PAGE = 12000  # get_material 一次最多回多少字
 
 mcp = MCPServer(
@@ -32,6 +49,7 @@ def _summary(m: MaterialEntity) -> dict:
             "source": m.source or "upload"}
 
 
+# 【第 12 週 P44 多階段檢索 第 1 步】先找到是哪一份教材、哪幾課有提到關鍵字（matched）
 @guard.tool(mcp, roles=TEACHER + STUDENT)
 def search_materials(query: str, ctx: Context, subject: Optional[str] = None) -> dict:
     """用關鍵字或科目搜尋教材。query 可以是課名（論語選）、課次（第3課）、觀念（一元一次方程式），填 * 列出全部。
@@ -54,6 +72,7 @@ def search_materials(query: str, ctx: Context, subject: Optional[str] = None) ->
     return {"materials": out, **meta("library", total=len(out))}
 
 
+# 【第 12 週 P44 第 2 步】看這份教材分成哪幾課，讓 AI 決定要讀哪一課
 @guard.tool(mcp, roles=TEACHER + STUDENT)
 def list_lessons(material_id: str, ctx: Context) -> dict:
     """列出一份教材分成哪幾課（課次、課名、字數），讓 AI 決定要讀哪一課。"""
@@ -64,6 +83,8 @@ def list_lessons(material_id: str, ctx: Context) -> dict:
                 **meta("library", note="" if lessons else "這份教材沒有「第 N 課」標題，請用觀念關鍵字當 range")}
 
 
+# 【第 12 週 P44 第 3 步、第 6 週 P17 漸進揭露】只讀指定範圍；找不到時回 RANGE_NOT_FOUND，
+# hint 列出教材裡真的有的課（讓 AI 修正，而不是自己編一課出來）
 @guard.tool(mcp, roles=TEACHER + STUDENT)
 def get_material(material_id: str, ctx: Context, range: str = "", offset: int = 0, max_chars: int = 6000) -> dict:
     """讀取教材內容。range 填課次、課名或觀念（例如「第3課」「論語選」），只回那部分；留空回整份。
@@ -86,11 +107,13 @@ def get_material(material_id: str, ctx: Context, range: str = "", offset: int = 
         return {
             "material_id": str(m.id), "title": m.filename, "range": range, "found": found, "missing": missing,
             "text": page, "offset": offset, "total_chars": len(text),
+            # 【第 7 週 P16】不偷偷截斷：明確告訴 AI 還有沒有下一頁
             "truncated": end < len(text), "next_offset": end if end < len(text) else None,
             **meta("library"),
         }
 
 
+# 【第 5 週 P11–P13 Resource】教材全文用 URI 讀（給能讀 resource 的 client，例如 Claude Desktop）
 @mcp.resource("library://material/{material_id}", mime_type="text/plain")
 def material_resource(material_id: str) -> str:
     """教材全文（給能讀 resource 的 client，例如 Claude Desktop）。"""

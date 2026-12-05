@@ -1,7 +1,13 @@
+# ======================================================================
+# 檔案：backend-py/routers/materials.py
+# 這是什麼：教材庫的 REST API（老師端「教材庫」頁用）：上傳教材、從 Google 雲端匯入、改科目年級、刪除。
+#          上傳時用 scan_service 把 PDF／Word 轉成文字存進資料庫，之後 library MCP server 才查得到內容。
+# 注意：這裡是一般的 REST API，不是 MCP 工具，所以沒有經過 security.py 的檢查（見報告建議）。
+# 對應課程（PPT）：【第 12 週 P10】傳統 RAG 的資料準備（把文件變成可檢索的文字）
+# ======================================================================
 import logging
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from database import get_db
@@ -15,6 +21,7 @@ _scan = ScanService()
 
 # ---- 從檔名猜科目和年級（例如「05_115國中自然1上附錄本」→ 自然、國一）----
 # 老師從雲端一次選很多份教材時，不用一份一份設定；猜錯可以在教材庫改。
+# 老師一次匯入很多份教材時，從檔名猜科目／年級（猜錯可以在教材庫改）
 _SUBJECT_WORDS = [
     ("國文", ["國文", "國語", "語文"]),
     ("英文", ["英文", "英語", "english"]),
@@ -95,6 +102,7 @@ class DriveMaterialReq(BaseModel):
     grade: str = ""
 
 
+# Google 雲端的教材：只記檔名和雲端檔案 ID，內容不存在後端（老師的檔案留在老師的雲端）
 @router.post("/drive")
 def add_drive_material(req: DriveMaterialReq, db: Session = Depends(get_db)):
     """從 Google 雲端匯入：只記檔名和 Drive 檔案 ID，不下載、不存內容。同一個檔案匯入兩次回傳原本那筆。"""
@@ -114,6 +122,7 @@ def add_drive_material(req: DriveMaterialReq, db: Session = Depends(get_db)):
     return _material_out(mat)
 
 
+# 只轉文字、不存檔：Google 雲端教材在瀏覽器下載後，送來這裡轉成文字
 @router.post("/extract")
 async def extract_text(file: UploadFile = File(...)):
     """把檔案轉成文字後直接回傳，不存檔、不存資料庫（Google 雲端的教材用這個讀）。"""
@@ -127,6 +136,7 @@ async def extract_text(file: UploadFile = File(...)):
     return {"content": content}
 
 
+# 上傳教材：轉成文字後存進資料庫
 @router.post("/upload")
 async def upload_material(
     file: UploadFile = File(...),

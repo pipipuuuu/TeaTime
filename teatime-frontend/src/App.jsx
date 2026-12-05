@@ -1,4 +1,13 @@
-import React, { useEffect, useState } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/src/App.jsx
+// 這是什麼：老師端網頁的外框。決定現在顯示哪一頁（行事曆、學生管理、上課、AI 助理、家長通知、教材庫、出題…），
+//          處理登入／登出，並把「現在登入的是誰」交給 MCP client（setActor）。
+// 三端架構：老師端 = 這個網頁；學生端 = 星星助教 APP（ai-tutor/）；家長端 = 示範頁（之後改 LINE）。
+// 對應課程（PPT）：
+//   【第 5 週 P3】Host：這個網頁就是一個 MCP Host，裡面的 client.js 連 5 個 server
+//   【第 9 週 P10、P20】登入的身分決定 server 回給你什麼資料（訪客 → 示範身分；Google 登入 → 有簽名的憑證）
+// ======================================================================
+import { useEffect, useState } from 'react';
 import { forgetGoogleTokens } from './auth/google.js';
 import { Menu, X, BellRing, Video } from 'lucide-react';
 import ProfileView from './views/teacher/ProfileView.jsx';
@@ -27,6 +36,7 @@ import { setActor } from './mcp/client.js';
 const SESSION_KEY = 'teatime_user';
 // 訪客身分對應到後端的示範資料（backend-py/mcp_servers/seed.py）。
 // 陳老師只教林小明英文，用來示範「老師只看得到自己教的學生和科目」。
+// 訪客身分：demo 用。陳老師（t02）是用來示範「老師只看得到自己教的學生」的
 const GUESTS = {
     teacher: { name: '王老師', role: 'teacher', id: 't01', guest: true },
     teacher2: { name: '陳老師', role: 'teacher', id: 't02', guest: true },
@@ -36,6 +46,7 @@ const GUESTS = {
 // MCP 請求的 _meta 會帶這個身分；server 依身分決定看得到什麼。
 // 用 Google 登入的老師帶後端簽名的登入憑證（session），server 以憑證裡的身分為準；
 // 訪客示範身分沒有憑證，只在後端允許示範身分時才能用。
+// 【第 5 週 P31】把登入的使用者轉成 MCP _meta 裡的 actor
 const actorOf = (u) => u.role === 'parent'
     ? { role: 'parent', id: u.id, student_id: u.studentId }
     : { role: u.role, id: u.id || 't01', ...(u.session && { session: u.session }) };
@@ -53,6 +64,7 @@ const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 1
 // 不需要內距、要佔滿整個畫面的頁面
 const FULL_BLEED = ['editor', 'template', 'classroom', 'assistant'];
 
+// ---- 主元件：狀態（現在哪一頁、登入的人、上課中的教室…）＋畫面 ----
 function App() {
     const [user, setUser] = useState(loadUser);
 

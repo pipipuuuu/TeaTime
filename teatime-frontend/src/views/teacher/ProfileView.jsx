@@ -1,4 +1,8 @@
-import React, { useState } from 'react';
+// ======================================================================
+// 檔案：teatime-frontend/src/views/teacher/ProfileView.jsx
+// 這是什麼：老師的個人檔案：登入狀態、Google 日曆連接、上課提醒設定、登出。
+// ======================================================================
+import { useState } from 'react';
 import { Mail, Bell, LogOut, CheckCircle2, BellRing } from 'lucide-react';
 import GoogleSignInButton from '../../auth/GoogleSignInButton.jsx';
 import { FIXED_LEAD, EXTRA_CHOICES } from '../../reminders.js';

@@ -1,3 +1,13 @@
+# ======================================================================
+# 檔案：backend-py/agent/interceptor.py
+# 這是什麼：攔截器。AI 每一次「想」呼叫工具，都要先經過這裡判斷：放行／先問老師／直接擋下。
+# 對應課程（PPT）：
+#   【第 9 週 P52】「LLM 負責選工具，攔截器負責授權」（老師範例 code 的 interceptor）
+#   【第 9 週 P23、P53】意圖式授權：老師沒說要傳訊息，AI 卻想傳 → 擋下（防提示注入）
+#   【第 9 週 P40】用戶端安全機制、分層防禦：server 端有檢查，client 端再擋一層
+#   【第 5 週 P22–P23】Elicitation：需要時停下來向使用者（老師）要確認
+#   【第 7 週 P22–P23、P31】Client 端安全、權限委派：危險動作由 Host 端先請使用者確認
+# ======================================================================
 """AI 要呼叫工具之前的攔截檢查（第 9 週 P40–P54：interceptor.evaluate_and_log）。
 
 server 那邊已經會檢查角色和資料歸屬；這裡多擋 AI 特有的風險：
@@ -14,6 +24,7 @@ from .mcp_host import ToolInfo
 ALLOW, NEEDS_APPROVAL, DENY = "allow", "needs_approval", "deny"
 
 # 寫入工具 → 老師的話裡至少要有這些字其中一個，才算老師真的想做這件事
+# 【第 9 週 P23 意圖式授權】每個寫入工具 → 老師的問題裡要出現哪些字，才算老師真的想做這件事
 WRITE_INTENT = {
     "send_line_message": r"傳|送|通知|告訴|訊息|LINE|line",
     "send_payment_reminder": r"繳費|學費|提醒|催",
@@ -31,6 +42,7 @@ class Decision:
     reason: str
 
 
+# 判斷順序：工具存在嗎 → 唯讀直接放行 → 寫入要對得上老師的意圖 → 寫入一律等老師核准
 def evaluate(tool: ToolInfo | None, requested_name: str, user_text: str) -> Decision:
     if tool is None:
         return Decision(DENY, f"沒有 {requested_name} 這個工具，或你的角色不能用")

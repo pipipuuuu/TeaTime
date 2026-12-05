@@ -1,3 +1,11 @@
+# ======================================================================
+# 檔案：backend-py/routers/google_calendar.py
+# 這是什麼：連接老師的 Google 日曆，只讀「忙碌時段」（不看行程內容）。排課時可以避開老師已經有事的時間。
+# 對應課程（PPT）：
+#   【第 9 週 P30–P31、P33】隱私與資料最小化：只要 calendar.freebusy 權限，後端看不到行程標題、地點
+#   【第 11 週 P58–P59】OAuth 授權：用授權碼換 refresh token，只能連「登入 TeaTime 的那個」Google 帳號
+#   【第 9 週 P27】加密：refresh token 加密後才存進資料庫
+# ======================================================================
 """Google 日曆（只看忙碌時段）：連接一次就好，之後登入不用再連。
 
 流程：
@@ -36,6 +44,7 @@ TIMEOUT = 15
 _access: dict[str, tuple[str, float]] = {}
 
 
+# 【第 9 週 P27】用 TEATIME_SESSION_SECRET 衍生的金鑰加密 refresh token
 def _fernet() -> Fernet:
     secret = os.getenv("TEATIME_SESSION_SECRET", "")
     if not secret:
@@ -92,6 +101,7 @@ def status(x_teatime_session: str | None = Header(default=None)):
     return {"connected": bool(link), "email": link.email if link else None}
 
 
+# OAuth 授權碼 → token；確認是同一個帳號、而且真的只給了 freebusy 權限
 @router.post("/connect")
 def connect(req: ConnectReq, x_teatime_session: str | None = Header(default=None)):
     who = _teacher(x_teatime_session)
@@ -173,6 +183,7 @@ def _rfc3339(dt: datetime) -> str:
     return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# 查忙碌時段：只回 [{start, end}]
 @router.post("/busy")
 def busy(req: BusyReq, x_teatime_session: str | None = Header(default=None)):
     """這段時間老師的 Google 日曆哪些時段忙碌：[{ start, end }]，只有時間，沒有行程內容。"""
@@ -194,6 +205,7 @@ def busy(req: BusyReq, x_teatime_session: str | None = Header(default=None)):
     return {"busy": r.json().get("calendars", {}).get("primary", {}).get("busy", [])}
 
 
+# 取消連接：向 Google 撤銷授權＋刪掉資料庫裡的 token
 @router.post("/disconnect")
 def disconnect(x_teatime_session: str | None = Header(default=None)):
     """取消連接：向 Google 撤銷授權，並刪除後端保存的授權。"""
