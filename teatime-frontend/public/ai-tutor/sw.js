@@ -1,9 +1,9 @@
 // 星星助教 PWA 的 Service Worker
 // - 畫面檔案先存在手機裡，沒網路也打得開（AI 對話還是需要網路）
-// - 網頁本身用「先抓網路、失敗才用快取」，這樣改版後學生會拿到新版
+// - 所有檔案都「先抓網路、失敗才用快取」，這樣改版後學生重新整理就是新版（上課畫筆等功能老師、學生要同一版）
 // - 上課提醒的通知由 home.js 呼叫 showNotification 顯示
 
-const CACHE = 'star-tutor-v13';
+const CACHE = 'star-tutor-v26';
 const SHELL = ['./', './index.html', './home.js', './manifest.webmanifest', './star-idle.png', './star-talk.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -23,17 +23,13 @@ self.addEventListener('fetch', (e) => {
   // 只處理自己網域的 GET；AI（Worker / Claude API）和 config.js 一律走網路
   if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.endsWith('/config.js')) return;
 
-  if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put('./index.html', copy));
-        return res;
-      }).catch(() => caches.match('./index.html'))
-    );
-    return;
-  }
-  e.respondWith(caches.match(req).then((hit) => hit || fetch(req)));
+  const key = req.mode === 'navigate' ? './index.html' : req;
+  e.respondWith(
+    fetch(req).then((res) => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(key, copy)); }
+      return res;
+    }).catch(() => caches.match(key))
+  );
 });
 
 // 點通知時打開（或切回）APP

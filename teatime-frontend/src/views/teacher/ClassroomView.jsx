@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { MonitorUp, BookOpen, Loader2, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Eraser } from 'lucide-react';
+import { MonitorUp, BookOpen, Loader2, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Lasso, Trash2 } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { MaterialService } from '../../../services/api.js';
@@ -27,6 +27,16 @@ function drawStroke(ctx, st, map) {
     st.pts.forEach(([x, y], i) => { const [px, py] = map(x, y); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
     if (st.pts.length === 1) { const [px, py] = map(...st.pts[0]); ctx.lineTo(px + 0.1, py); }
     ctx.stroke();
+}
+
+// 點在不在多邊形裡（射線法）
+function inPolygon([x, y], poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, yi] = poly[i], [xj, yj] = poly[j];
+        if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
 }
 
 // 影片實際顯示的範圍（object-contain 會留黑邊）
@@ -79,6 +89,7 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
     // ---- 畫筆 ----
     const [pen, setPen] = useState(false);
     const [penColor, setPenColor] = useState(PEN_COLORS[0]);
+    const [penMode, setPenMode] = useState('draw'); // draw：畫線；lasso：圈起來刪掉
     const dcRef = useRef(null);
     const strokesRef = useRef({ material: [], screen: [] });
     const pageWrapRef = useRef(null), pageRef = useRef(null), pageInkRef = useRef(null), screenInkRef = useRef(null);
@@ -157,60 +168,131 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
     useEffect(() => {
         const wrap = pageWrapRef.current;
         if (!wrap) return;
-        const ro = new ResizeObserver(() => setZoom(Math.max(0.3, wrap.clientWidth / PAGE_W)));
+        const ro = new ResizeObserver(() => { setZoom(Math.max(0.3, wrap.clientWidth / PAGE_W)); requestAnimationFrame(() => redraw('material')); });
         ro.observe(wrap);
         return () => ro.disconnect();
     }, [material, stage]);
 
-    const redraw = (which) => {
+    // 畫布只跟看得到的範圍一樣大（以前跟整份教材一樣高，長的 PDF 會高到好幾萬 px，每畫一筆都很慢）。
+    // 大小只有變了才重設（重設會清空畫布）；用螢幕實際像素，線才不會糊。
+    const fit = (c) => {
+        const dpr = window.devicePixelRatio || 1, w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
+        if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+        const ctx = c.getContext('2d', { desynchronized: true }); // 低延遲模式：筆跡直接畫到螢幕上
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return ctx;
+    };
+    // 目前板面的畫布，和「筆跡座標 → 畫布座標」的換算；k 是線寬要乘的倍數
+    const surface = (which) => {
         if (which === 'material') {
-            const c = pageInkRef.current, page = pageRef.current;
-            if (!c || !page) return;
-            c.width = PAGE_W; c.height = page.offsetHeight;
-            const ctx = c.getContext('2d');
-            ctx.clearRect(0, 0, c.width, c.height);
-            strokesRef.current.material.forEach(st => drawStroke(ctx, st, (x, y) => [x, y]));
-        } else {
-            const c = screenInkRef.current;
-            if (!c) return;
-            c.width = c.clientWidth; c.height = c.clientHeight;
-            const box = videoBox(screenRef.current, c.width, c.height);
-            const ctx = c.getContext('2d');
-            ctx.clearRect(0, 0, c.width, c.height);
-            strokesRef.current.screen.forEach(st => drawStroke(ctx, { ...st, size: st.size * box.w / 1000 }, (x, y) => [box.x + x * box.w, box.y + y * box.h]));
+            // 位置用外層捲動框（沒有縮放）算；縮放過的教材本身量出來的位置單位不一致
+            const c = pageInkRef.current, wrap = pageWrapRef.current;
+            if (!c || !wrap) return null;
+            const ctx = fit(c), cr = c.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+            const ox = wr.left - cr.left - wrap.scrollLeft, oy = wr.top - cr.top - wrap.scrollTop;
+            return { c, ctx, map: (x, y) => [ox + x * zoom, oy + y * zoom], k: zoom };
+        }
+        const c = screenInkRef.current;
+        if (!c) return null;
+        const ctx = fit(c);
+        const box = videoBox(screenRef.current, c.clientWidth, c.clientHeight);
+        return { c, ctx, map: (x, y) => [box.x + x * box.w, box.y + y * box.h], k: box.w / 1000 };
+    };
+    const lassoRef = useRef(null);
+    const redraw = (which) => {
+        const s = surface(which);
+        if (!s) return;
+        s.ctx.clearRect(0, 0, s.c.clientWidth, s.c.clientHeight);
+        strokesRef.current[which].forEach(st => drawStroke(s.ctx, { ...st, size: st.size * s.k }, s.map));
+        const lasso = lassoRef.current;
+        if (lasso && which === stage && lasso.length > 1) {
+            const ctx = s.ctx;
+            ctx.save();
+            ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = '#3b5bdb'; ctx.fillStyle = 'rgba(59,91,219,0.08)';
+            ctx.beginPath();
+            lasso.forEach(([x, y], i) => { const [px, py] = s.map(x, y); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+            ctx.closePath(); ctx.fill(); ctx.stroke();
+            ctx.restore();
         }
     };
     useEffect(() => { redraw('material'); }, [zoom, material]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // 在畫布上畫：教材用頁面座標（px），分享畫面用影片範圍內的比例（0～1）
-    const toPoint = (e) => {
-        const c = e.currentTarget, r = c.getBoundingClientRect();
-        if (stage === 'material') return [(e.clientX - r.left) / zoom, (e.clientY - r.top) / zoom];
+    const toPoint = (c, cx, cy) => {
+        if (stage === 'material') {
+            const wrap = pageWrapRef.current, w = wrap.getBoundingClientRect();
+            return [(cx - w.left + wrap.scrollLeft) / zoom, (cy - w.top + wrap.scrollTop) / zoom];
+        }
+        const r = c.getBoundingClientRect();
         const box = videoBox(screenRef.current, r.width, r.height);
-        return [(e.clientX - r.left - box.x) / box.w, (e.clientY - r.top - box.y) / box.h];
+        return [(cx - r.left - box.x) / box.w, (cy - r.top - box.y) / box.h];
+    };
+    // 一次移動可能有好幾個點（瀏覽器合併的事件），都拿來畫才會順
+    const pointsOf = (e) => {
+        const c = e.currentTarget, list = e.nativeEvent.getCoalescedEvents?.() || [];
+        return (list.length ? list : [e]).map(ev => toPoint(c, ev.clientX, ev.clientY));
+    };
+    // 傳給學生的點先存起來，每一格畫面（約 16ms）送一次
+    const outPts = useRef({ id: null, pts: [], raf: 0 });
+    const flushPts = () => {
+        const o = outPts.current;
+        cancelAnimationFrame(o.raf); o.raf = 0;
+        if (o.pts.length) boardSend({ t: 'pts', stage, id: o.id, pts: o.pts });
+        o.pts = [];
     };
     const drawing = useRef(null);
     const onPenDown = (e) => {
         if (!pen) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        const [x, y] = toPoint(e);
+        const [x, y] = toPoint(e.currentTarget, e.clientX, e.clientY);
+        if (penMode === 'lasso') { lassoRef.current = [[x, y]]; drawing.current = 'lasso'; return; }
         const st = { id: Date.now() + Math.random(), color: penColor, size: stage === 'material' ? 3 : 4, pts: [[x, y]] };
         strokesRef.current[stage].push(st);
         drawing.current = st;
         boardSend({ t: 'start', stage, id: st.id, color: st.color, size: st.size, x, y });
-        redraw(stage);
+        const s = surface(stage);
+        if (s) drawStroke(s.ctx, { ...st, size: st.size * s.k }, s.map);
     };
     const onPenMove = (e) => {
         const st = drawing.current;
         if (!st) return;
-        const [x, y] = toPoint(e);
-        st.pts.push([x, y]);
-        boardSend({ t: 'pt', stage, id: st.id, x, y });
-        redraw(stage);
+        const pts = pointsOf(e);
+        if (st === 'lasso') {
+            lassoRef.current.push(...pts);
+            if (!outPts.current.raf) outPts.current.raf = requestAnimationFrame(() => { outPts.current.raf = 0; redraw(stage); });
+            return;
+        }
+        // 只畫新的這一小段，不用整張重畫
+        const s = surface(stage);
+        if (s) drawStroke(s.ctx, { ...st, size: st.size * s.k, pts: [st.pts[st.pts.length - 1], ...pts] }, s.map);
+        st.pts.push(...pts);
+        const o = outPts.current;
+        if (o.id !== st.id) { flushPts(); o.id = st.id; }
+        o.pts.push(...pts);
+        if (!o.raf) o.raf = requestAnimationFrame(flushPts);
     };
-    const onPenUp = () => { drawing.current = null; };
+    const onPenUp = () => {
+        const st = drawing.current;
+        drawing.current = null;
+        if (st === 'lasso') {
+            const poly = lassoRef.current || [];
+            lassoRef.current = null;
+            cancelAnimationFrame(outPts.current.raf); outPts.current.raf = 0;
+            // 筆跡只要有一個點在圈圈裡就刪掉
+            const ids = poly.length > 2 ? strokesRef.current[stage].filter(s => s.pts.some(p => inPolygon(p, poly))).map(s => s.id) : [];
+            if (ids.length) {
+                strokesRef.current[stage] = strokesRef.current[stage].filter(s => !ids.includes(s.id));
+                boardSend({ t: 'erase', stage, ids });
+            }
+            redraw(stage);
+        } else if (st) flushPts();
+    };
     const clearInk = () => { strokesRef.current[stage] = []; boardSend({ t: 'clear', stage }); redraw(stage); };
-    const onPageScroll = (e) => boardSend({ t: 'scroll', y: e.currentTarget.scrollTop / zoom });
+    const scrollRaf = useRef(0);
+    const onPageScroll = (e) => {
+        boardSend({ t: 'scroll', y: e.currentTarget.scrollTop / zoom });
+        if (!scrollRaf.current) scrollRaf.current = requestAnimationFrame(() => { scrollRaf.current = 0; redraw('material'); });
+    };
 
     // 開始上課：寫一筆上課紀錄（冪等：同一堂課重複按不會多一筆；後端也會擋同時進來的兩次）
     useEffect(() => {
@@ -364,6 +446,7 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
                                     onPointerDown={onPenDown} onPointerMove={onPenMove} onPointerUp={onPenUp} onPointerCancel={onPenUp} />
                         </div>
                     ) : material ? (
+                        <div className="relative w-full h-full">
                         <div ref={pageWrapRef} onScroll={onPageScroll} className="w-full h-full overflow-auto bg-[#FDFCF8]">
                             {/* 固定寬度排版、再縮放：學生那邊排出來一模一樣，筆跡才對得上 */}
                             <div ref={pageRef} className="relative" style={{ width: PAGE_W, zoom, fontFamily: PAGE_FONT, color: '#5D5963', padding: 40, boxSizing: 'border-box' }}>
@@ -376,10 +459,13 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
                                     </p>
                                 )}
                                 {material.truncated && <p className="mt-4 text-sm opacity-60">（教材很長，這裡先顯示前 {material.text.length} 字）</p>}
-                                <canvas ref={pageInkRef} className="absolute inset-0"
-                                        style={{ width: '100%', height: '100%', pointerEvents: pen ? 'auto' : 'none', cursor: pen ? 'crosshair' : 'default', touchAction: 'none' }}
-                                        onPointerDown={onPenDown} onPointerMove={onPenMove} onPointerUp={onPenUp} onPointerCancel={onPenUp} />
                             </div>
+                        </div>
+                        {/* 筆跡畫布蓋在看得到的範圍上；拿著筆時滾輪照樣可以捲教材 */}
+                        <canvas ref={pageInkRef} className="absolute inset-0 w-full h-full"
+                                style={{ pointerEvents: pen ? 'auto' : 'none', cursor: pen ? 'crosshair' : 'default', touchAction: 'none' }}
+                                onWheel={e => pageWrapRef.current?.scrollBy(e.deltaX, e.deltaY)}
+                                onPointerDown={onPenDown} onPointerMove={onPenMove} onPointerUp={onPenUp} onPointerCancel={onPenUp} />
                         </div>
                     ) : <MaterialPlaceholder state={matState} hasMaterials={!!mats.data?.materials?.length} loadingList={mats.loading}
                                              onLoad={() => loadMaterial(matId, true)} />}
@@ -418,10 +504,14 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
                 {pen && (
                     <div className="flex items-center gap-1.5 bg-white/10 rounded-full px-2 py-1">
                         {PEN_COLORS.map(c => (
-                            <button key={c} onClick={() => setPenColor(c)} aria-label="筆的顏色"
-                                    className={`w-6 h-6 rounded-full border-2 ${penColor === c ? 'border-white' : 'border-transparent'}`} style={{ backgroundColor: c }} />
+                            <button key={c} onClick={() => { setPenColor(c); setPenMode('draw'); }} aria-label="筆的顏色"
+                                    className={`w-6 h-6 rounded-full border-2 ${penMode === 'draw' && penColor === c ? 'border-white' : 'border-transparent'}`} style={{ backgroundColor: c }} />
                         ))}
-                        <button onClick={clearInk} title="清除筆跡" aria-label="清除筆跡" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-white/20"><Eraser className="w-4 h-4" /></button>
+                        <span className="w-px h-5 bg-white/20 mx-0.5" />
+                        <button onClick={() => setPenMode('lasso')} title="圈起來刪掉" aria-label="圈起來刪掉"
+                                className={`h-7 px-2 rounded-full flex items-center gap-1 text-xs ${penMode === 'lasso' ? 'bg-white text-gray-900' : 'hover:bg-white/20'}`}><Lasso className="w-4 h-4" />圈選刪除</button>
+                        <button onClick={clearInk} title="全部刪除" aria-label="全部刪除"
+                                className="h-7 px-2 rounded-full flex items-center gap-1 text-xs hover:bg-white/20"><Trash2 className="w-4 h-4" />全部刪除</button>
                     </div>
                 )}
                 <CtrlBtn active={!!camStream} onClick={toggleCam} icon={camStream ? Camera : CameraOff} label="鏡頭" />

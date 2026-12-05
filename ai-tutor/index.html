@@ -178,29 +178,23 @@ summary { cursor: pointer; font-weight: 700; }
 .log .tutor .who { color: var(--accent); } .log .student .who { color: var(--blue); }
 
 /* ---------- student ---------- */
-#student { position: fixed; inset: 0; }
-#stage { position: absolute; inset: 0; display: block; }
-.s-top {
-  position: absolute; z-index: 5; top: calc(12px + env(safe-area-inset-top, 0px));
-  left: max(16px, env(safe-area-inset-left, 0px));
-  display: flex; gap: 8px; align-items: center;
+/* 星星助教：上面一排按鈕，下面一個滿版的框框（像 LINE 聊天室，星星助教只出現頭貼） */
+#student {
+  position: fixed; inset: 0; display: flex; flex-direction: column; gap: 10px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
 }
-.bubble {
-  position: absolute; left: 0; top: 0; z-index: 4;
-  max-width: min(400px, 78vw);
-  padding: 12px 18px; background: var(--panel); border: 2px solid var(--ink); border-radius: 20px;
-  font-size: 16px; font-weight: 500; line-height: 1.5; white-space: pre-line; text-wrap: pretty;
-  box-shadow: 0 6px 18px rgba(38, 38, 31, 0.12); pointer-events: none; transition: opacity .25s;
+#stage { display: none; }
+.s-top { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex: none; }
+/* 不在聊天裡的話（例如交卷後的回饋），用頭貼＋泡泡顯示在框框上方 */
+.bubble { display: flex; gap: 10px; align-items: flex-start; flex: none; transition: opacity .25s; }
+.bubble.fade { display: none; }
+.bubble > span {
+  padding: 9px 14px; background: #fff; border: 1.5px solid var(--line); border-radius: 18px; border-top-left-radius: 4px;
+  font-size: 15px; line-height: 1.5; white-space: pre-line; text-wrap: pretty; max-width: min(640px, 100%);
 }
-.bubble::after {
-  content: ""; position: absolute; left: 50%; bottom: -9px; width: 14px; height: 14px; margin-left: -7px;
-  background: inherit; border: inherit; border-top: 0; border-left: 0; transform: rotate(45deg);
-}
-.bubble.fade { opacity: 0; }
+.avatar { width: 38px; height: 38px; border-radius: 50%; flex: none; background: #fff4d6; border: 1.5px solid #f0d48a; object-fit: contain; padding: 2px; }
 .s-panel {
-  position: absolute; z-index: 5;
-  top: calc(16px + env(safe-area-inset-top, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  right: max(16px, env(safe-area-inset-right, 0px)); width: 440px;
+  flex: 1; width: 100%; max-width: 980px; margin: 0 auto;
   background: var(--panel); border: 1.5px solid var(--line); border-radius: 18px;
   box-shadow: 0 8px 24px rgba(38, 38, 31, 0.08);
   display: grid; grid-template-rows: auto 1fr auto; min-height: 0; overflow: hidden;
@@ -225,10 +219,14 @@ summary { cursor: pointer; font-weight: 700; }
 .feedback b { font-size: 15px; }
 .todo { display: flex; flex-wrap: wrap; gap: 6px; }
 .todo .chip.ok { background: #e3f6e8; border-color: #9fd8b1; color: #1d6b3c; }
-.msgs { display: grid; gap: 8px; align-content: start; }
-.msg { max-width: 88%; padding: 8px 12px; border-radius: 14px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
-.msg.tutor { background: #fde8e6; justify-self: start; border-bottom-left-radius: 4px; }
-.msg.student { background: #e5ebff; justify-self: end; border-bottom-right-radius: 4px; }
+.msgs { display: grid; gap: 10px; align-content: start; }
+.msg-row { display: flex; gap: 8px; align-items: flex-start; max-width: 85%; }
+.msg-row.tutor { justify-self: start; }
+.msg-row.student { justify-self: end; }
+.msg-row .who { display: block; font-size: 12px; color: var(--muted); margin: 0 0 3px 4px; }
+.msg { padding: 8px 13px; border-radius: 18px; font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.tutor { background: #fff; border: 1.5px solid var(--line); border-top-left-radius: 4px; }
+.msg.student { background: #c9e8b8; border-top-right-radius: 4px; }
 .msg.live { opacity: .6; font-style: italic; }
 .composer { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: end; }
 .composer textarea { min-height: 42px; max-height: 120px; resize: none; }
@@ -238,13 +236,20 @@ summary { cursor: pointer; font-weight: 700; }
 .mic svg { width: 18px; height: 18px; display: block; }
 .mic.listening { background: var(--blue); border-color: var(--blue); color: #fff; }
 .finish-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 10px; border-radius: 14px; background: #e3f6e8; }
+/* 聊天結束後的報告（學生決定要不要存） */
+.rp-back { position: fixed; inset: 0; z-index: 60; background: rgba(38, 38, 31, .35); display: grid; place-items: center; padding: 16px; }
+.rp-card { width: min(520px, 100%); max-height: 85vh; overflow: auto; background: var(--panel); border: 1.5px solid var(--line); border-radius: 20px; padding: 20px; display: grid; gap: 12px; box-shadow: 0 16px 40px rgba(38, 38, 31, .2); }
+.rp-card header { display: flex; align-items: center; gap: 10px; }
+.rp-card header b { font-size: 18px; font-weight: 900; }
+.rp-card h4 { margin: 0; font-size: 13px; color: var(--muted); }
+.rp-card ul { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; font-size: 14px; }
+.rp-card .row-btns { display: flex; gap: 8px; justify-content: flex-end; }
 #toast {
   position: fixed; left: 50%; top: calc(48px + env(safe-area-inset-top, 0px)); z-index: 40; transform: translateX(-50%);
   max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 12px;
   background: #fff1ee; border: 1.5px solid var(--accent); font-size: 14px;
 }
 @media (max-width: 860px) {
-  .s-panel { left: max(16px, env(safe-area-inset-left, 0px)); width: auto; top: 40%; }
   .two { grid-template-columns: 1fr; }
   .stepper button { font-size: 11px; padding: 6px 2px; }
   .sum dl { grid-template-columns: 1fr; }
@@ -403,11 +408,11 @@ summary { cursor: pointer; font-weight: 700; }
 <!-- ======================= student ======================= -->
 <section id="student" hidden>
   <canvas id="stage" aria-label="星星助教"></canvas>
-  <div class="bubble fade" id="bubble" role="status" aria-live="polite"><span id="bubbleText"></span></div>
   <div class="s-top">
     <button type="button" id="sBack">‹ 回首頁</button>
     <button type="button" id="ttsBtn" aria-pressed="true">朗讀：開</button>
   </div>
+  <div class="bubble fade" id="bubble" role="status" aria-live="polite"><img class="avatar" src="star-idle.png" alt="星星助教"><span id="bubbleText"></span></div>
 
   <aside class="s-panel view" id="v-s-home" hidden>
     <div class="s-head"><h3>你好！今天想做什麼？</h3></div>
@@ -773,9 +778,11 @@ let current = "home";
 const TEACHER = new URLSearchParams(location.search).get("mode") === "teacher";
 function go(name) {
   if (TEACHER ? !name.startsWith("t-") : name.startsWith("t-")) name = TEACHER ? "t-home" : "home";
+  if (current === "s-ask" && name !== "s-ask") offerAskReport(ASK.session);
   if (current.startsWith("s-") && !name.startsWith("s-")) leaveStudent();
   if (current === "s-hw" || current === "s-ask") stopAll();
   current = name;
+  $("bubble").classList.add("fade"); // 換畫面時，上一頁的話收起來
   for (const v of VIEWS) $("v-" + v).hidden = v !== name;
   const student = name.startsWith("s-");
   $("student").hidden = !student;
@@ -792,6 +799,8 @@ document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", 
 // home.js opens these from the student home page
 window.tutorGo = go;
 window.tutorOpenHomework = id => { const a = myAssignments().find(x => x.id === id); if (a && statusOf(a) !== "upcoming") openHomework(a); };
+window.tutorAI = opts => askAI(opts);
+window.tutorHasAI = () => hasAI();
 window.tutorOpenAsk = () => { if (!askScope().length) return false; openAsk(); return true; };
 
 /* ======================================================================
@@ -1423,10 +1432,18 @@ function makeComposer(foot, { lang, onSend }) {
   });
   return c;
 }
+// 像 LINE：星星助教的訊息在左邊、前面有頭貼；學生的在右邊
 function addMsg(list, role, text) {
   const m = el("div", "msg " + role, text);
-  list.append(m);
-  m.scrollIntoView({ block: "end", behavior: reduceMotion ? "auto" : "smooth" });
+  const row = el("div", "msg-row " + (role.startsWith("tutor") ? "tutor" : "student"));
+  if (role.startsWith("tutor")) {
+    const img = el("img", "avatar"); img.src = "star-idle.png"; img.alt = "";
+    const col = el("div"); col.append(el("span", "who", "星星助教"), m);
+    row.append(img, col);
+  } else row.append(m);
+  list.append(row);
+  m.remove = () => row.remove(); // 呼叫端拿到的是泡泡，刪掉時連頭貼一起刪
+  row.scrollIntoView({ block: "end", behavior: reduceMotion ? "auto" : "smooth" });
   return m;
 }
 
@@ -1497,7 +1514,7 @@ function showQuestions() {
     submitHomework(given).catch(err => { submit.disabled = false; note.textContent = "對答案失敗：" + String(err.message || err).replace(/[。.]$/, "") + "。請再按一次。"; });
   });
   foot.append(note, submit);
-  sayBubble("題目在右邊，寫完按「交卷」，我馬上幫你對答案！");
+  sayBubble("題目在下面，寫完按「交卷」，我馬上幫你對答案！");
 }
 async function submitHomework(given) {
   const a = HW.a;
@@ -1627,7 +1644,7 @@ async function tutorTurn(studentText) {
   const allDone = wrong.every(i => sub.resolved.includes(i));
   if (allDone) { HW.finishRow.hidden = false; anim.waveAt = performance.now(); anim.waveUntil = performance.now() + 2400; anim.happyUntil = performance.now() + 3000; }
   HW.composer.set(true);
-  await sayBubble(say);
+  await speak(say);
 }
 
 /* ======================================================================
@@ -1647,7 +1664,7 @@ function openAsk() {
   ASK.session.messages.push({ role: "tutor", text: hello });
   addMsg($("askMsgs"), "tutor", hello);
   ASK.composer.set(true);
-  sayBubble(hello);
+  speak(hello);
 }
 async function askTurn(text) {
   if (ASK.busy) return;
@@ -1672,7 +1689,67 @@ async function askTurn(text) {
   addMsg($("askMsgs"), "tutor", reply);
   saveAsk();
   ASK.composer.set(true);
-  await sayBubble(reply);
+  await speak(reply);
+}
+/* ---- 聊天報告：每次聊完整理一份，學生可以決定要不要存（存了會出現在「學習分析」） ---- */
+const K_CHAT_REPORT = "tutor2.reports";
+const CHAT_REPORT_SCHEMA = { type: "object", properties: {
+  subject: { type: "string" }, title: { type: "string" }, summary: { type: "string" },
+  concepts: { type: "array", items: { type: "string" } }, review: { type: "array", items: { type: "string" } } },
+  required: ["subject", "title", "summary", "concepts", "review"] };
+async function makeAskReport(sess, subjects) {
+  const questions = sess.messages.filter(m => m.role === "student").map(m => m.text);
+  if (!hasAI()) return { subject: subjects[0] || "", title: questions[0].slice(0, 20), summary: "（示範模式）接上 AI 之後，這裡會整理你問了什麼、學到什麼。", concepts: [], review: [] };
+  const talk = sess.messages.map(m => `${m.role === "tutor" ? "星星助教" : "學生"}：${m.text}`).join("\n");
+  const r = await askAI({ schema: CHAT_REPORT_SCHEMA, maxTokens: 800, effort: "low",
+    system: `你要幫一位台灣國中生整理他剛剛和「星星助教」的聊天，寫成一份簡短的學習報告，用繁體中文、對學生說話的口吻。
+subject：從這些科目挑一個最相關的：${subjects.join("、") || "國文、英文、數學、社會、自然"}
+title：這次問的主題，15 字以內
+summary：問了什麼、弄懂了什麼，2～3 句
+concepts：這次談到的觀念，最多 4 個，每個 10 字以內
+review：之後可以再複習或練習的地方，最多 3 點，每點一句；沒有就給空陣列
+只根據聊天內容，不要編造聊天裡沒有的東西。`,
+    messages: [{ role: "user", content: talk.slice(0, 6000) }] });
+  return { subject: str(r.subject), title: str(r.title) || questions[0].slice(0, 20), summary: str(r.summary),
+    concepts: arr(r.concepts).map(str).filter(Boolean).slice(0, 4), review: arr(r.review).map(str).filter(Boolean).slice(0, 3) };
+}
+function offerAskReport(sess) {
+  if (!sess || !sess.messages.some(m => m.role === "student") || sess.reported) return;
+  sess.reported = true;
+  const subjects = [...new Set(askScope().map(a => a.subject))];
+  const back = el("div", "rp-back"), card = el("div", "rp-card");
+  card.setAttribute("role", "dialog"); card.setAttribute("aria-modal", "true"); card.setAttribute("aria-label", "這次的聊天報告");
+  back.append(card); document.body.append(back);
+  const close = () => back.remove();
+  const head = () => { const h = el("header"); const img = el("img", "avatar"); img.src = "star-idle.png"; img.alt = ""; h.append(img, el("b", null, "這次的聊天報告")); return h; };
+  card.append(head(), el("p", "hint", "星星助教正在整理你剛剛問的問題…"));
+  const skip = el("button", null, "不用了"); skip.type = "button"; skip.addEventListener("click", close);
+  const btns = el("div", "row-btns"); btns.append(skip); card.append(btns);
+  makeAskReport(sess, subjects).then(rep => {
+    if (!back.isConnected) return;
+    card.replaceChildren(head());
+    const sub = el("div", "row"); if (rep.subject) sub.append(el("span", "chip info", rep.subject)); sub.append(el("b", null, " " + rep.title));
+    card.append(sub, el("p", null, rep.summary));
+    const list = (title, items) => { if (!items.length) return; const ul = el("ul"); items.forEach(t => ul.append(el("li", null, t))); card.append(el("h4", null, title), ul); };
+    list("這次談到的觀念", rep.concepts);
+    list("之後可以再複習", rep.review);
+    card.append(el("p", "hint", "要存下來嗎？存了之後可以在「學習分析」看到。"));
+    const save = el("button", "primary", "存下來"); save.type = "button";
+    save.addEventListener("click", () => {
+      const all = store.get(K_CHAT_REPORT, []);
+      all.push({ id: "r" + sess.id, studentId: window.starStudentId || null, at: sess.startedAt, ...rep,
+        questions: sess.messages.filter(m => m.role === "student").map(m => m.text) });
+      if (store.set(K_CHAT_REPORT, all)) { toast("已存到「學習分析」的聊天報告"); window.dispatchEvent(new Event("star:reports")); }
+      close();
+    });
+    const no = el("button", null, "不用存"); no.type = "button"; no.addEventListener("click", close);
+    const b2 = el("div", "row-btns"); b2.append(no, save); card.append(b2);
+    save.focus();
+  }).catch(err => {
+    if (!back.isConnected) return;
+    console.error(err);
+    card.replaceChildren(head(), el("p", null, "這次的報告沒有整理成功：" + (err.message || err)), btns);
+  });
 }
 function saveAsk() { const all = store.get(K_ASK, []).filter(x => x.id !== ASK.session.id); all.push(ASK.session); store.set(K_ASK, all); }
 
@@ -1718,7 +1795,7 @@ addEventListener("resize", resize);
 let last = performance.now(), T = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
-  if (!$("student").hidden) drawTutor(now, dt);
+  if (!$("student").hidden && cv.offsetParent) drawTutor(now, dt); // 畫布現在藏起來（只用頭貼），不用畫
   requestAnimationFrame(frame);
 }
 function drawTutor(now, dt) {

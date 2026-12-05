@@ -143,6 +143,17 @@ class AttemptEntity(Base):
     taken_at = Column(DateTime, default=datetime.utcnow, index=True)  # UTC
 
 
+class StudentQuestionEntity(Base):
+    """學生記下來、下堂課要問老師的問題。上課前一天（開課前 24 小時）才會一起出現在老師那邊。時間存 UTC。"""
+    __tablename__ = "student_questions"
+
+    id = Column(String(40), primary_key=True)
+    student_id = Column(String(40), nullable=False, index=True)
+    teacher_id = Column(String(20), nullable=False, index=True)
+    text = Column(Text, nullable=False)
+    created_at = Column(DateTime, nullable=False)
+
+
 class ClassSessionEntity(Base):
     """實際上了一堂課（按「開始上課」到「下課」）。時間存 UTC。"""
     __tablename__ = "class_sessions"

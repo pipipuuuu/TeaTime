@@ -12,7 +12,8 @@ from typing import List, Optional
 
 from mcp.server.mcpserver import Context, MCPServer
 
-from models import AttemptEntity, ClassEntity, ClassSessionEntity, EnrollmentEntity, InviteEntity, MaterialEntity, StudentEntity, TeacherEntity
+from models import (AttemptEntity, ClassEntity, ClassSessionEntity, EnrollmentEntity, InviteEntity, MaterialEntity, StudentEntity,
+                    StudentQuestionEntity, TeacherEntity)
 
 from .common import DUPLICATE_INVITE, INVALID_PARAMS, NOT_FOUND, db_session, fail, iso, meta, utcnow
 from .performance import attempts_of, summarize
@@ -46,8 +47,9 @@ def _student_out(s: StudentEntity, subjects: List[str], full: bool = False) -> d
 
 
 def _pending_out(inv: InviteEntity, teacher_name: str) -> dict:
-    """還沒接受的邀請也列在學生名單裡，老師才知道在等誰。"""
-    return {"id": inv.id, "name": inv.student_name, "grade": inv.grade, "school": inv.school,
+    """還沒接受的邀請也列在學生名單裡，老師才知道在等誰。
+    學生按「接受」之前，老師只看得到自己輸入的 Gmail，看不到學生的姓名、年級、學校（要學生同意才會出現）。"""
+    return {"id": inv.id, "name": inv.student_account, "grade": "", "school": "",
             "subjects": inv.subjects or [], "link": inv.status, "invite": _invite_out(inv, teacher_name),
             "parent": {"name": inv.parent_name or "家長", "lineLinked": False}, "note": ""}
 
@@ -104,20 +106,21 @@ def get_student_profile(student_id: str, ctx: Context) -> dict:
 
 
 @guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False)
-def invite_student(name: str, student_account: str, ctx: Context, grade: str = "國一", school: str = "",
-                   subjects: List[str] = [], parent_name: str = "") -> dict:
-    """新增學生：寄邀請到學生的星星助教帳號（帳號或 Email），學生在 APP 按「接受」後才會出現在你的學生名單。
-    同一個帳號還有沒回覆的邀請時會失敗（-32013）。"""
+def invite_student(student_account: str, ctx: Context, subjects: List[str] = [], parent_name: str = "") -> dict:
+    """新增學生：用學生登入星星助教的 Gmail 寄邀請，學生在 APP 按「接受」後才會出現在你的學生名單。
+    姓名、年級、學校不用填：用學生自己在星星助教填的資料。同一個帳號還有沒回覆的邀請時會失敗（-32013）。"""
     with guard.check(ctx) as actor, db_session() as db:
         account = student_account.strip().lower()
-        if not name.strip() or not account:
-            raise fail(INVALID_PARAMS, "學生姓名和帳號都要填")
+        if not account:
+            raise fail(INVALID_PARAMS, "請填學生的 Gmail")
+        if not subjects:
+            raise fail(INVALID_PARAMS, "請至少選一個上課科目")
         dup = db.query(InviteEntity).filter(InviteEntity.teacher_id == actor.id, InviteEntity.status == "pending",
                                             InviteEntity.student_account == account).first()
         if dup:
             raise fail(DUPLICATE_INVITE, f"已經邀請過 {account}，還在等學生回覆", "請學生打開星星助教的信箱，按「接受」")
         inv = InviteEntity(id="inv" + uuid.uuid4().hex[:10], teacher_id=actor.id, student_account=account,
-                           student_name=name.strip(), grade=grade, school=school, subjects=list(subjects),
+                           student_name="", grade="", school="", subjects=list(subjects),
                            parent_name=parent_name, status="pending")
         db.add(inv)
         db.commit()
@@ -148,8 +151,10 @@ def answer_invite(invite_id: str, accept: bool, ctx: Context) -> dict:
         if accept:
             me = student_of(db, actor)
             if not me:
-                me = StudentEntity(id="s" + uuid.uuid4().hex[:8], name=inv.student_name, grade=inv.grade,
-                                   school=inv.school, account=inv.student_account, parent_name=inv.parent_name)
+                # 還沒在星星助教填過資料：先用 Gmail 當名字，星星助教會請學生補填姓名、年級、學校
+                me = StudentEntity(id="s" + uuid.uuid4().hex[:8], name=inv.student_name or inv.student_account.split("@")[0],
+                                   grade=inv.grade or None, school=inv.school or None, account=inv.student_account,
+                                   parent_name=inv.parent_name)
                 db.add(me)
             have = set(teacher_subjects(db, inv.teacher_id, me.id))
             db.add_all(EnrollmentEntity(teacher_id=inv.teacher_id, student_id=me.id, subject=sub)
@@ -158,6 +163,44 @@ def answer_invite(invite_id: str, accept: bool, ctx: Context) -> dict:
         db.commit()
         return {"invite": _invite_out(inv, _teacher_name(db, inv.teacher_id)), "student_id": inv.student_id,
                 **meta("records")}
+
+
+# ---------- 學生自己的基本資料：第一次登入星星助教時填年級和學校 ----------
+
+GRADES = ("國一", "國二", "國三")
+
+
+def _profile_out(me: StudentEntity | None) -> dict | None:
+    return {"studentId": me.id, "name": me.name, "grade": me.grade or "", "school": me.school or ""} if me else None
+
+
+@guard.tool(mcp, roles=STUDENT)
+def get_my_profile(ctx: Context) -> dict:
+    """我的姓名、年級、學校。還沒填過（第一次登入、也還沒接受老師邀請）時 profile 是 null。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        return {"profile": _profile_out(student_of(db, actor)), **meta("records", **PII)}
+
+
+@guard.tool(mcp, roles=STUDENT, read_only=False, idempotent=True)
+def update_my_profile(name: str, grade: str, school: str, ctx: Context) -> dict:
+    """填寫或修改自己的姓名、年級和學校（老師看到的就是這些）。還沒有學生資料時會建立一筆，
+    之後老師用同一個 Gmail 邀請，接受後就是這一筆。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        grade, school, name = (grade or "").strip(), (school or "").strip(), (name or "").strip()
+        if grade not in GRADES:
+            raise fail(INVALID_PARAMS, f"年級要是 {'、'.join(GRADES)} 其中一個")
+        if not name or len(name) > 50:
+            raise fail(INVALID_PARAMS, "請填你的姓名（50 字以內）")
+        if not school or len(school) > 100:
+            raise fail(INVALID_PARAMS, "請填學校名稱（100 字以內）")
+        me = student_of(db, actor)
+        if not me:
+            account = actor.accounts[0] if actor.accounts else actor.id
+            me = StudentEntity(id="s" + uuid.uuid4().hex[:8], name=name, account=account)
+            db.add(me)
+        me.name, me.grade, me.school = name, grade, school
+        db.commit()
+        return {"profile": _profile_out(me), **meta("records", **PII)}
 
 
 @guard.tool(mcp, roles=STUDENT)
@@ -284,6 +327,91 @@ def end_class_session(session_id: str, ctx: Context, note: str = "") -> dict:
             db.commit()
         minutes = max(1, round((s.ended_at - s.started_at).total_seconds() / 60))
         return {"session": _session_out(s), "minutes": minutes, **meta("records")}
+
+
+# ---------- 下堂課要問的問題：學生隨時記，上課前一天才一起傳給老師 ----------
+
+RELEASE_BEFORE = timedelta(hours=24)
+MAX_QUESTION = 500
+
+
+def _next_class(db, teacher_id: str, student_id: str, after):
+    return (db.query(ClassEntity)
+            .filter(ClassEntity.teacher_id == teacher_id, ClassEntity.student_id == student_id, ClassEntity.start_at > after)
+            .order_by(ClassEntity.start_at).first())
+
+
+def _release(db, q: StudentQuestionEntity):
+    """這個問題要在哪堂課前傳給老師：問完之後的下一堂課，開課前 24 小時。還沒排下一堂課就回傳 (None, None)。"""
+    c = _next_class(db, q.teacher_id, q.student_id, q.created_at)
+    return (c, c.start_at - RELEASE_BEFORE) if c else (None, None)
+
+
+def _my_teacher(db, actor, teacher_id: str) -> StudentEntity:
+    me = student_of(db, actor)
+    if not me or not teacher_subjects(db, teacher_id, me.id):
+        raise fail(NOT_FOUND, f"你沒有老師 {teacher_id} 的課", "先用 list_my_teachers 看你的老師")
+    return me
+
+
+@guard.tool(mcp, roles=STUDENT, read_only=False, idempotent=False)
+def save_question_for_teacher(teacher_id: str, text: str, ctx: Context) -> dict:
+    """學生記下下堂課要問老師的問題。不會馬上傳給老師：上課前一天（開課前 24 小時）才一起出現在老師那邊。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        me = _my_teacher(db, actor, teacher_id)
+        text = (text or "").strip()
+        if not text:
+            raise fail(INVALID_PARAMS, "問題不能是空的")
+        if len(text) > MAX_QUESTION:
+            raise fail(INVALID_PARAMS, f"一則問題最多 {MAX_QUESTION} 字", "可以分成幾則送出")
+        q = StudentQuestionEntity(id="q" + uuid.uuid4().hex[:12], student_id=me.id, teacher_id=teacher_id,
+                                  text=text, created_at=utcnow())
+        db.add(q)
+        db.commit()
+        c, at = _release(db, q)
+        return {"question": {"id": q.id, "text": q.text, "askedAt": iso(q.created_at), "sent": bool(at and at <= utcnow()),
+                             "sendAt": iso(at) if at else None}, **meta("records")}
+
+
+@guard.tool(mcp, roles=STUDENT)
+def list_my_questions_for_teacher(teacher_id: str, ctx: Context) -> dict:
+    """我記給這位老師的所有問題（舊的在前），每則附上傳給老師了沒、什麼時候會傳。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        me = _my_teacher(db, actor, teacher_id)
+        now = utcnow()
+        rows = (db.query(StudentQuestionEntity)
+                .filter(StudentQuestionEntity.student_id == me.id, StudentQuestionEntity.teacher_id == teacher_id)
+                .order_by(StudentQuestionEntity.created_at).all())
+        out = []
+        for q in rows:
+            c, at = _release(db, q)
+            out.append({"id": q.id, "text": q.text, "askedAt": iso(q.created_at), "sent": bool(at and at <= now),
+                        "sendAt": iso(at) if at else None, "forClass": iso(c.start_at) if c else None})
+        nxt = _next_class(db, teacher_id, me.id, now)
+        return {"teacherName": _teacher_name(db, teacher_id), "questions": out,
+                "nextClass": {"start": iso(nxt.start_at), "subject": nxt.subject, "sendAt": iso(max(nxt.start_at - RELEASE_BEFORE, now))} if nxt else None,
+                **meta("records")}
+
+
+@guard.tool(mcp, roles=TEACHER)
+def list_student_questions(student_id: str, ctx: Context) -> dict:
+    """學生記下來要問我的問題，依「哪一堂課前傳來的」分組（新的在前）。只會看到已經到了上課前一天的問題。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        visible_subjects(db, actor, student_id)
+        now = utcnow()
+        rows = (db.query(StudentQuestionEntity)
+                .filter(StudentQuestionEntity.student_id == student_id, StudentQuestionEntity.teacher_id == actor.id)
+                .order_by(StudentQuestionEntity.created_at).all())
+        groups: dict = {}
+        for q in rows:
+            c, at = _release(db, q)
+            if not at or at > now:
+                continue  # 還沒到上課前一天：老師完全看不到
+            g = groups.setdefault(c.id, {"classId": c.id, "start": iso(c.start_at), "subject": c.subject, "title": c.title or "",
+                                         "sentAt": iso(at), "questions": []})
+            g["questions"].append({"id": q.id, "text": q.text, "askedAt": iso(q.created_at)})
+        batches = sorted(groups.values(), key=lambda g: g["start"], reverse=True)
+        return {"batches": batches, **meta("records", **PII)}
 
 
 @guard.tool(mcp, roles=TEACHER)

@@ -17,7 +17,7 @@
 //              還沒設定或額度用完時，會自動改用瀏覽器的聲音
 //   "browser"：只用瀏覽器內建的聲音
 //
-// googleClientId：「連接 Google 日曆」用的 OAuth 用戶端 ID（申請步驟見 README「Google 日曆」）
+// googleClientId：用 Google 登入的 OAuth 用戶端 ID；留空就用 TeaTime 後端的設定
 //   用戶端 ID 不是密碼，放在網頁裡沒關係；留空時按鈕會提示還沒設定
 window.TUTOR_CONFIG = {
   provider: "cloudflare",

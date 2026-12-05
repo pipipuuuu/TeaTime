@@ -40,9 +40,9 @@ function FilterChip({ label, title, active, disabled, onClick }) {
 // 給家長的說明：家教老師通常先和家長談上課，順便請家長幫孩子下載星星助教、接受邀請
 function parentGuide(invite) {
     const url = new URL(STAR_TUTOR_URL, window.location.origin).href;
-    return `${invite.parentName || '家長'}您好，我是${invite.teacherName}。${invite.studentName}之後的課後作業和上課都會用「星星助教」：\n` +
+    return `${invite.parentName || '家長'}您好，我是${invite.teacherName}。${invite.studentName || '孩子'}之後的課後作業和上課都會用「星星助教」：\n` +
         `1. 用手機打開 ${url} ，選「加到主畫面」安裝\n` +
-        `2. 用帳號「${invite.to}」註冊或登入（也可以用這個 Email 註冊）\n` +
+        `2. 用 Google 帳號「${invite.to}」登入，第一次登入時填寫姓名、年級和學校\n` +
         `3. 打開右上角的信箱，接受我的課程邀請\n` +
         `接受後就能看到上課時間、寫作業，上課時按「加入視訊」就可以了。謝謝！`;
 }
@@ -116,13 +116,15 @@ export default function StudentsView({ initialSelected = null, onStartClass, onD
                             <button key={s.id} onClick={() => setSelected(s.id)}
                                     className="morandi-card p-4 text-left flex items-center gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all">
                                 <span className="w-11 h-11 rounded-full flex items-center justify-center text-white font-bold flex-shrink-0"
-                                      style={{ backgroundColor: AVATAR_COLORS[i % AVATAR_COLORS.length] }}>{s.name.slice(-1)}</span>
+                                      style={{ backgroundColor: AVATAR_COLORS[i % AVATAR_COLORS.length] }}>{s.name.includes('@') ? s.name[0].toUpperCase() : s.name.slice(-1)}</span>
                                 <span className="flex-1 min-w-0">
                                     <span className="flex items-center gap-1.5 flex-wrap">
                                         <span className="font-bold text-[#5D5963]">{s.name}</span>
                                         {LINK_BADGE[s.link] && <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 ${LINK_BADGE[s.link].cls}`}>{LINK_BADGE[s.link].text}</span>}
                                     </span>
-                                    <span className="block text-xs font-sans text-[#8299A8] truncate">{s.grade}{s.school ? `・${s.school}` : ''}</span>
+                                    <span className="block text-xs font-sans text-[#8299A8] truncate">
+                                        {s.link === 'accepted' ? `${s.grade || ''}${s.school ? `${s.grade ? '・' : ''}${s.school}` : ''}` : '學生接受邀請後，才會顯示姓名、年級、學校'}
+                                    </span>
                                     <span className="flex flex-wrap gap-1 mt-1.5">
                                         {s.subjects.map(sub => <span key={sub} className="text-[11px] font-sans bg-[#F4F4F1] text-[#5D5963] rounded-full px-2 py-0.5">{sub}</span>)}
                                     </span>
@@ -141,7 +143,8 @@ export default function StudentsView({ initialSelected = null, onStartClass, onD
 
 // 新增學生：填資料後寄邀請到學生的星星助教信箱；送出後給一段可以直接傳給家長的說明
 function AddStudent({ teacherName, onClose, onInvited }) {
-    const [f, setF] = useState({ name: '', grade: '國一', school: '', subjects: ['數學'], parent_name: '', student_account: '' });
+    // 姓名、年級、學校不用填：用學生自己在星星助教填的資料
+    const [f, setF] = useState({ student_account: '', subjects: ['數學'], parent_name: '' });
     const [error, setError] = useState(null);
     const [sending, setSending] = useState(false);
     const [invite, setInvite] = useState(null);
@@ -150,7 +153,8 @@ function AddStudent({ teacherName, onClose, onInvited }) {
 
     const submit = async (e) => {
         e.preventDefault();
-        if (!f.name.trim() || !f.student_account.trim()) { setError({ message: '請填寫學生姓名和星星助教帳號（或 Email）' }); return; }
+        if (!f.student_account.trim()) { setError({ message: '請填寫學生的 Gmail' }); return; }
+        if (!f.subjects.length) { setError({ message: '請至少選一個上課科目' }); return; }
         setSending(true); setError(null);
         try {
             const r = await callTool('records', 'invite_student', f);
@@ -170,16 +174,9 @@ function AddStudent({ teacherName, onClose, onInvited }) {
                 </div>
                 {invite ? <InviteSent invite={invite} onClose={onClose} /> : (
                     <form className="space-y-3" onSubmit={submit}>
-                        <div className="grid grid-cols-2 gap-2">
-                            <label className="block text-xs font-sans text-[#8299A8]">學生姓名<input className={input} value={f.name} onChange={set('name')} placeholder="例如：吳小華" /></label>
-                            <label className="block text-xs font-sans text-[#8299A8]">年級
-                                <select className={input} value={f.grade} onChange={set('grade')}>{['國一', '國二', '國三'].map(g => <option key={g}>{g}</option>)}</select>
-                            </label>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                            <label className="block text-xs font-sans text-[#8299A8]">學校（可不填）<input className={input} value={f.school} onChange={set('school')} /></label>
-                            <label className="block text-xs font-sans text-[#8299A8]">家長稱呼（可不填）<input className={input} value={f.parent_name} onChange={set('parent_name')} placeholder="例如：吳媽媽" /></label>
-                        </div>
+                        <label className="block text-xs font-sans text-[#8299A8]">學生的 Gmail（學生用這個 Google 帳號登入星星助教）
+                            <input className={input} type="email" autoFocus value={f.student_account} onChange={set('student_account')} placeholder="例如：xiaohua@gmail.com" />
+                        </label>
                         <div className="text-xs font-sans text-[#8299A8]">上課科目
                             <div className="flex flex-wrap gap-1.5 mt-1">
                                 {SUBJECTS.map(sub => (
@@ -188,12 +185,11 @@ function AddStudent({ teacherName, onClose, onInvited }) {
                                 ))}
                             </div>
                         </div>
-                        <label className="block text-xs font-sans text-[#8299A8]">學生的星星助教帳號或 Email
-                            <input className={input} value={f.student_account} onChange={set('student_account')} placeholder="例如：xiaohua 或 xiaohua@gmail.com" />
-                        </label>
+                        <label className="block text-xs font-sans text-[#8299A8]">家長稱呼（可不填）<input className={input} value={f.parent_name} onChange={set('parent_name')} placeholder="例如：吳媽媽" /></label>
                         <p className="text-[11px] font-sans text-[#B3B0A6] flex items-start gap-1">
                             <Mail className="w-3.5 h-3.5 flex-shrink-0 mt-px" />
-                            邀請會寄到學生的星星助教信箱：「嗨～我是{teacherName}！請加入我的課程」。學生按「接受」後，兩邊才會連在一起。學生還沒有帳號也沒關係，用這個帳號或 Email 註冊後就收得到。
+                            邀請會寄到學生的星星助教信箱：「嗨～我是{teacherName}！請加入我的課程」。學生按「接受」後，兩邊才會連在一起。
+                            姓名、年級、學校不用填，會用學生第一次登入星星助教時自己填的資料；學生還沒登入過的話，名單上會先顯示 Gmail。
                         </p>
                         <ErrorBox error={error} />
                         <div className="flex justify-end gap-2 pt-1">
@@ -267,10 +263,10 @@ function StudentDetail({ studentId, onStartClass, onDraftReport }) {
             {linked ? (
                 <>
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                        <AiAnalysisCard s={s} />
                         <HomeworkCard s={s} />
+                        <StudentMessagesCard s={s} />
                     </div>
-                    <ProgressCard studentId={studentId} />
+                    <ProgressCard s={s} studentId={studentId} />
                 </>
             ) : (
                 <div className="morandi-card p-5 text-sm font-sans text-[#B3B0A6] text-center">學生接受邀請後，這裡會出現 AI 分析和學習進度。</div>
@@ -317,6 +313,14 @@ function ProfileCard({ s, linked, privacy, onDraftReport }) {
 }
 
 // 排課：列出接下來兩週的課，可以直接上課，也可以幫這位學生新增課程
+// 例：2026/12/5（六）23:45–隔天 01:15（90 分鐘）
+function classWhen(startIso, endIso) {
+    const s = new Date(startIso), e = new Date(endIso);
+    const day = `${s.getFullYear()}/${s.getMonth() + 1}/${s.getDate()}（${'日一二三四五六'[s.getDay()]}）`;
+    const nextDay = e.toDateString() !== s.toDateString() ? '隔天 ' : '';
+    return `${day}${fmtTime(startIso)}–${nextDay}${fmtTime(endIso)}（${Math.round((e - s) / 60000)} 分鐘）`;
+}
+
 function ScheduleCard({ s, linked, onStartClass }) {
     // 從 4 小時前開始查，正在上的課也會列出來（已經結束的不列）
     const range = useMemo(() => ({ date_from: new Date(Date.now() - 4 * 3600_000).toISOString(), date_to: new Date(Date.now() + 14 * 86400_000).toISOString(), student_id: s.id }), [s.id]);
@@ -379,7 +383,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
                 <NewClassForm student={s} onCancel={() => setForm(false)} onSubmit={(args, material) => setApproval({
                     server: 'calendar', tool: 'create_class', args,
                     summary: `幫 ${s.name} 新增一堂課，學生的星星助教 APP 會收到上課提醒。`,
-                    preview: `${args.subject}・${args.title}\n${new Date(args.start).toLocaleString('zh-TW')} – ${fmtTime(args.end)}` +
+                    preview: `${args.subject}・${args.title}\n${classWhen(args.start, args.end)}` +
                         (material ? `\n教材：${material.filename}` : ''),
                 })} />
             )}
@@ -448,7 +452,8 @@ async function postJson(url, body) {
     return data;
 }
 
-function AiAnalysisCard({ s }) {
+// AI 成效分析：放在「學習進度」卡片裡
+function AiAnalysisBlock({ s }) {
     const key = `teatime_ai_analysis_${s.id}`;
     const [result, setResult] = useState(() => { try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; } });
     const [busy, setBusy] = useState(false);
@@ -471,10 +476,11 @@ function AiAnalysisCard({ s }) {
     };
 
     return (
-        <div className="morandi-card p-5">
-            <CardTitle right={<Btn variant="ghost" className="!py-1.5 text-xs" disabled={busy} onClick={analyze}><Sparkles className="w-3.5 h-3.5" />{busy ? '分析中…' : result ? '重新分析' : '產生分析'}</Btn>}>
-                AI 分析學生成效
-            </CardTitle>
+        <div className="rounded-xl bg-gradient-to-br from-[#FFFAF0] to-[#F3F6FF] border border-[#E8E6E1] p-4 mb-5">
+            <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-1.5 text-sm font-bold text-[#5D5963]"><Sparkles className="w-4 h-4 text-[#C9A96E]" />AI 成效分析</div>
+                <Btn variant="ghost" className="!py-1.5 text-xs" disabled={busy} onClick={analyze}><Sparkles className="w-3.5 h-3.5" />{busy ? '分析中…' : result ? '重新分析' : '產生分析'}</Btn>
+            </div>
             <ErrorBox error={error} />
             {busy && !result ? <Loading text="AI 正在讀取成績和錯題…" /> : result ? (
                 <>
@@ -543,7 +549,44 @@ function HomeworkCard({ s }) {
     );
 }
 
-function ProgressCard({ studentId }) {
+// 學生訊息：學生在星星助教「記下堂課要問的」問題。上課前一天（開課前 24 小時）才會一起傳到這裡。
+function StudentMessagesCard({ s }) {
+    const res = useTool('records', 'list_student_questions', { student_id: s.id });
+    const batches = res.data?.batches || [];
+    const when = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}（${'日一二三四五六'[d.getDay()]}）${fmtTime(iso)}`; };
+    return (
+        <div className="morandi-card p-5 flex flex-col">
+            <CardTitle right={<ToolBadge server="records" tool="list_student_questions" />}>學生訊息</CardTitle>
+            <ErrorBox error={res.error} />
+            {res.loading && !res.data ? <Loading /> : batches.length === 0 ? (
+                <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">
+                    {s.name} 在星星助教記下「下堂課要問的」問題，會在上課前一天一起傳到這裡。
+                </div>
+            ) : (
+                <div className="space-y-4 max-h-80 overflow-y-auto pr-1">
+                    {batches.map(b => (
+                        <div key={b.classId}>
+                            <div className="flex items-center gap-2 text-xs font-sans text-[#8299A8] mb-2">
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span><b className="text-[#5D5963]">{when(b.start)}</b> {b.subject}{b.title ? `・${b.title}` : ''} 要問的（{b.questions.length} 則）</span>
+                            </div>
+                            <ul className="space-y-2">
+                                {b.questions.map(q => (
+                                    <li key={q.id} className="rounded-xl rounded-tl-sm bg-[#F4F4F1] px-3 py-2 text-sm font-sans text-[#5D5963]">
+                                        <div className="whitespace-pre-wrap break-words">{q.text}</div>
+                                        <div className="text-[11px] text-[#B3B0A6] mt-1">{when(q.askedAt)} 記下</div>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+function ProgressCard({ s, studentId }) {
     const perf = useTool('records', 'get_student_performance', { student_id: studentId });
     const practice = useTool('questions', 'recommend_practice', { student_id: studentId, count: 3 });
     const p = perf.data;
@@ -551,7 +594,8 @@ function ProgressCard({ studentId }) {
 
     return (
         <div className="morandi-card p-5">
-            <CardTitle right={<ToolBadge server="records" tool="get_student_performance" />}>學習進度</CardTitle>
+            <CardTitle right={<ToolBadge server="records" tool="get_student_performance" />}>學習進度・AI 成效分析</CardTitle>
+            <AiAnalysisBlock s={s} />
             <ErrorBox error={perf.error} />
             {perf.loading && !p ? <Loading /> : (
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

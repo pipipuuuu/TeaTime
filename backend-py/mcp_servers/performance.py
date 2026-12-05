@@ -28,7 +28,8 @@ def summarize(rows) -> dict:
         "average": round(sum(scores) / len(scores)),
         "trend": trend,
         "weakTopics": [{"topic": t, "count": c} for t, c in counts.most_common()],
-        "history": [{"date": iso(a.taken_at), "subject": a.subject, "unit": a.unit, "score": a.score} for a in rows],
+        "history": [{"date": iso(a.taken_at), "subject": a.subject, "unit": a.unit, "score": a.score,
+                     "wrongTopics": a.wrong_topics or []} for a in rows],
         "confidence": round(min(1.0, len(rows) / 5), 2),
         "sample_size": len(rows),
     }
