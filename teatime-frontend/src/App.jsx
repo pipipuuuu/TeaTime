@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { forgetGoogleTokens } from './auth/google.js';
-import { Menu, X, LogOut } from 'lucide-react';
+import { Menu, X, BellRing, Video } from 'lucide-react';
+import ProfileView from './views/teacher/ProfileView.jsx';
+import { loadReminderSettings, saveReminderSettings, useClassReminders } from './reminders.js';
 import Sidebar from '../components/Sidebar';
 import UploadView from '../components/UploadView';
 import DashboardView from '../components/DashboardView';
@@ -69,6 +71,12 @@ function App() {
     const [reportStudent, setReportStudent] = useState(null);
     // 從家長報告返回時，要回到哪一位學生的頁面
     const [studentFocus, setStudentFocus] = useState(null);
+
+    // 上課提醒（個人檔案裡設定）：每位老師各自一份設定
+    const [reminder, setReminder] = useState(() => loadReminderSettings(user));
+    useEffect(() => { setReminder(loadReminderSettings(user)); }, [user]);
+    const changeReminder = (s) => { setReminder(s); saveReminderSettings(user, s); };
+    const { alerts, dismiss } = useClassReminders(user, reminder);
 
     const login = (u) => {
         const normalized = { name: u.name || u.username || '老師', role: u.role || 'teacher', guest: !!u.guest,
@@ -161,11 +169,31 @@ function App() {
                         {greeting()}，{user.name.endsWith('老師') ? user.name : `${user.name}老師`}
                     </h1>
 
-                    <button onClick={logout}
-                            className="flex items-center gap-1.5 text-xs sm:text-sm text-[#8299A8] border border-[#8299A8] px-3 py-1.5 rounded-full font-sans flex-shrink-0 hover:bg-[#8299A8] hover:text-white transition-colors">
-                        <LogOut className="w-4 h-4" />登出
-                    </button>
                 </header>
+
+                {/* 上課提醒：開課前跳在右上角 */}
+                {alerts.length > 0 && (
+                    <div className="fixed top-3 right-3 z-50 space-y-2 w-80 max-w-[calc(100vw-1.5rem)]" role="status">
+                        {alerts.map(a => (
+                            <div key={a.key} className="morandi-card p-4 shadow-lg border-l-4 border-[#E5D298]">
+                                <div className="flex items-start gap-2">
+                                    <BellRing className="w-4 h-4 text-[#9A8540] flex-shrink-0 mt-0.5" />
+                                    <div className="flex-1 min-w-0">
+                                        <div className="font-bold text-sm text-[#5D5963]">{a.minutes} 分鐘後上課：{a.cls.studentName}</div>
+                                        <div className="text-xs font-sans text-[#8299A8] truncate">{a.cls.subject}・{a.cls.title}・{a.cls.mode === 'offline' ? '實體' : '線上'}</div>
+                                    </div>
+                                    <button onClick={() => dismiss(a.key)} aria-label="關閉提醒" className="text-[#B3B0A6] hover:text-[#5D5963]"><X className="w-4 h-4" /></button>
+                                </div>
+                                {a.cls.mode !== 'offline' && a.minutes <= 10 && (
+                                    <button onClick={() => { dismiss(a.key); startClass({ studentId: a.cls.studentId, classId: a.cls.id, materialId: a.cls.materialId }); }}
+                                            className="mt-2 w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-[#9CB39E] text-white text-sm font-sans hover:bg-[#8AA38C]">
+                                        <Video className="w-4 h-4" />去上課
+                                    </button>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                )}
 
                 {/* Main Content */}
                 <main className={`flex-1 min-h-0 ${
@@ -174,6 +202,7 @@ function App() {
                         : currentView === 'assistant' ? 'overflow-hidden p-4 sm:p-6' : 'overflow-auto p-4 sm:p-6'
                 }`} key={currentView}>
                     {currentView === 'calendar' && <CalendarView onStartClass={startClass} />}
+                    {currentView === 'profile' && <ProfileView user={user} reminder={reminder} onReminderChange={changeReminder} onLogin={login} onLogout={logout} />}
                     {currentView === 'students' && <StudentsView initialSelected={studentFocus} onStartClass={startClass} onDraftReport={draftReport} teacherName={user.name} />}
                     {currentView === 'assistant' && <AssistantView />}
                     {currentView === 'parents' && <ParentNotifyView initialStudentId={reportStudent} onBack={backToStudent} />}

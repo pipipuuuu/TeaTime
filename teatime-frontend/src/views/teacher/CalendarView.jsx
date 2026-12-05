@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Video, CalendarCheck, MapPin, X, Clock, BookOpen, Lock } from 'lucide-react';
 import { connectFreeBusy, disconnectFreeBusy, fetchBusy, freeBusyConnected, loadCalendarStatus } from '../../auth/google.js';
 import { useTool } from '../../mcp/useTool.js';
-import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, fmtTime } from './ui.jsx';
+import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, fmtTime, JoinButton, useNow } from './ui.jsx';
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 // 線上課是藍色、實體課是紅色
@@ -182,6 +182,7 @@ export default function CalendarView({ onStartClass }) {
 
 // 點某一天：列出這天每堂課的詳細資料，按「上課」才進視訊頁面
 function DayDetail({ day, classes, busy, onClose, onStartClass }) {
+    const now = useNow();
     return (
         <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-4" onClick={onClose}>
             <div className="morandi-card w-full max-w-md p-5 max-h-[85vh] overflow-auto" onClick={e => e.stopPropagation()}>
@@ -224,7 +225,7 @@ function DayDetail({ day, classes, busy, onClose, onStartClass }) {
                                     </div>
                                     {c.mode === 'online' && (
                                         <div className="flex justify-end pt-1">
-                                            <Btn variant="green" onClick={() => onStartClass(c)}><Video className="w-4 h-4" />上課</Btn>
+                                            <JoinButton cls={c} now={now} onJoin={() => onStartClass(c)} />
                                         </div>
                                     )}
                                 </div>

@@ -5,12 +5,14 @@
   - 學生（星星助教）：只看得到自己的；也在這裡收邀請、看自己有哪些老師
   - 家長：只看得到自己孩子的成效
 """
+import threading
 import uuid
+from datetime import timedelta
 from typing import List, Optional
 
 from mcp.server.mcpserver import Context, MCPServer
 
-from models import AttemptEntity, ClassEntity, ClassSessionEntity, EnrollmentEntity, InviteEntity, StudentEntity, TeacherEntity
+from models import AttemptEntity, ClassEntity, ClassSessionEntity, EnrollmentEntity, InviteEntity, MaterialEntity, StudentEntity, TeacherEntity
 
 from .common import DUPLICATE_INVITE, INVALID_PARAMS, NOT_FOUND, db_session, fail, iso, meta, utcnow
 from .performance import attempts_of, summarize
@@ -236,16 +238,38 @@ def start_class_session(student_id: str, ctx: Context, class_id: Optional[str] =
             c = db.get(ClassEntity, class_id)
             if not c or c.teacher_id != actor.id or c.student_id != student_id:
                 raise fail(NOT_FOUND, f"找不到課程 {class_id}", "先用 calendar 的 list_classes 查課程 ID")
-        open_ = (db.query(ClassSessionEntity)
-                 .filter(ClassSessionEntity.teacher_id == actor.id, ClassSessionEntity.student_id == student_id,
-                         ClassSessionEntity.ended_at.is_(None)).first())
-        if open_:
-            return {"session": _session_out(open_), **meta("records", idempotent_replay=True)}
-        s = ClassSessionEntity(id="sess" + uuid.uuid4().hex[:10], class_id=class_id, teacher_id=actor.id,
-                               student_id=student_id, started_at=utcnow())
-        db.add(s)
-        db.commit()
-        return {"session": _session_out(s), **meta("records")}
+        # 同時進來兩次（例如 React 開發模式會跑兩次）時，一次只讓一個檢查＋新增，才不會多一筆
+        with _start_lock:
+            now = utcnow()
+            open_ = (db.query(ClassSessionEntity)
+                     .filter(ClassSessionEntity.teacher_id == actor.id, ClassSessionEntity.student_id == student_id,
+                             ClassSessionEntity.ended_at.is_(None))
+                     .order_by(ClassSessionEntity.started_at.desc()).all())
+            # 同一堂課、剛開始不久的那筆才沿用；其他是之前沒按下課就離開的，先結束掉
+            reuse = next((s for s in open_ if s.class_id == class_id and now - s.started_at < STALE_AFTER), None)
+            for s in open_:
+                if s is not reuse:
+                    _close_forgotten(db, s, now)
+            if reuse:
+                db.commit()
+                return {"session": _session_out(reuse), **meta("records", idempotent_replay=True)}
+            s = ClassSessionEntity(id="sess" + uuid.uuid4().hex[:10], class_id=class_id, teacher_id=actor.id,
+                                   student_id=student_id, started_at=now)
+            db.add(s)
+            db.commit()
+            return {"session": _session_out(s), **meta("records")}
+
+
+_start_lock = threading.Lock()
+STALE_AFTER = timedelta(hours=4)  # 開始超過這麼久還沒下課，就當作是忘了按下課
+
+
+def _close_forgotten(db, s: ClassSessionEntity, now) -> None:
+    """沒按下課就離開的上課紀錄：用課表的下課時間結束（沒有課表就記 0 分鐘），不要一直拖到下一次上課才結束。"""
+    c = db.get(ClassEntity, s.class_id) if s.class_id else None
+    end = c.end_at if c and c.end_at and c.end_at > s.started_at else s.started_at
+    s.ended_at = min(end, now)
+    s.note = s.note or "（沒有按下課，系統用課表的下課時間結束）"
 
 
 @guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
@@ -281,6 +305,17 @@ def list_class_history(student_id: str, ctx: Context, limit: int = 30) -> dict:
         for s in sessions:
             by_class.setdefault(s.class_id, []).append(s)
 
+        def material(material_id):
+            # 課程有指定教材就一起列出來（教材被刪掉了就只留說明）
+            if not material_id:
+                return None
+            try:
+                m = db.get(MaterialEntity, uuid.UUID(str(material_id)))
+            except ValueError:
+                m = None
+            return {"id": str(material_id), "name": m.filename if m else "（教材已從教材庫刪除）",
+                    "source": (m.source or "upload") if m else None}
+
         def minutes(s):
             return max(1, round((s.ended_at - s.started_at).total_seconds() / 60)) if s.ended_at else None
 
@@ -290,14 +325,14 @@ def list_class_history(student_id: str, ctx: Context, limit: int = 30) -> dict:
             items.append({"classId": c.id, "subject": c.subject, "title": c.title or c.subject, "mode": c.mode,
                           "start": iso(c.start_at), "end": iso(c.end_at), "held": bool(ss),
                           "minutes": sum(minutes(s) or 0 for s in ss) or None,
-                          "note": "\n".join(s.note for s in ss if s.note)})
+                          "note": "\n".join(s.note for s in ss if s.note), "material": material(c.material_id)})
         # 沒有排課、直接按「開始上課」的紀錄（或提早開始上的課）
         for s in (x for v in by_class.values() for x in v):
             c = db.get(ClassEntity, s.class_id) if s.class_id else None
             items.append({"classId": s.class_id, "subject": c.subject if c else "",
                           "title": (c.title or c.subject) if c else "臨時上課", "mode": "online",
                           "start": iso(s.started_at), "end": iso(s.ended_at or s.started_at), "held": True,
-                          "minutes": minutes(s), "note": s.note or ""})
+                          "minutes": minutes(s), "note": s.note or "", "material": material(c.material_id if c else None)})
         items.sort(key=lambda x: x["start"], reverse=True)
         return {"classes": items[:limit], "total": len(items), **meta("records", **PII)}
 

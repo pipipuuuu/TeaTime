@@ -223,6 +223,15 @@ export const MaterialService = {
         return res.json();
     },
 
+    // 改教材的科目、年級（檔名猜錯時）
+    updateMaterial: async (id, patch) => {
+        const res = await fetch(`${API_BASE_URL}/materials/${id}`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+        });
+        await handleResponse(res);
+        return res.json();
+    },
+
     deleteMaterial: async (id) => {
         const res = await fetch(`${API_BASE_URL}/materials/${id}`, { method: 'DELETE' });
         await handleResponse(res);

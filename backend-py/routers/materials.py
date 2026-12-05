@@ -13,6 +13,38 @@ router = APIRouter()
 _scan = ScanService()
 
 
+# ---- 從檔名猜科目和年級（例如「05_115國中自然1上附錄本」→ 自然、國一）----
+# 老師從雲端一次選很多份教材時，不用一份一份設定；猜錯可以在教材庫改。
+_SUBJECT_WORDS = [
+    ("國文", ["國文", "國語", "語文"]),
+    ("英文", ["英文", "英語", "english"]),
+    ("數學", ["數學", "math"]),
+    ("社會", ["社會", "歷史", "地理", "公民"]),
+    ("自然", ["自然", "理化", "生物", "物理", "化學", "地科", "地球科學"]),
+]
+_GRADE_BY_NUM = {"1": "國一", "2": "國二", "3": "國三", "七": "國一", "八": "國二", "九": "國三"}
+
+
+def guess_subject(text: str) -> str | None:
+    t = (text or "").lower()
+    for subject, words in _SUBJECT_WORDS:
+        if any(w in t for w in words):
+            return subject
+    return None
+
+
+def guess_grade(text: str) -> str | None:
+    import re
+    t = text or ""
+    if m := re.search(r"國([一二三])", t):
+        return "國" + m.group(1)
+    if m := re.search(r"([七八九])年級", t):
+        return _GRADE_BY_NUM[m.group(1)]
+    if m := re.search(r"(?<!\d)([123])\s*[上下]", t):  # 1上、2下：國中第幾冊
+        return _GRADE_BY_NUM[m.group(1)]
+    return None
+
+
 def _material_out(m: MaterialEntity) -> dict:
     return {
         "id": str(m.id),
@@ -32,6 +64,15 @@ def _material_out(m: MaterialEntity) -> dict:
 @router.get("")
 def list_materials(db: Session = Depends(get_db)):
     items = db.query(MaterialEntity).order_by(MaterialEntity.created_at.desc()).all()
+    # 以前匯入、還沒有科目的教材，順便從檔名猜一次
+    changed = False
+    for m in items:
+        if not m.subject and (g := guess_subject(m.filename)):
+            m.subject, changed = g, True
+        if not m.grade and (g := guess_grade(m.filename)):
+            m.grade, changed = g, True
+    if changed:
+        db.commit()
     return [_material_out(m) for m in items]
 
 
@@ -62,7 +103,8 @@ def add_drive_material(req: DriveMaterialReq, db: Session = Depends(get_db)):
     old = db.query(MaterialEntity).filter(MaterialEntity.drive_file_id == req.fileId).first()
     if old:
         return _material_out(old)
-    mat = MaterialEntity(filename=req.name or "未命名", subject=req.subject or None, grade=req.grade or None,
+    mat = MaterialEntity(filename=req.name or "未命名", subject=req.subject or guess_subject(req.name),
+                         grade=req.grade or guess_grade(req.name),
                          content=None, file_size=req.sizeBytes, source="drive",
                          drive_file_id=req.fileId, mime_type=req.mimeType or None)
     db.add(mat)
@@ -105,8 +147,8 @@ async def upload_material(
 
     mat = MaterialEntity(
         filename=file.filename or "unknown",
-        subject=subject or None,
-        grade=grade or None,
+        subject=subject or guess_subject(file.filename or ""),
+        grade=grade or guess_grade(file.filename or ""),
         content=content,
         file_size=size,
     )
@@ -115,6 +157,25 @@ async def upload_material(
     db.refresh(mat)
     logger.info("教材已上傳：%s (%d bytes, %d chars)", mat.filename, size, len(content))
     return _material_out(mat)
+
+
+class MaterialPatch(BaseModel):
+    subject: str | None = None
+    grade: str | None = None
+
+
+@router.patch("/{material_id}")
+def update_material(material_id: UUID, req: MaterialPatch, db: Session = Depends(get_db)):
+    """老師在教材庫改科目或年級（檔名猜錯的時候）。"""
+    m = db.query(MaterialEntity).filter(MaterialEntity.id == material_id).first()
+    if not m:
+        raise HTTPException(status_code=404, detail="教材不存在")
+    if req.subject is not None:
+        m.subject = req.subject or None
+    if req.grade is not None:
+        m.grade = req.grade or None
+    db.commit()
+    return _material_out(m)
 
 
 @router.delete("/{material_id}")

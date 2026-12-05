@@ -1,0 +1,356 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { BookOpen, Upload, Loader, Sparkles, Plus, Trash2, CheckCircle2, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Send, Cloud } from 'lucide-react';
+import { callTool } from '../../mcp/client.js';
+import { MaterialService } from '../../../services/api.js';
+import { Btn, ErrorBox, fmtDate, fmtTime } from './ui.jsx';
+import { generateQuestions, generatePlans, MismatchError, strictChecks } from '../../homework/ai.js';
+import { checkQuestions, answerText, SIMPLIFIED } from '../../homework/prompts.js';
+import { assignmentsOf, saveAssignment, deleteAssignment, submissionOf, statusOf, STATUS } from '../../homework/store.js';
+
+const pad = (n) => String(n).padStart(2, '0');
+const toLocalInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const fmtMs = (ms) => `${fmtDate(new Date(ms).toISOString())} ${fmtTime(new Date(ms).toISOString())}`;
+const input = 'w-full border border-[#B3B0A6] rounded-lg px-3 py-2 font-sans text-sm focus:outline-none focus:border-[#8299A8] bg-white';
+const emptyQuestion = () => ({ type: 'choice', q: '', options: ['', '', '', ''], answer: -1, accept: [], explain: '', point: '' });
+
+function Section({ n, title, done, children, hint }) {
+    return (
+        <section className="rounded-xl border border-[#E8E6E1] bg-white p-4">
+            <div className="flex items-center gap-2 mb-3">
+                <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${done ? 'bg-[#9CB39E] text-white' : 'bg-[#F4F4F1] text-[#8299A8]'}`}>
+                    {done ? <CheckCircle2 className="w-4 h-4" /> : n}
+                </span>
+                <h3 className="font-bold text-[#5D5963]">{title}</h3>
+                {hint && <span className="text-xs font-sans text-[#B3B0A6]">{hint}</span>}
+            </div>
+            {children}
+        </section>
+    );
+}
+
+// ---------------- 發布作業（給一位學生） ----------------
+// 教材：直接用老師最近一次上這位學生的課選的教材；那堂課沒有選教材才讓老師上傳，科目只能選這位學生有上的。
+export function HomeworkPublish({ student, onPublished }) {
+    const subjects = student.subjects?.length ? student.subjects : ['數學'];
+
+    // 1. 教材
+    const [source, setSource] = useState({ loading: true }); // { lastClass, material, error }
+    const [mat, setMat] = useState(null); // { name, text, subject, materialId, fromClass }
+    const [subject, setSubject] = useState(subjects[0]);
+    const [matError, setMatError] = useState('');
+    const [reading, setReading] = useState(false);
+
+    useEffect(() => {
+        let alive = true;
+        (async () => {
+            try {
+                const r = await callTool('records', 'list_class_history', { student_id: student.id, limit: 20 });
+                const last = (r.classes || []).find(c => c.material);
+                if (!alive) return;
+                setSource({ lastClass: last || null });
+                if (!last) return;
+                setSubject(last.subject || subjects[0]);
+                setReading(true);
+                const full = await MaterialService.getMaterialContent(last.material.id); // 雲端教材會用老師的授權從 Google 讀
+                if (!alive) return;
+                if (!full.content?.trim()) throw new Error('這份教材讀不到文字（可能是掃描的圖片 PDF），請改用上傳');
+                setMat({ name: full.filename, text: full.content, subject: last.subject, materialId: last.material.id, fromClass: last });
+            } catch (e) {
+                if (alive) setMatError(e.message || '讀取上課教材失敗');
+            } finally {
+                if (alive) { setSource(s => ({ ...s, loading: false })); setReading(false); }
+            }
+        })();
+        return () => { alive = false; };
+    }, [student.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const uploadFile = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        setReading(true); setMatError('');
+        try {
+            const fd = new FormData();
+            fd.append('file', file);
+            const res = await fetch('/api/materials/extract', { method: 'POST', body: fd });
+            const body = await res.json().catch(() => null);
+            if (!res.ok) throw new Error(body?.detail || `讀取檔案失敗（${res.status}）`);
+            if (!body.content?.trim()) throw new Error('檔案裡沒有讀到文字（可能是掃描的圖片 PDF），請換一個檔案');
+            setMat({ name: file.name, text: body.content, subject, materialId: null, fromClass: null });
+        } catch (err) { setMatError(err.message); }
+        finally { setReading(false); }
+    };
+
+    // 2. 教學重點、3. 開放時間
+    const [focus, setFocus] = useState('');
+    const [start, setStart] = useState(() => Math.ceil(Date.now() / 600000) * 600000);
+    const [end, setEnd] = useState(() => Math.ceil(Date.now() / 600000) * 600000 + 3 * 86400000);
+
+    // 4. 題目、5. 教學方式
+    const [qs, setQs] = useState([]);
+    const [plans, setPlans] = useState([]);
+    const [title, setTitle] = useState('');
+    const [busy, setBusy] = useState('');
+    const [error, setError] = useState(null);
+    const [strict, setStrict] = useState(false);
+    useEffect(() => { strictChecks().then(setStrict); }, []);
+    const checks = useMemo(() => checkQuestions(qs, strict), [qs, strict]);
+
+    const ctx = () => ({ subject: mat?.subject || subject, focus: focus.trim(), material: mat?.text || '' });
+    const retry = (n) => setBusy(b => b.replace(/（.*）$/, '') + `（AI 格式不對，重試第 ${n} 次）`);
+
+    const makeQuestions = async () => {
+        setError(null);
+        if (!mat) return setError({ message: '請先準備教材' });
+        if (!focus.trim()) return setError({ message: '請先寫今天的教學重點' });
+        setBusy('AI 正在依教材出題，約 10～30 秒…');
+        try {
+            const r = await generateQuestions(ctx(), retry);
+            setQs(r.questions); setTitle(r.title); setPlans([]);
+        } catch (e) {
+            setError({ message: e instanceof MismatchError
+                ? `教學重點和教材對不上：${e.message.replace(/[。.]$/, '')}。請確認教材，或修改教學重點。`
+                : `出題失敗：${e.message}` });
+        } finally { setBusy(''); }
+    };
+    const makePlans = async () => {
+        setError(null);
+        if (checks.blocks.length) return setError({ message: '題目還有問題，請先修正：' + checks.blocks.join(' ') });
+        setBusy('AI 正在規劃每一題的教學方式，約 10～30 秒…');
+        try { setPlans(await generatePlans({ ...ctx(), questions: qs }, retry)); }
+        catch (e) { setError({ message: `產生教學方式失敗：${e.message}` }); }
+        finally { setBusy(''); }
+    };
+
+    const setQ = (i, patch) => { setQs(list => list.map((q, k) => (k === i ? { ...q, ...patch } : q))); setPlans([]); };
+    const setPlan = (i, patch) => setPlans(list => list.map((p, k) => (k === i ? { ...p, ...patch } : p)));
+
+    const publish = () => {
+        setError(null);
+        const problems = [];
+        if (!(end > start)) problems.push('結束時間要晚於開始時間。');
+        if (end <= Date.now()) problems.push('結束時間已經過了。');
+        if (!qs.length) problems.push('還沒有題目。');
+        if (plans.length !== qs.length) problems.push('還沒有產生教學方式。');
+        const missing = plans.map((p, i) => (!p.remind || !p.guide || !p.check ? i + 1 : 0)).filter(Boolean);
+        if (missing.length) problems.push(`第 ${missing.join('、')} 題的教學方式還有欄位沒填。`);
+        if (checks.blocks.length) problems.push(...checks.blocks);
+        if (problems.length) return setError({ message: problems.join(' ') });
+        const c = ctx();
+        const a = {
+            id: 'a' + Date.now(), studentId: student.id, studentName: student.name,
+            start, end, subject: c.subject, material: c.material, fileName: mat.name, materialId: mat.materialId,
+            focus: c.focus, title: title.trim() || `${c.subject} 課後練習`, questions: qs, plans, publishedAt: Date.now(),
+        };
+        try { saveAssignment(a); } catch { return setError({ message: '瀏覽器沒辦法儲存（可能是無痕模式），請換一般視窗再試' }); }
+        onPublished(a);
+    };
+
+    const planSimplified = strict ? plans.map((p, i) => (SIMPLIFIED.test(p.remind + p.guide + p.check) ? i + 1 : 0)).filter(Boolean) : [];
+
+    return (
+        <div className="space-y-3">
+            <Section n={1} title="教材" done={!!mat} hint={mat?.fromClass ? '用上次上課的教材' : ''}>
+                {source.loading || reading ? (
+                    <div className="flex items-center gap-2 text-sm font-sans text-[#8299A8]"><Loader className="w-4 h-4 animate-spin" />{source.loading ? '找上次上課的教材…' : '讀取教材內容…'}</div>
+                ) : mat ? (
+                    <div className="flex items-start gap-3">
+                        <BookOpen className="w-5 h-5 text-[#8299A8] flex-shrink-0 mt-0.5" />
+                        <div className="flex-1 min-w-0 text-sm font-sans">
+                            <div className="text-[#5D5963] font-medium truncate">{mat.name}</div>
+                            <div className="text-xs text-[#8299A8]">
+                                {mat.fromClass
+                                    ? `${fmtDate(mat.fromClass.start)} 上課用的教材・${mat.fromClass.subject}・${mat.fromClass.title}`
+                                    : `上傳的檔案・${subject}`}・{mat.text.length.toLocaleString()} 字
+                            </div>
+                        </div>
+                        {!mat.fromClass && <button onClick={() => setMat(null)} className="text-xs font-sans text-[#8299A8] hover:underline">換一個</button>}
+                    </div>
+                ) : (
+                    <div className="space-y-2">
+                        <p className="text-sm font-sans text-[#8299A8]">
+                            {source.lastClass === null ? `${student.name} 上過的課都沒有選教材，請上傳這次作業要用的教材。` : '上次上課的教材讀不到，請上傳這次作業要用的教材。'}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <label className="text-xs font-sans text-[#8299A8]">科目
+                                <select value={subject} onChange={e => setSubject(e.target.value)} className={`${input} !w-auto ml-1 inline-block`}>
+                                    {subjects.map(s => <option key={s}>{s}</option>)}
+                                </select>
+                            </label>
+                            <label className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#B3B0A6] text-[#5D5963] text-sm font-sans cursor-pointer hover:bg-[#F4F4F1]">
+                                <Upload className="w-4 h-4" />上傳教材（PDF、Word、TXT）
+                                <input type="file" accept=".pdf,.docx,.txt,.md" className="hidden" onChange={uploadFile} />
+                            </label>
+                        </div>
+                        <p className="text-[11px] font-sans text-[#B3B0A6]">上傳的檔案只用來出這份作業，不會放進教材庫。</p>
+                    </div>
+                )}
+                {matError && <p className="text-xs font-sans text-[#BA8781] mt-2">{matError}</p>}
+            </Section>
+
+            <Section n={2} title="今天的教學重點" done={!!focus.trim()}>
+                <textarea value={focus} onChange={e => { setFocus(e.target.value); }} rows={2} className={input}
+                          placeholder="例如：一元一次方程式的移項法則；AI 只會出教材裡有、而且跟重點相關的題目" />
+            </Section>
+
+            <Section n={3} title="開放時間" done={end > start && end > Date.now()}>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="text-xs font-sans text-[#8299A8]">開始
+                        <input type="datetime-local" className={input} value={toLocalInput(start)} onChange={e => setStart(new Date(e.target.value).getTime())} />
+                    </label>
+                    <label className="text-xs font-sans text-[#8299A8]">結束
+                        <input type="datetime-local" className={input} value={toLocalInput(end)} onChange={e => setEnd(new Date(e.target.value).getTime())} />
+                    </label>
+                </div>
+            </Section>
+
+            <Section n={4} title="題目" done={qs.length > 0 && !checks.blocks.length} hint={qs.length ? `共 ${qs.length} 題，可以直接修改` : ''}>
+                {!qs.length ? (
+                    <Btn onClick={makeQuestions} disabled={!!busy || !mat || !focus.trim()}><Sparkles className="w-4 h-4" />AI 依教材出題</Btn>
+                ) : (
+                    <div className="space-y-3">
+                        {qs.map((q, i) => <QuestionEditor key={i} q={q} i={i} onChange={p => setQ(i, p)} onDelete={() => { setQs(qs.filter((_, k) => k !== i)); setPlans([]); }} />)}
+                        <div className="flex flex-wrap gap-2">
+                            <Btn variant="ghost" className="!py-1.5 text-xs" onClick={() => { setQs([...qs, emptyQuestion()]); setPlans([]); }}><Plus className="w-3.5 h-3.5" />加一題</Btn>
+                            <Btn variant="ghost" className="!py-1.5 text-xs" disabled={!!busy} onClick={makeQuestions}><RefreshCw className="w-3.5 h-3.5" />重新出題</Btn>
+                        </div>
+                        {[...checks.blocks, ...checks.warns].length > 0 && (
+                            <div className="rounded-lg bg-[#E5D298]/25 px-3 py-2 text-xs font-sans text-[#9A6B2F] space-y-0.5">
+                                {[...checks.blocks, ...checks.warns].map((t, k) => <div key={k} className="flex gap-1"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />系統檢查：{t}</div>)}
+                            </div>
+                        )}
+                    </div>
+                )}
+            </Section>
+
+            <Section n={5} title="學生寫錯時，星星助教怎麼教" done={plans.length > 0 && plans.length === qs.length}>
+                {!plans.length ? (
+                    <Btn onClick={makePlans} disabled={!!busy || !qs.length}><Sparkles className="w-4 h-4" />AI 規劃教學方式</Btn>
+                ) : (
+                    <div className="space-y-3">
+                        {plans.map((p, i) => (
+                            <div key={i} className="rounded-lg border border-[#E8E6E1] p-3 space-y-2">
+                                <div className="text-sm font-sans"><b className="text-[#5D5963]">第 {i + 1} 題</b> <span className="text-[#8299A8]">{qs[i]?.q}（答案：{qs[i] ? answerText(qs[i]) : ''}）</span></div>
+                                {[['remind', '先提醒的重點', 2], ['guide', '引導方式', 3], ['check', '確認學會的問題', 1]].map(([k, label, rows]) => (
+                                    <label key={k} className="block text-xs font-sans text-[#8299A8]">{label}
+                                        <textarea rows={rows} className={input} value={p[k]} onChange={e => setPlan(i, { [k]: e.target.value })} />
+                                    </label>
+                                ))}
+                            </div>
+                        ))}
+                        <Btn variant="ghost" className="!py-1.5 text-xs" disabled={!!busy} onClick={makePlans}><RefreshCw className="w-3.5 h-3.5" />重新規劃</Btn>
+                        {planSimplified.length > 0 && <p className="text-xs font-sans text-[#9A6B2F]">系統檢查：第 {planSimplified.join('、')} 題的教學方式可能有簡體字，請檢查。</p>}
+                    </div>
+                )}
+            </Section>
+
+            <Section n={6} title="發布" done={false}>
+                <label className="block text-xs font-sans text-[#8299A8] mb-3">作業名稱
+                    <input className={input} value={title} onChange={e => setTitle(e.target.value)} placeholder={`${mat?.subject || subject} 課後練習`} />
+                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-sans text-[#B3B0A6]">只會發給 {student.name}，在 {fmtMs(start)} 出現在他的星星助教</span>
+                    <Btn onClick={publish} disabled={!!busy}><Send className="w-4 h-4" />發布給 {student.name}</Btn>
+                </div>
+            </Section>
+
+            {busy && <div className="sticky bottom-0 flex items-center gap-2 rounded-lg bg-[#8299A8] text-white text-sm font-sans px-3 py-2 shadow"><Loader className="w-4 h-4 animate-spin" />{busy}</div>}
+            <ErrorBox error={error} />
+        </div>
+    );
+}
+
+function QuestionEditor({ q, i, onChange, onDelete }) {
+    const setOpt = (j, v) => onChange({ options: q.options.map((o, k) => (k === j ? v : o)) });
+    return (
+        <div className="rounded-lg border border-[#E8E6E1] p-3 space-y-2">
+            <div className="flex items-center gap-2">
+                <b className="text-sm text-[#5D5963]">第 {i + 1} 題</b>
+                <select value={q.type} aria-label={`第 ${i + 1} 題題型`}
+                        onChange={e => onChange(e.target.value === 'choice'
+                            ? { type: 'choice', options: q.options.length === 4 ? q.options : ['', '', '', ''], answer: -1, accept: [] }
+                            : { type: 'fill', options: [], answer: -1 })}
+                        className="border border-[#B3B0A6] rounded-lg px-2 py-1 text-xs font-sans bg-white">
+                    <option value="choice">選擇題</option><option value="fill">填充題</option>
+                </select>
+                <button onClick={onDelete} className="ml-auto p-1 text-[#B3B0A6] hover:text-[#BA8781]" aria-label={`刪除第 ${i + 1} 題`}><Trash2 className="w-4 h-4" /></button>
+            </div>
+            <textarea rows={2} className={input} value={q.q} onChange={e => onChange({ q: e.target.value })} aria-label={`第 ${i + 1} 題題目`} />
+            {q.type === 'choice' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {q.options.map((o, j) => (
+                        <label key={j} className={`flex items-center gap-2 rounded-lg border px-2 py-1 ${q.answer === j ? 'border-[#9CB39E] bg-[#9CB39E]/10' : 'border-[#E8E6E1]'}`}>
+                            <input type="radio" name={`ans${i}`} checked={q.answer === j} onChange={() => onChange({ answer: j })} aria-label={`第 ${i + 1} 題答案是 ${'ABCD'[j]}`} />
+                            <span className="text-xs font-bold text-[#8299A8]">{'ABCD'[j]}</span>
+                            <input className="flex-1 min-w-0 text-sm font-sans bg-transparent focus:outline-none" value={o} onChange={e => setOpt(j, e.target.value)} />
+                        </label>
+                    ))}
+                </div>
+            ) : (
+                <label className="block text-xs font-sans text-[#8299A8]">可以算對的答案（用「、」分隔）
+                    <input className={input} value={q.accept.join('、')} onChange={e => onChange({ accept: e.target.value.split(/[、,，]/).map(s => s.trim()).filter(Boolean) })} />
+                </label>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label className="text-xs font-sans text-[#8299A8]">知識點<input className={input} value={q.point} onChange={e => onChange({ point: e.target.value })} /></label>
+                <label className="text-xs font-sans text-[#8299A8]">解析<input className={input} value={q.explain} onChange={e => onChange({ explain: e.target.value })} /></label>
+            </div>
+        </div>
+    );
+}
+
+// ---------------- 這位學生的發布紀錄 ----------------
+export function HomeworkHistory({ student }) {
+    const [list, setList] = useState(() => assignmentsOf(student.id));
+    const [open, setOpen] = useState(null);
+    const now = Date.now();
+
+    if (!list.length) return <div className="text-sm font-sans text-[#B3B0A6] py-10 text-center">還沒有發布過作業給 {student.name}</div>;
+    return (
+        <div className="space-y-2">
+            {list.map(a => {
+                const st = statusOf(a, now), sub = submissionOf(a.id), expanded = open === a.id;
+                return (
+                    <div key={a.id} className="rounded-xl border border-[#E8E6E1] bg-white">
+                        <button onClick={() => setOpen(expanded ? null : a.id)} className="w-full flex items-center gap-3 p-3 text-left" aria-expanded={expanded}>
+                            <span className="flex-1 min-w-0">
+                                <span className="block text-sm font-sans font-medium text-[#5D5963] truncate">{a.subject}｜{a.title}</span>
+                                <span className="block text-xs font-sans text-[#8299A8]">
+                                    {fmtMs(a.start)} – {fmtMs(a.end)}・{a.questions.length} 題
+                                    {sub ? `・答對 ${sub.score} / ${sub.results.length}${sub.done ? '・已完成' : '・複習錯題中'}` : st !== 'upcoming' ? '・還沒寫' : ''}
+                                </span>
+                            </span>
+                            <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${STATUS[st][1]}`}>{STATUS[st][0]}</span>
+                            {expanded ? <ChevronUp className="w-4 h-4 text-[#B3B0A6]" /> : <ChevronDown className="w-4 h-4 text-[#B3B0A6]" />}
+                        </button>
+                        {expanded && (
+                            <div className="border-t border-[#F4F4F1] p-3 space-y-2 text-sm font-sans">
+                                <div className="text-xs text-[#8299A8] flex flex-wrap gap-x-3">
+                                    <span className="flex items-center gap-1">{a.materialId ? <Cloud className="w-3 h-3" /> : <BookOpen className="w-3 h-3" />}教材：{a.fileName}</span>
+                                    <span>教學重點：{a.focus || '（沒有寫）'}</span>
+                                </div>
+                                <ol className="list-decimal pl-5 space-y-1.5">
+                                    {a.questions.map((q, i) => {
+                                        const r = sub?.results?.[i];
+                                        return (
+                                            <li key={i} className="text-[#5D5963]">
+                                                {q.q}
+                                                <div className="text-xs text-[#8299A8]">答案：{answerText(q)}{r && <span className={r.correct ? 'text-[#5E8A62]' : 'text-[#BA8781]'}>　{student.name}：{r.given || '（沒寫）'} {r.correct ? '✓' : '✗'}</span>}</div>
+                                            </li>
+                                        );
+                                    })}
+                                </ol>
+                                {st === 'upcoming' && (
+                                    <div className="flex justify-end">
+                                        <button onClick={() => { if (window.confirm(`刪除「${a.title}」？還沒開始，學生不會看到。`)) { deleteAssignment(a.id); setList(assignmentsOf(student.id)); } }}
+                                                className="flex items-center gap-1 text-xs text-[#BA8781] hover:underline"><Trash2 className="w-3.5 h-3.5" />刪除這份作業</button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                );
+            })}
+        </div>
+    );
+}

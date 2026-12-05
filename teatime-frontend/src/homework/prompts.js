@@ -1,0 +1,91 @@
+// 發布作業用的出題、教學方式提示詞，以及檢查 AI 題目的規則。
+// 這些是從星星助教（ai-tutor/index.html）原樣搬過來的：提示詞經過三輪測試和幻覺紀錄，內容不要在這裡另外改，
+// 要改的話兩邊一起改（或之後把星星助教老師端的舊出題頁刪掉，只留這一份）。
+/* eslint-disable */
+const str = v => (typeof v === "string" ? v : v == null ? "" : String(v)).trim();
+const arr = v => (Array.isArray(v) ? v : []);
+
+const obj = (props, req) => ({ type: "object", additionalProperties: false, required: req || Object.keys(props), properties: props });
+const S_STR = { type: "string" }, S_STRS = { type: "array", items: { type: "string" } };
+const QUESTIONS_SCHEMA = obj({
+  mismatch: { type: "boolean" }, mismatchReason: S_STR,
+  title: S_STR,
+  questions: { type: "array", items: obj({
+    type: { type: "string", enum: ["choice", "fill"] }, q: S_STR, options: S_STRS, answer: { type: "integer" },
+    accept: S_STRS, explain: S_STR, point: S_STR }) }
+});
+const PLANS_SCHEMA = obj({ plans: { type: "array", items: obj({ remind: S_STR, guide: S_STR, check: S_STR }) } });
+
+const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上課的教材，出一份學生課後要寫的練習題。只能使用教材裡的內容，題目要集中在老師說明的今天教學重點上。
+
+出題前先檢查：老師說明的今天教學重點，必須在教材內容裡找得到對應的內容。
+- 教學重點裡的人名、地名、專有名詞和要考的詞語，必須在教材裡找到一模一樣的字。只出現在另一個詞裡面不算找到（例如教材只有「小人物」，就不算有「小人」）。
+- 教學重點裡的名字和教材寫法不一樣時（就算看起來只是打錯字或翻譯不同，例如教學重點寫「里昂」、教材寫「萊恩」），不要自己改正，一律算找不到，並在 mismatchReason 寫出教材裡相近的寫法，請老師確認。
+- 教學重點裡一般的敘述用語不用逐字相同，只要意思在教材裡講得到就算對應。
+- 教材只讀得到標題、旁欄或練習題，讀不到教學重點那一段的課文本文時，也算找不到，不能自己補上教材沒寫的內容。
+- 找不到對應（例如教學重點是第一章，教材卻是第二章的內容；或教學重點提到的觀念，教材完全沒有講）：mismatch 填 true，mismatchReason 用一兩句繁體中文告訴老師哪裡對不上（找不到的詞要寫出來），title 給空字串，questions 給空陣列，不要出題。
+- 對應得到：mismatch 填 false，mismatchReason 給空字串，照下面的說明出題。
+
+請填：
+- title：這份作業的名稱，簡短，例如「一元一次方程式 課後練習」。
+- questions：5 題。大部分用選擇題，答案是一個明確的數字、詞語或短句時可以用填充題。
+  - type："choice" 是選擇題，"fill" 是填充題。
+  - q：題目，用繁體中文；英文科可以用英文出題。
+  - 選擇題：options 剛好 4 個選項，只有一個正確，answer 是正確選項的編號（0 到 3），accept 給空陣列。
+    出完每一題後，把 4 個選項逐一對照教材：只有正確答案符合教材，其他 3 個依教材必須是錯的。有兩個以上符合教材，就改寫選項。
+    題目要問得具體，讓答案只有一個；不要問「主要差異是什麼」「特點是什麼」「有哪些」這種教材裡有好幾個正確答案的問題。錯誤選項不能用教材裡其他正確的說法。
+  - 填充題：options 給空陣列，answer 給 -1，accept 列出所有可以算對的寫法（例如 "3"、"x=3"）。答案要是一個數字或一個詞；正確答案有好幾個、或要寫一整句時，不要出填充題。
+  - explain：一句繁體中文解析，只說明正確答案為什麼對，不能寫出其他選項也符合教材的內容。解析的意思必須和正確答案一致，寫完後再對一次。
+  - point：這題考的知識點，簡短。
+5 題都要考今天的教學重點，可以從不同角度出題（例如定義、比較、原因、例子），題目與選項不要重複，不要出教材沒教到的內容。
+數學科以計算題為主，題目裡的數字和答案要自己算過一次；規則要照教材的說法，不要自己改寫定義，也不要出「某種方法的優點是什麼」這種教材沒寫的問題。
+選擇題的正確答案位置要分散在 0 到 3，不要集中在同一個選項。全部使用繁體中文，不要出現簡體字。`;
+
+const PLANS_SYSTEM = `你協助台灣的國中老師，規劃學生寫錯練習題時，課後 AI 助教要怎麼教。依照題目的順序，每一題給一組：
+- remind：學生錯這題時，助教要先提醒的重點（一到兩句）。
+- guide：助教怎麼一步一步引導學生自己想出答案，不要直接說出答案（兩到三句）。
+- check：一個和原題不同、但考同一個重點的小問題，用來確認學生真的懂了。
+只能根據教材內容。全部使用繁體中文，不要出現簡體字。`;
+
+function normalizeQuestions(x) {
+  x = x || {};
+  const toIndex = v => { if (typeof v === "string" && /^[A-Da-d]$/.test(v.trim())) return "ABCD".indexOf(v.trim().toUpperCase()); const n = Number(v); return Number.isInteger(n) ? n : -1; };
+  return {
+    title: str(x.title),
+    questions: arr(x.questions).map(q => {
+      const type = str(q && q.type) === "fill" || !arr(q && q.options).length ? "fill" : "choice";
+      return { type, q: str(q && q.q), options: type === "choice" ? arr(q.options).map(str).slice(0, 4) : [], answer: type === "choice" ? toIndex(q.answer) : -1,
+        accept: type === "fill" ? arr(q.accept).map(str).filter(Boolean) : [], explain: str(q && q.explain), point: str(q && q.point) };
+    }).filter(q => q.q)
+  };
+}
+// common characters that only appear in simplified Chinese
+const SIMPLIFIED = /[们这个说时为么还没过来对开关见间问题学习应该与数将会让从发经变确实现识读写课练讲试]/;
+function checkQuestions(qs, SYS2) {
+  const warns = [], blocks = [];
+  if (!SYS2) return { warns, blocks };
+  if (!qs.length) blocks.push("至少要有一題。");
+  const words = t => new Set(String(t).toLowerCase().match(/[a-z0-9']+|[一-鿿]/g) || []);
+  const optKey = q => q.options.map(o => o.toLowerCase()).sort().join("|");
+  qs.forEach((q, i) => {
+    const n = `第 ${i + 1} 題`;
+    if (!q.q) blocks.push(`${n}沒有題目。`);
+    if (q.type === "choice") {
+      if (q.options.length !== 4 || q.options.some(o => !o)) blocks.push(`${n}的選項要剛好 4 個而且都要填。`);
+      else if (!(q.answer >= 0 && q.answer < 4)) blocks.push(`${n}還沒選正確答案。`);
+      else if (new Set(q.options.map(o => o.toLowerCase())).size < 4) warns.push(`${n}有重複的選項。`);
+    } else if (!q.accept.length) blocks.push(`${n}（填充題）還沒填可接受的答案。`);
+    if (SIMPLIFIED.test(q.q + q.options.join("") + q.explain)) warns.push(`${n}可能有簡體字，請檢查。`);
+  });
+  for (let i = 0; i < qs.length; i++) for (let j = i + 1; j < qs.length; j++) {
+    const a = words(qs[i].q), b = words(qs[j].q);
+    const same = [...a].filter(w => b.has(w)).length / Math.max(1, Math.max(a.size, b.size));
+    if (same > 0.9) warns.push(`第 ${i + 1} 題和第 ${j + 1} 題幾乎一樣，建議換一題。`);
+    else if (qs[i].type === "choice" && qs[j].type === "choice" && optKey(qs[i]) === optKey(qs[j])) warns.push(`第 ${i + 1} 題和第 ${j + 1} 題的四個選項完全相同，學生可能用刪去法猜出答案。`);
+  }
+  return { warns, blocks };
+}
+
+const answerText = q => q.type === "choice" ? `${"ABCD"[q.answer]}. ${q.options[q.answer]}` : q.accept.join(" 或 ");
+
+export { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, checkQuestions, answerText, SIMPLIFIED };

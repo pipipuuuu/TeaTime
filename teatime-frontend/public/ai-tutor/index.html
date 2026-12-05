@@ -471,6 +471,8 @@ const submissions = () => store.get(K_SUB, []);
 const subFor = id => submissions().find(s => s.assignmentId === id) || null;
 function saveSub(sub) { const all = submissions().filter(s => s.assignmentId !== sub.assignmentId); all.push(sub); store.set(K_SUB, all); }
 const statusOf = a => Date.now() < a.start ? "upcoming" : Date.now() <= a.end ? "active" : "ended";
+// 學生只看發給自己的作業：老師發布時記了 studentId（home.js 讀到學生資料後設定 window.starStudentId）；舊的作業沒有記，所有人都看得到
+const myAssignments = () => assignments().filter(a => !a.studentId || a.studentId === window.starStudentId);
 const STATUS_LABEL = { upcoming: ["未開始", "info"], active: ["進行中", "good"], ended: ["已結束", ""] };
 
 /* ======================================================================
@@ -789,7 +791,7 @@ function go(name) {
 document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => go(b.dataset.go)));
 // home.js opens these from the student home page
 window.tutorGo = go;
-window.tutorOpenHomework = id => { const a = assignments().find(x => x.id === id); if (a && statusOf(a) !== "upcoming") openHomework(a); };
+window.tutorOpenHomework = id => { const a = myAssignments().find(x => x.id === id); if (a && statusOf(a) !== "upcoming") openHomework(a); };
 window.tutorOpenAsk = () => { if (!askScope().length) return false; openAsk(); return true; };
 
 /* ======================================================================
@@ -1433,14 +1435,14 @@ function addMsg(list, role, text) {
    ====================================================================== */
 let studentRun = 0;
 function homeworkTarget() {
-  const act = assignments().filter(a => statusOf(a) === "active").sort((a, b) => b.start - a.start);
+  const act = myAssignments().filter(a => statusOf(a) === "active").sort((a, b) => b.start - a.start);
   return act.find(a => !(subFor(a.id) || {}).done) || null;
 }
 function studentHome() {
   const run = ++studentRun;
   pickVoices();
   const a = homeworkTarget();
-  const anyActive = assignments().some(x => statusOf(x) === "active");
+  const anyActive = myAssignments().some(x => statusOf(x) === "active");
   const sub = a && subFor(a.id);
   $("hwBtn").disabled = !a;
   $("hwBtn").classList.toggle("go", !!a);
@@ -1632,7 +1634,7 @@ async function tutorTurn(studentText) {
    student: free questions about class content
    ====================================================================== */
 const ASK = { session: null, composer: null, busy: false };
-const askScope = () => assignments().filter(a => statusOf(a) !== "upcoming").sort((a, b) => b.start - a.start).slice(0, 4);
+const askScope = () => myAssignments().filter(a => statusOf(a) !== "upcoming").sort((a, b) => b.start - a.start).slice(0, 4);
 function openAsk() {
   const scope = askScope(); if (!scope.length) return;
   go("s-ask");

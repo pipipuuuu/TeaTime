@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Video, TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen } from 'lucide-react';
+import { Video, TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen } from 'lucide-react';
 import { callTool, refreshServer, getActor } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { STAR_TUTOR_URL } from '../LoginView.jsx';
-import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, ApprovalDialog, fmtDate, fmtTime } from './ui.jsx';
+import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, ApprovalDialog, fmtDate, fmtTime, JoinButton, useNow } from './ui.jsx';
 import NewClassForm from './NewClassForm.jsx';
-import AiTutorView from '../AiTutorView.jsx';
+import { HomeworkPublish, HomeworkHistory } from './HomeworkPanel.jsx';
+import { assignmentsOf, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 
 const TREND = {
     up: { icon: TrendingUp, text: '進步中', color: '#9CB39E' },
@@ -20,6 +21,21 @@ const LINK_BADGE = {
     declined: { text: '學生婉拒了', cls: 'bg-[#BA8781]/15 text-[#BA8781]' },
 };
 const SUBJECTS = ['數學', '國文', '英文', '社會', '自然'];
+const FILTER_GRADES = ['國一', '國二', '國三'];
+const FILTER_SUBJECTS = [['國', '國文'], ['英', '英文'], ['數', '數學'], ['社', '社會'], ['自', '自然']];
+
+function FilterChip({ label, title, active, disabled, onClick }) {
+    return (
+        <button type="button" onClick={onClick} disabled={disabled} title={disabled ? `目前沒有${title || label}的學生` : title || label}
+                aria-pressed={active}
+                className={`min-w-[2.5rem] px-3 py-1.5 rounded-full text-sm font-sans border transition-colors ${
+                    active ? 'bg-[#8299A8] border-[#8299A8] text-white'
+                        : disabled ? 'border-[#E8E6E1] text-[#D5D2CA] bg-white cursor-not-allowed'
+                        : 'border-[#B3B0A6] text-[#5D5963] bg-white hover:bg-[#F4F4F1]'}`}>
+            {label}
+        </button>
+    );
+}
 
 // 給家長的說明：家教老師通常先和家長談上課，順便請家長幫孩子下載星星助教、接受邀請
 function parentGuide(invite) {
@@ -46,9 +62,17 @@ export default function StudentsView({ initialSelected = null, onStartClass, onD
         return () => window.removeEventListener('focus', onFocus);
     }, [reload]);
 
+    // 固定的篩選按鈕：年級、科目（沒有這個年級／科目的學生時按鈕變淡、不能按），再加上姓名／學校搜尋
+    const [grade, setGrade] = useState(null);
+    const [subject, setSubject] = useState(null);
+    const all = list.data?.students || [];
     const keyword = q.trim();
-    const students = useMemo(() => (list.data?.students || []).filter(s =>
-        !keyword || [s.name, s.grade, s.school, ...s.subjects].some(v => v?.includes(keyword))), [list.data, keyword]);
+    const students = useMemo(() => all.filter(s =>
+        (!grade || s.grade === grade) &&
+        (!subject || s.subjects.includes(subject)) &&
+        (!keyword || [s.name, s.school].some(v => v?.includes(keyword)))), [all, grade, subject, keyword]);
+    const hasGrade = (g) => all.some(s => s.grade === g);
+    const hasSubject = (sub) => all.some(s => s.subjects.includes(sub));
 
     if (selected) {
         return (
@@ -66,15 +90,27 @@ export default function StudentsView({ initialSelected = null, onStartClass, onD
             <PageHeader title="管理學生" desc="學生資料、學習成效，從這裡直接開始上課">
                 <Btn onClick={() => setAdding(true)}><UserPlus className="w-4 h-4" />新增學生</Btn>
             </PageHeader>
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+                {FILTER_GRADES.map(g => (
+                    <FilterChip key={g} label={g} active={grade === g} disabled={!hasGrade(g)} onClick={() => setGrade(grade === g ? null : g)} />
+                ))}
+                <span className="w-px h-5 bg-[#E8E6E1] mx-1" />
+                {FILTER_SUBJECTS.map(([short, full]) => (
+                    <FilterChip key={full} label={short} title={full} active={subject === full} disabled={!hasSubject(full)} onClick={() => setSubject(subject === full ? null : full)} />
+                ))}
+                {(grade || subject) && (
+                    <button onClick={() => { setGrade(null); setSubject(null); }} className="text-xs font-sans text-[#8299A8] hover:underline ml-1">清除篩選</button>
+                )}
+            </div>
             <div className="relative mb-4">
                 <Search className="w-4 h-4 absolute left-3 top-3 text-[#B3B0A6]" />
-                <input value={q} onChange={e => setQ(e.target.value)} placeholder="搜尋姓名、年級、學校或科目"
+                <input value={q} onChange={e => setQ(e.target.value)} placeholder="搜尋姓名或學校"
                        className="w-full bg-white border border-[#E8E6E1] rounded-xl pl-9 pr-3 py-2.5 text-sm font-sans focus:outline-none focus:border-[#8299A8]" />
             </div>
             <ErrorBox error={list.error} />
             {list.loading && !list.data ? <Loading /> : (
                 <>
-                    {students.length === 0 && <div className="text-sm font-sans text-[#B3B0A6] py-8 text-center">找不到符合「{keyword}」的學生</div>}
+                    {students.length === 0 && <div className="text-sm font-sans text-[#B3B0A6] py-8 text-center">找不到符合條件的學生</div>}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                         {students.map((s, i) => (
                             <button key={s.id} onClick={() => setSelected(s.id)}
@@ -232,7 +268,7 @@ function StudentDetail({ studentId, onStartClass, onDraftReport }) {
                 <>
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                         <AiAnalysisCard s={s} />
-                        <HomeworkCard />
+                        <HomeworkCard s={s} />
                     </div>
                     <ProgressCard studentId={studentId} />
                 </>
@@ -282,7 +318,9 @@ function ProfileCard({ s, linked, privacy, onDraftReport }) {
 
 // 排課：列出接下來兩週的課，可以直接上課，也可以幫這位學生新增課程
 function ScheduleCard({ s, linked, onStartClass }) {
-    const range = useMemo(() => ({ date_from: new Date().toISOString(), date_to: new Date(Date.now() + 14 * 86400_000).toISOString(), student_id: s.id }), [s.id]);
+    // 從 4 小時前開始查，正在上的課也會列出來（已經結束的不列）
+    const range = useMemo(() => ({ date_from: new Date(Date.now() - 4 * 3600_000).toISOString(), date_to: new Date(Date.now() + 14 * 86400_000).toISOString(), student_id: s.id }), [s.id]);
+    const now = useNow();
     const upcoming = useTool('calendar', 'list_classes', linked ? range : null);
     const [form, setForm] = useState(false);
     const [approval, setApproval] = useState(null);
@@ -300,7 +338,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
         } catch (e) { setNotice({ error: e }); }
     };
 
-    const classes = upcoming.data?.classes || [];
+    const classes = (upcoming.data?.classes || []).filter(c => new Date(c.end).getTime() > now);
     return (
         <div className="morandi-card p-5">
             <CardTitle right={linked && (
@@ -328,7 +366,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
                                         <span className="block text-xs text-[#8299A8] truncate">{c.subject}・{c.title}・{c.mode === 'online' ? '線上' : '實體'}</span>
                                     </span>
                                     {c.mode === 'online'
-                                        ? <Btn variant="green" className="!py-1 !px-2.5 text-xs" onClick={() => onStartClass({ studentId: s.id, classId: c.id, materialId: c.materialId })}><Video className="w-3.5 h-3.5" />上課</Btn>
+                                        ? <JoinButton cls={c} now={now} className="!py-1 !px-2.5 text-xs flex-shrink-0" onJoin={() => onStartClass({ studentId: s.id, classId: c.id, materialId: c.materialId })} />
                                         : <MapPin className="w-4 h-4 text-[#B3B0A6]" />}
                                 </li>
                             ))}
@@ -380,6 +418,13 @@ function ClassHistory({ s, onClose }) {
                                     ? <span className="flex items-center gap-1 text-[11px] font-sans bg-[#9CB39E]/20 text-[#5E8A62] rounded-full px-2 py-0.5 flex-shrink-0"><Clock className="w-3 h-3" />{c.minutes ? `上了 ${c.minutes} 分鐘` : '上課中'}</span>
                                     : <span className="text-[11px] font-sans bg-[#F4F4F1] text-[#B3B0A6] rounded-full px-2 py-0.5 flex-shrink-0">{c.mode === 'offline' ? '實體課' : '沒有上課紀錄'}</span>}
                             </div>
+                            {c.material && (
+                                <div className="mt-2 flex items-center gap-1.5 text-xs font-sans text-[#5D5963]">
+                                    <BookOpen className="w-3.5 h-3.5 text-[#8299A8] flex-shrink-0" />
+                                    <span className="truncate">教材：{c.material.name}</span>
+                                    {c.material.source === 'drive' && <span className="text-[10px] rounded-full px-1.5 bg-[#5B7FA6]/10 text-[#5B7FA6] flex-shrink-0">Google 雲端</span>}
+                                </div>
+                            )}
                             {c.note ? (
                                 <div className="mt-2 flex gap-1.5 rounded-lg bg-[#F4F4F1] px-3 py-2 text-sm font-sans text-[#5D5963] whitespace-pre-wrap">
                                     <NotebookPen className="w-3.5 h-3.5 text-[#8299A8] flex-shrink-0 mt-0.5" />{c.note}
@@ -443,26 +488,20 @@ function AiAnalysisCard({ s }) {
     );
 }
 
-// 課後作業：讀星星助教存的作業（tutor2.assignments，和 TeaTime 同一個網址所以讀得到）
-// 目前作業還沒有分學生，發布一份所有學生都會看到；之後搬到 Learning Records server 再改成每位學生自己的
-const HW_STATUS = { upcoming: ['還沒開始', 'bg-[#8299A8]/15 text-[#8299A8]'], active: ['進行中', 'bg-[#9CB39E]/20 text-[#5E8A62]'], ended: ['已結束', 'bg-[#F4F4F1] text-[#B3B0A6]'] };
-function readJson(key) { try { return JSON.parse(localStorage.getItem(key)) || []; } catch { return []; } }
-
-function HomeworkCard() {
+// 課後作業：這位學生的作業（存在 tutor2.assignments，和星星助教同一個網址所以讀得到；每份作業記著發給哪位學生）
+function HomeworkCard({ s }) {
     const [open, setOpen] = useState(null); // 'new' | 'history'
+    const [notice, setNotice] = useState('');
     const [, refresh] = useState(0);
     const close = () => { setOpen(null); refresh(n => n + 1); }; // 關掉時重新讀一次，剛發布的作業就會出現
     const now = Date.now();
-    const subs = readJson('tutor2.submissions');
-    const list = readJson('tutor2.assignments').slice().sort((a, b) => b.start - a.start).slice(0, 5).map(a => {
-        const sub = subs.find(x => x.assignmentId === a.id);
-        return { a, sub, status: now < a.start ? 'upcoming' : now <= a.end ? 'active' : 'ended' };
-    });
+    const list = assignmentsOf(s.id).slice(0, 5).map(a => ({ a, sub: submissionOf(a.id), status: statusOf(a, now) }));
     return (
         <div className="morandi-card p-5">
-            <CardTitle right={<Btn className="!py-1.5 text-xs" onClick={() => setOpen('new')}><Plus className="w-3.5 h-3.5" />發布新作業</Btn>}>課後作業</CardTitle>
+            <CardTitle right={<Btn className="!py-1.5 text-xs" onClick={() => { setNotice(''); setOpen('new'); }}><Plus className="w-3.5 h-3.5" />發布新作業</Btn>}>課後作業</CardTitle>
+            {notice && <div className="text-sm font-sans rounded-lg px-3 py-2 mb-3 bg-[#9CB39E]/10 border border-[#9CB39E]/40 text-[#5D5963]">{notice}</div>}
             {list.length === 0 ? (
-                <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">還沒有發布過作業</div>
+                <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">還沒有發布過作業給 {s.name}</div>
             ) : (
                 <ul className="space-y-2">
                     {list.map(({ a, sub, status }) => (
@@ -475,23 +514,28 @@ function HomeworkCard() {
                                     {sub ? `・答對 ${sub.score} / ${sub.results.length} 題${sub.done ? '・已完成' : '・複習中'}` : status !== 'upcoming' ? '・還沒寫' : ''}
                                 </span>
                             </span>
-                            <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${HW_STATUS[status][1]}`}>{HW_STATUS[status][0]}</span>
+                            <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${STATUS[status][1]}`}>{STATUS[status][0]}</span>
                         </li>
                     ))}
                 </ul>
             )}
-            <div className="flex justify-between items-center mt-3">
-                <span className="text-[11px] font-sans text-[#B3B0A6]">目前作業發給所有學生，之後改成每位學生自己的</span>
-                {list.length > 0 && <button onClick={() => setOpen('history')} className="text-xs font-sans text-[#8299A8] hover:underline">看全部發布紀錄</button>}
-            </div>
+            {list.length > 0 && (
+                <div className="flex justify-end mt-3">
+                    <button onClick={() => setOpen('history')} className="text-xs font-sans text-[#8299A8] hover:underline">看全部發布紀錄</button>
+                </div>
+            )}
             {open && (
                 <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-2 sm:p-6" onClick={close}>
-                    <div className="morandi-card w-full max-w-5xl h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+                    <div className="morandi-card w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
                         <div className="flex items-center justify-between px-4 py-3 border-b border-[#E8E6E1] flex-shrink-0">
-                            <div className="font-bold text-[#5D5963]">{open === 'history' ? '發布紀錄' : '發布作業'}</div>
+                            <div className="font-bold text-[#5D5963]">{open === 'history' ? `${s.name} 的發布紀錄` : `發布作業給 ${s.name}`}</div>
                             <button onClick={close} aria-label="關閉" className="text-[#B3B0A6] hover:text-[#5D5963]"><X className="w-5 h-5" /></button>
                         </div>
-                        <div className="flex-1 min-h-0"><AiTutorView open={open} /></div>
+                        <div className="flex-1 min-h-0 overflow-auto p-4 bg-[#F4F4F1]">
+                            {open === 'history'
+                                ? <HomeworkHistory student={s} />
+                                : <HomeworkPublish student={s} onPublished={(a) => { close(); setNotice(`已發布「${a.title}」給 ${s.name}，會在開放時間出現在他的星星助教。`); }} />}
+                        </div>
                     </div>
                 </div>
             )}

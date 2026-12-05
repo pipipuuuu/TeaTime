@@ -2,9 +2,10 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { UploadCloud, Trash2, BookOpen, FileText, Loader, ChevronDown, ChevronUp, Cloud, Lock, ExternalLink } from 'lucide-react';
 import { MaterialService } from '../services/api.js';
 import { pickDriveFiles } from '../src/auth/google.js';
+import { CORE_SUBJECTS, coreSubject } from '../src/subjects.js';
 
-const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '物理', '化學', '生物', '歷史', '地理', '公民', '社會'];
-const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
+const SUBJECT_OPTIONS = CORE_SUBJECTS;
+const GRADE_OPTIONS   = ['國一', '國二', '國三'];
 
 function formatSize(bytes) {
     if (!bytes) return '';
@@ -18,7 +19,7 @@ function formatDate(iso) {
     return new Date(iso).toLocaleDateString('zh-TW', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-function MaterialCard({ mat, onDelete, expanded, onToggle }) {
+function MaterialCard({ mat, onDelete, expanded, onToggle, onChange }) {
     return (
         <div className="bg-white rounded-xl border border-[#E8E6E1] p-4 flex flex-col gap-2">
             <div className="flex items-start justify-between gap-2">
@@ -56,12 +57,17 @@ function MaterialCard({ mat, onDelete, expanded, onToggle }) {
                 {mat.source === 'drive' && (
                     <span className="px-2 py-0.5 rounded-full bg-[#5B7FA6]/10 text-[#5B7FA6] font-medium">Google 雲端</span>
                 )}
-                {mat.subject && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#8299A8]/10 text-[#8299A8] font-medium">{mat.subject}</span>
-                )}
-                {mat.grade && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#8299A8]/10 text-[#8299A8] font-medium">{mat.grade}</span>
-                )}
+                {/* 科目、年級是從檔名自動判斷的，猜錯可以直接改 */}
+                <select value={coreSubject(mat.subject)} onChange={e => onChange(mat.id, { subject: e.target.value })} aria-label="科目"
+                        className={`rounded-full px-2 py-0.5 font-medium border-0 cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#8299A8] ${mat.subject ? 'bg-[#8299A8]/10 text-[#8299A8]' : 'bg-[#BA8781]/10 text-[#BA8781]'}`}>
+                    <option value="">科目未分類</option>
+                    {SUBJECT_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+                </select>
+                <select value={mat.grade || ''} onChange={e => onChange(mat.id, { grade: e.target.value })} aria-label="年級"
+                        className="rounded-full px-2 py-0.5 font-medium border-0 cursor-pointer bg-[#8299A8]/10 text-[#8299A8] focus:outline-none focus:ring-1 focus:ring-[#8299A8]">
+                    <option value="">年級未分類</option>
+                    {GRADE_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
+                </select>
                 {mat.fileSize && (
                     <span className="px-2 py-0.5 rounded-full bg-[#F4F4F1] text-[#B3B0A6]">{formatSize(mat.fileSize)}</span>
                 )}
@@ -167,6 +173,18 @@ export default function MaterialsView() {
         handleFiles(e.dataTransfer.files);
     }, [handleFiles]);
 
+    const handleChange = async (id, patch) => {
+        try {
+            const m = await MaterialService.updateMaterial(id, patch);
+            setMaterials(prev => prev.map(x => (x.id === id ? m : x)));
+        } catch (e) {
+            setError(e.message);
+        }
+    };
+    // 清單上方的科目篩選
+    const [filter, setFilter] = useState(null);
+    const shown = filter ? materials.filter(m => (filter === '未分類' ? !m.subject : coreSubject(m.subject) === filter)) : materials;
+
     const handleDelete = async (id) => {
         if (!window.confirm('確定要刪除這份教材嗎？')) return;
         try {
@@ -269,6 +287,22 @@ export default function MaterialsView() {
 
             {/* 清單 */}
             <div className="space-y-3">
+                {materials.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                        {[null, ...SUBJECT_OPTIONS, '未分類'].map(s => {
+                            const n = s === null ? materials.length : s === '未分類' ? materials.filter(m => !m.subject).length : materials.filter(m => coreSubject(m.subject) === s).length;
+                            if (s === '未分類' && !n) return null;
+                            return (
+                                <button key={s || 'all'} onClick={() => setFilter(s)} disabled={!n}
+                                        className={`px-3 py-1 rounded-full text-xs font-sans border transition-colors ${filter === s ? 'bg-[#8299A8] border-[#8299A8] text-white'
+                                            : n ? 'border-[#B3B0A6] text-[#5D5963] bg-white hover:bg-[#F4F4F1]' : 'border-[#E8E6E1] text-[#D5D2CA] bg-white cursor-not-allowed'}`}>
+                                    {s || '全部'}（{n}）
+                                </button>
+                            );
+                        })}
+                        <span className="text-[11px] font-sans text-[#B3B0A6]">科目和年級會從檔名自動判斷，判斷錯了可以直接在卡片上改</span>
+                    </div>
+                )}
                 {loading ? (
                     <div className="flex justify-center py-12">
                         <Loader className="w-6 h-6 text-[#8299A8] animate-spin" />
@@ -279,10 +313,11 @@ export default function MaterialsView() {
                         <p className="text-sm text-[#B3B0A6] font-sans">還沒有教材，上傳第一份吧！</p>
                     </div>
                 ) : (
-                    materials.map(mat => (
+                    shown.map(mat => (
                         <MaterialCard
                             key={mat.id}
                             mat={mat}
+                            onChange={handleChange}
                             onDelete={handleDelete}
                             expanded={expandedId === mat.id}
                             onToggle={() => setExpandedId(prev => prev === mat.id ? null : mat.id)}

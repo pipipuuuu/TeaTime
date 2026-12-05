@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { MonitorUp, BookOpen, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Eraser } from 'lucide-react';
+import { MonitorUp, BookOpen, Loader2, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Eraser } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { MaterialService } from '../../../services/api.js';
+import { driveReady } from '../../auth/google.js';
 import { ErrorBox, Btn, ToolBadge } from './ui.jsx';
 
 // 上課視訊頁。
@@ -35,6 +36,18 @@ function videoBox(video, w, h) {
     return { x: (w - vw * k) / 2, y: (h - vh * k) / 2, w: vw * k, h: vh * k };
 }
 
+// React 開發模式會把 effect 跑兩次：同一堂課正在開始時，第二次直接用同一個請求，不要送兩次
+const starting = new Map();
+function startSession(classId, studentId) {
+    const key = `${classId}|${studentId}`;
+    if (!starting.has(key)) {
+        const p = callTool('records', 'start_class_session', { class_id: classId, student_id: studentId })
+            .finally(() => setTimeout(() => starting.delete(key), 2000));
+        starting.set(key, p);
+    }
+    return starting.get(key);
+}
+
 export default function ClassroomView({ studentId, classId, materialId, onExit }) {
     const profile = useTool('records', 'get_student_profile', { student_id: studentId });
     const mats = useTool('library', 'search_materials', { query: '*' });
@@ -44,6 +57,8 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
     const [stage, setStage] = useState('material');
     const [matId, setMatId] = useState('');
     const [material, setMaterial] = useState(null);
+    // 教材讀取狀態：idle／loading／needDrive（要老師按按鈕授權雲端）／error
+    const [matState, setMatState] = useState({ status: 'idle' });
     const [screenStream, setScreenStream] = useState(null);
     const [camStream, setCamStream] = useState(null);
     const [elapsed, setElapsed] = useState(0);
@@ -197,11 +212,13 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
     const clearInk = () => { strokesRef.current[stage] = []; boardSend({ t: 'clear', stage }); redraw(stage); };
     const onPageScroll = (e) => boardSend({ t: 'scroll', y: e.currentTarget.scrollTop / zoom });
 
-    // 開始上課：寫一筆上課紀錄（冪等：同一堂課重複按不會多一筆）
+    // 開始上課：寫一筆上課紀錄（冪等：同一堂課重複按不會多一筆；後端也會擋同時進來的兩次）
     useEffect(() => {
-        callTool('records', 'start_class_session', { class_id: classId, student_id: studentId })
-            .then(r => setSession(r.session))
-            .catch(setError);
+        let alive = true;
+        startSession(classId, studentId)
+            .then(r => alive && setSession(r.session))
+            .catch(e => alive && setError(e));
+        return () => { alive = false; };
     }, [classId, studentId]);
 
     useEffect(() => {
@@ -216,18 +233,34 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
         if (!matId && list?.length) setMatId((list.find(m => m.id === materialId) || list[0]).id);
     }, [mats.data, matId, materialId]);
 
-    useEffect(() => {
-        if (!matId) return;
-        // Google 雲端的教材後端讀不到內容，由瀏覽器用老師的授權從雲端讀
-        const meta = mats.data?.materials?.find(m => m.id === matId);
-        if (meta?.source === 'drive') {
-            MaterialService.getMaterialContent(matId)
-                .then(r => setMaterial({ material_id: r.id, title: r.filename, text: r.content }))
-                .catch(e => setError({ message: e.message }));
-            return;
+    // 讀教材。Google 雲端的教材後端讀不到內容，由瀏覽器用老師的授權從雲端讀；
+    // 還沒授權時不能自己跳授權視窗（瀏覽器會擋），先停在 needDrive 等老師按按鈕（clicked=true）
+    const loadSeq = useRef(0);
+    const loadMaterial = useCallback(async (id, clicked = false) => {
+        if (!id) return;
+        const seq = ++loadSeq.current;
+        const meta = mats.data?.materials?.find(m => m.id === id);
+        const isDrive = meta?.source === 'drive';
+        setMaterial(null);
+        if (isDrive && !clicked && !driveReady()) { setMatState({ status: 'needDrive', title: meta.title }); return; }
+        setMatState({ status: 'loading', title: meta?.title || '', isDrive });
+        try {
+            let m;
+            if (isDrive) {
+                const r = await MaterialService.getMaterialContent(id);
+                m = { material_id: r.id, title: r.filename, text: r.content || '', _meta: { source: 'google_drive' }, driveFileId: r.driveFileId };
+            } else {
+                m = await callTool('library', 'get_material', { material_id: id });
+            }
+            if (seq !== loadSeq.current) return; // 讀的時候老師已經換了別份
+            setMaterial(m);
+            setMatState({ status: 'idle' });
+        } catch (e) {
+            if (seq !== loadSeq.current) return;
+            setMatState({ status: 'error', title: meta?.title || '', isDrive, message: e.message || '讀取教材失敗' });
         }
-        callTool('library', 'get_material', { material_id: matId }).then(r => setMaterial(r)).catch(setError);
-    }, [matId]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [mats.data]);
+    useEffect(() => { loadMaterial(matId); }, [matId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => { if (screenRef.current) screenRef.current.srcObject = screenStream; }, [screenStream, stage]);
     useEffect(() => { if (camRef.current) camRef.current.srcObject = camStream; }, [camStream]);
@@ -336,13 +369,20 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
                             <div ref={pageRef} className="relative" style={{ width: PAGE_W, zoom, fontFamily: PAGE_FONT, color: '#5D5963', padding: 40, boxSizing: 'border-box' }}>
                                 <h3 style={{ fontSize: 26, fontWeight: 700, lineHeight: 1.4, margin: '0 0 16px' }}>{material.title}</h3>
                                 <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: PAGE_FONT, fontSize: 18, lineHeight: 1.75, margin: 0 }}>{material.text}</pre>
+                                {!material.text.trim() && (
+                                    <p style={{ fontSize: 16, lineHeight: 1.7 }} className="opacity-70">
+                                        這份檔案讀不到文字（可能是掃描成圖片的 PDF），學生那邊也只會看到標題。可以改用「分享畫面」，把開著這份檔案的視窗分享給學生。
+                                        {material.driveFileId && <> <a href={`https://drive.google.com/file/d/${material.driveFileId}/view`} target="_blank" rel="noreferrer" className="underline">在 Google 雲端開啟</a></>}
+                                    </p>
+                                )}
                                 {material.truncated && <p className="mt-4 text-sm opacity-60">（教材很長，這裡先顯示前 {material.text.length} 字）</p>}
                                 <canvas ref={pageInkRef} className="absolute inset-0"
                                         style={{ width: '100%', height: '100%', pointerEvents: pen ? 'auto' : 'none', cursor: pen ? 'crosshair' : 'default', touchAction: 'none' }}
                                         onPointerDown={onPenDown} onPointerMove={onPenMove} onPointerUp={onPenUp} onPointerCancel={onPenUp} />
                             </div>
                         </div>
-                    ) : <span className="text-white/50 text-sm font-sans">請選擇教材</span>}
+                    ) : <MaterialPlaceholder state={matState} hasMaterials={!!mats.data?.materials?.length} loadingList={mats.loading}
+                                             onLoad={() => loadMaterial(matId, true)} />}
                 </div>
 
                 {/* 右側：鏡頭 */}
@@ -399,6 +439,33 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
             </div>
         </div>
     );
+}
+
+// 教材還沒顯示時，主畫面說明現在的狀況
+function MaterialPlaceholder({ state, hasMaterials, loadingList, onLoad }) {
+    const box = 'max-w-sm text-center font-sans space-y-3 px-4';
+    if (state.status === 'loading') return (
+        <div className={`${box} text-white/70 text-sm`}>
+            <Loader2 className="w-6 h-6 animate-spin mx-auto" />
+            <p>正在{state.isDrive ? '從 Google 雲端' : ''}讀取「{state.title}」…</p>
+            {state.isDrive && <p className="text-xs text-white/40">檔案比較大的 PDF 要等一下</p>}
+        </div>
+    );
+    if (state.status === 'needDrive') return (
+        <div className={`${box} text-white/80 text-sm`}>
+            <Cloud className="w-7 h-7 mx-auto text-white/60" />
+            <p>「{state.title}」放在你的 Google 雲端，要先授權 TeaTime 讀取這個檔案。</p>
+            <Btn onClick={onLoad} className="mx-auto"><Cloud className="w-4 h-4" />從 Google 雲端載入教材</Btn>
+        </div>
+    );
+    if (state.status === 'error') return (
+        <div className={`${box} text-white/80 text-sm`}>
+            <p className="text-[#F0B8B2]">讀不到「{state.title}」：{state.message}</p>
+            <Btn variant="ghost" onClick={onLoad} className="mx-auto">再試一次</Btn>
+        </div>
+    );
+    if (loadingList) return <Loader2 className="w-6 h-6 animate-spin text-white/50" />;
+    return <span className="text-white/50 text-sm font-sans">{hasMaterials ? '請在右上角選擇教材' : '教材庫還沒有教材，請先到「教材庫」上傳或從 Google 雲端匯入'}</span>;
 }
 
 function CtrlBtn({ active, onClick, icon: Icon, label }) {

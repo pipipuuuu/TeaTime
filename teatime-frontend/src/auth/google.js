@@ -47,7 +47,11 @@ function signedInEmail() {
     try { return (JSON.parse(sessionStorage.getItem('teatime_user'))?.email || '').toLowerCase(); } catch { return ''; }
 }
 
-const tokens = {}; // scope → { value, exp, email }
+// scope → { value, exp, email }。存在這個分頁的 sessionStorage：重新整理、進出上課頁不用再授權一次，
+// 關掉分頁就沒了；token 本身一小時就失效，也只在瀏覽器裡，不會傳到 TeaTime 後端。
+const TOKENS_KEY = 'teatime_google_tokens';
+const tokens = (() => { try { return JSON.parse(sessionStorage.getItem(TOKENS_KEY)) || {}; } catch { return {}; } })();
+const saveTokens = () => { try { sessionStorage.setItem(TOKENS_KEY, JSON.stringify(tokens)); } catch { /* 無痕模式存不了，就只記在記憶體 */ } };
 const tokenValid = (scope) => {
     const t = tokens[scope];
     return !!t && t.exp > Date.now() && t.email === signedInEmail();
@@ -60,6 +64,7 @@ export function forgetGoogleTokens() {
         try { window.google?.accounts?.oauth2?.revoke(tokens[k].value); } catch { /* 撤銷失敗也沒關係，一小時後自己會失效 */ }
         delete tokens[k];
     }
+    saveTokens();
 }
 
 async function requestToken(scope, what) {
@@ -96,6 +101,7 @@ async function requestToken(scope, what) {
         throw new Error(`授權時沒有勾選讀取${what}的權限，請再按一次並勾選`);
     }
     tokens[scope] = { value: r.access_token, exp: Date.now() + (Number(r.expires_in) - 60) * 1000, email };
+    saveTokens();
     return r.access_token;
 }
 
@@ -206,6 +212,8 @@ async function googleConfig() {
 }
 
 const driveAccessToken = () => requestToken(DRIVE_SCOPE, '選取的 Google 雲端檔案');
+/** 這個分頁已經有雲端的授權了嗎？沒有的話要等老師按按鈕才能跳授權視窗（不是按出來的彈出視窗會被瀏覽器擋掉） */
+export const driveReady = () => tokenValid(DRIVE_SCOPE);
 
 let pickerPromise = null;
 function loadPicker() {
@@ -267,7 +275,7 @@ export async function downloadDriveFile({ driveFileId, mimeType, filename }) {
         : `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?alt=media`;
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
     if (!res) throw new Error('連不到 Google 雲端，請確認網路連線');
-    if (res.status === 401) { delete tokens[DRIVE_SCOPE]; throw new Error('Google 授權過期了，請再試一次'); }
+    if (res.status === 401) { delete tokens[DRIVE_SCOPE]; saveTokens(); throw new Error('Google 授權過期了，請再試一次'); }
     if (res.status === 404) throw new Error(`讀不到「${filename}」：檔案可能被刪除、移走，或不是用這個 Google 帳號匯入的`);
     if (!res.ok) throw new Error(await googleErrorText(res, `從 Google 雲端讀取「${filename}」失敗`, 'Google Drive API'));
     // 後端用副檔名判斷格式，Google 文件和沒有副檔名的檔案補上

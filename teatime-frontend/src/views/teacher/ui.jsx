@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, X, Loader, AlertTriangle, Plug } from 'lucide-react';
+import { ShieldCheck, X, Loader, AlertTriangle, Plug, Video } from 'lucide-react';
 
 export function PageHeader({ title, desc, children }) {
     return (
@@ -95,3 +95,32 @@ export function ScoreBar({ score }) {
 
 export const fmtDate = (iso) => new Date(iso).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric', weekday: 'short' });
 export const fmtTime = (iso) => new Date(iso).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+// 上課按鈕：開課前 10 分鐘才能進教室，課程結束後就不能按
+export const JOIN_EARLY_MIN = 10;
+export function joinState(c, now = Date.now()) {
+    const start = new Date(c.start).getTime(), end = new Date(c.end).getTime();
+    if (now >= end) return 'ended';
+    if (now < start - JOIN_EARLY_MIN * 60000) return 'early';
+    return 'open';
+}
+
+/** 每隔一段時間重畫一次，讓「上課」按鈕在時間到的時候自己變成可以按 */
+export function useNow(ms = 30000) {
+    const [now, setNow] = React.useState(Date.now());
+    React.useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+    return now;
+}
+
+export function JoinButton({ cls, onJoin, now, className = '' }) {
+    const state = joinState(cls, now);
+    if (state === 'open') {
+        return <Btn variant="green" className={className} onClick={onJoin}><Video className="w-3.5 h-3.5" />上課</Btn>;
+    }
+    return (
+        <span className={`inline-flex items-center gap-1 rounded-lg border border-[#E8E6E1] bg-[#F4F4F1] text-[#B3B0A6] text-xs font-sans px-2.5 py-1 cursor-not-allowed ${className}`}
+              title={state === 'ended' ? '這堂課已經結束' : `開課前 ${JOIN_EARLY_MIN} 分鐘才能進教室`}>
+            <Video className="w-3.5 h-3.5" />{state === 'ended' ? '已結束' : `開課前 ${JOIN_EARLY_MIN} 分鐘可進入`}
+        </span>
+    );
+}

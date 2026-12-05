@@ -3,6 +3,7 @@ import { AlertTriangle, BookOpen, Upload, Loader } from 'lucide-react';
 import { Btn, fmtTime } from './ui.jsx';
 import { fetchBusy, freeBusyConnected, loadCalendarStatus } from '../../auth/google.js';
 import { MaterialService } from '../../../services/api.js';
+import { coreSubject } from '../../subjects.js';
 
 const toDateInput = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -31,8 +32,9 @@ export default function NewClassForm({ student, onCancel, onSubmit }) {
             setUpload({ busy: false, error: err.message || '上傳失敗，請再試一次' });
         }
     };
-    // 同科目的教材排前面
-    const sortedMaterials = [...materials].sort((a, b) => (b.subject === f.subject) - (a.subject === f.subject));
+    // 只先列這堂課科目的教材（教材的科目從檔名自動判斷）；其他科目的放在下面
+    const sameSubject = materials.filter(m => coreSubject(m.subject) === f.subject);
+    const otherSubject = materials.filter(m => coreSubject(m.subject) !== f.subject);
 
     const startOf = () => new Date(`${f.date}T${f.time}`);
     const endOf = () => new Date(startOf().getTime() + Number(f.minutes) * 60000);
@@ -84,9 +86,14 @@ export default function NewClassForm({ student, onCancel, onSubmit }) {
                     <div className="flex gap-2 mt-1">
                         <select className={`${input} flex-1 min-w-0`} value={materialId} onChange={e => setMaterialId(e.target.value)}>
                             <option value="">— 先不指定 —</option>
-                            {sortedMaterials.map(m => (
-                                <option key={m.id} value={String(m.id)}>{m.filename}{m.subject ? `［${m.subject}］` : ''}</option>
-                            ))}
+                            <optgroup label={`${f.subject}的教材`}>
+                                {sameSubject.map(m => <option key={m.id} value={String(m.id)}>{m.filename}{m.grade ? `［${m.grade}］` : ''}</option>)}
+                            </optgroup>
+                            {otherSubject.length > 0 && (
+                                <optgroup label="其他科目">
+                                    {otherSubject.map(m => <option key={m.id} value={String(m.id)}>{m.filename}［{m.subject || '未分類'}］</option>)}
+                                </optgroup>
+                            )}
                         </select>
                         <label className={`flex items-center gap-1 px-3 rounded-lg border border-[#B3B0A6] text-[#5D5963] text-xs whitespace-nowrap cursor-pointer hover:bg-[#F4F4F1] ${upload.busy ? 'opacity-50 pointer-events-none' : ''}`}>
                             {upload.busy ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
@@ -95,7 +102,7 @@ export default function NewClassForm({ student, onCancel, onSubmit }) {
                         </label>
                     </div>
                     {upload.error && <div className="text-[#BA8781] mt-1">{upload.error}</div>}
-                    {materials.length === 0 && !upload.error && <div className="text-[#B3B0A6] mt-1 flex items-center gap-1"><BookOpen className="w-3 h-3" />教材庫還沒有教材，可以直接上傳一份</div>}
+                    {sameSubject.length === 0 && !upload.error && <div className="text-[#B3B0A6] mt-1 flex items-center gap-1"><BookOpen className="w-3 h-3" />教材庫還沒有{f.subject}的教材，可以到教材庫匯入，或直接上傳一份</div>}
                 </div>
                 {clash.length > 0 ? (
                     <div className="flex items-start gap-1.5 text-xs font-sans text-[#9A6B2F] bg-[#E5D298]/30 rounded-lg px-3 py-2">

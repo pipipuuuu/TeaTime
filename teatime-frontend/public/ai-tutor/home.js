@@ -89,6 +89,7 @@
   async function loadData(user) {
     const key = user.account;
     data = { ...data, key, loading: true };
+    window.starStudentId = null; // 換帳號時先清掉，讀到成效後再設定（作業只顯示發給自己的）
     const [cal, perf, inv, tea] = await Promise.allSettled([
       mcp(user, "calendar", "list_classes", {
         date_from: new Date(Date.now() - 31 * 86400e3).toISOString(), date_to: new Date(Date.now() + 62 * 86400e3).toISOString() }),
@@ -97,6 +98,8 @@
       mcp(user, "records", "list_my_teachers"),
     ]);
     if (data.key !== key) return; // 等待中換了帳號
+    // 老師發布作業時會記學生 ID；index.html 的作業畫面也用這個篩選
+    window.starStudentId = perf.status === "fulfilled" ? perf.value.student_id || null : null;
     const online = inv.status === "fulfilled";
     const demo = !online && user.guest ? OFFLINE_DEMO : null;
     data = {
@@ -119,7 +122,9 @@
     catch (err) { console.warn("[星星助教] 成績沒有寫回老師端：", err.message); }
   });
   function homework() {
-    const assigns = store.get("tutor2.assignments", []), subs = store.get("tutor2.submissions", []);
+    // 只看發給自己的作業（舊的作業沒有記學生，所有人都看得到）
+    const assigns = store.get("tutor2.assignments", []).filter((a) => !a.studentId || a.studentId === window.starStudentId);
+    const subs = store.get("tutor2.submissions", []);
     const now = Date.now();
     return assigns.map((a) => {
       const sub = subs.find((s) => s.assignmentId === a.id);
