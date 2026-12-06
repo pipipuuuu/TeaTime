@@ -265,3 +265,19 @@ class SubmissionEntity(Base):
     student_id = Column(String(40), nullable=False, index=True)
     data = Column(JSON, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ExamScoreEntity(Base):
+    """學校段考、模考的成績（老師登記）。和 attempts（星星助教的作業成績）分開，因為來源、滿分、意義都不一樣。"""
+    __tablename__ = "exam_scores"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    student_id = Column(String(40), nullable=False, index=True)
+    teacher_id = Column(String(20), nullable=False)  # 誰登記的（只有登記的老師能刪）
+    exam_type = Column(String(10), nullable=False)   # 段考 / 模考
+    exam_name = Column(String(60), nullable=False)   # 例如「國一上 第一次段考」「第二次模考」
+    subject = Column(String(50), nullable=False)
+    score = Column(Integer, nullable=False)
+    full_score = Column(Integer, nullable=False, default=100)
+    exam_date = Column(String(10), nullable=False)   # YYYY-MM-DD（考試那天，只到日期）
+    created_at = Column(DateTime, default=datetime.utcnow)

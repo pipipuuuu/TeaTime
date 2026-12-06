@@ -17,6 +17,7 @@ import { useTool } from '../../mcp/useTool.js';
 import { STAR_TUTOR_URL } from '../LoginView.jsx';
 import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, ApprovalDialog, fmtDate, fmtTime, JoinButton, useNow } from './ui.jsx';
 import NewClassForm from './NewClassForm.jsx';
+import ExamScoresCard from './ExamScoresCard.jsx';
 import { HomeworkPublish, HomeworkHistory } from './HomeworkPanel.jsx';
 import { useAssignments, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { draftsOf, deleteDraft, DRAFT_STATUS, DRAFTS_EVENT } from '../../homework/drafts.js';
@@ -347,6 +348,7 @@ function StudentDetail({ studentId, onStartClass, onDraftReport, onInviteCancell
                         <StudentMessagesCard s={s} />
                     </div>
                     <ProgressCard s={s} studentId={studentId} />
+                    <ExamScoresCard s={s} />
                 </>
             ) : (
                 <div className="morandi-card p-5 text-sm font-sans text-[#B3B0A6] text-center">學生接受邀請後，這裡會出現 AI 分析和學習進度。</div>

@@ -22,7 +22,7 @@ if not exist "teatime-frontend\node_modules" (
     popd
 )
 
-start "TeaTime backend (8000)" /d "%~dp0backend-py" cmd /k ".venv\Scripts\python.exe -m uvicorn main:app --port 8000 --reload --reload-exclude .venv"
+start "TeaTime backend (8000)" /d "%~dp0backend-py" cmd /k ".venv\Scripts\python.exe -m uvicorn main:app --port 8000 --reload --reload-exclude .venv --timeout-graceful-shutdown 3"
 start "TeaTime frontend (5173)" /d "%~dp0teatime-frontend" cmd /k "npm run dev -- --port 5173 --strictPort"
 
 echo Waiting for servers to start...

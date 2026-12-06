@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import inspect, text
 
 from database import Base, engine
-from models import (AttemptEntity, ClassEntity, EnrollmentEntity, MessageEntity, PaymentEntity, StudentEntity,
+from models import (AttemptEntity, ClassEntity, ExamScoreEntity, EnrollmentEntity, MessageEntity, PaymentEntity, StudentEntity,
                     TeacherEntity)
 
 from .common import TAIPEI, db_session
@@ -92,6 +92,17 @@ def _utc(local: datetime) -> datetime:
 
 
 # 每張表是空的才放示範資料：已經有資料就不會蓋掉
+# 段考／模考示範成績：(登記的老師, 種類, 考試名稱, 科目, 分數, 滿分, 幾天前)
+EXAM_SCORES = [
+    ("t01", "段考", "國一上 第一次段考", "數學", 62, 100, 70), ("t01", "段考", "國一上 第一次段考", "國文", 81, 100, 70),
+    ("t02", "段考", "國一上 第一次段考", "英文", 74, 100, 70),
+    ("t01", "模考", "第一次模考", "數學", 66, 100, 45), ("t01", "模考", "第一次模考", "國文", 80, 100, 45),
+    ("t02", "模考", "第一次模考", "英文", 78, 100, 45),
+    ("t01", "段考", "國一上 第二次段考", "數學", 75, 100, 21), ("t01", "段考", "國一上 第二次段考", "國文", 83, 100, 21),
+    ("t02", "段考", "國一上 第二次段考", "英文", 72, 100, 21),
+]
+
+
 def _seed(db) -> None:
     """每張表是空的才放示範資料，已經有資料就不動。"""
     today = datetime.now(TAIPEI).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -113,6 +124,11 @@ def _seed(db) -> None:
                                start_at=start, end_at=start + timedelta(minutes=minutes), mode=mode))
     else:  # 舊版的課沒有老師：都算王老師的
         db.query(ClassEntity).filter(ClassEntity.teacher_id.is_(None)).update({ClassEntity.teacher_id: "t01"})
+    # 學校段考、模考成績的示範資料：林小明（s01）數學慢慢進步、國文持平；英文是陳老師（t02）登記的
+    if not db.query(ExamScoreEntity).first():
+        db.add_all(ExamScoreEntity(student_id="s01", teacher_id=t, exam_type=typ, exam_name=name, subject=sub,
+                                   score=sc, full_score=full, exam_date=(today - timedelta(days=d)).date().isoformat())
+                   for t, typ, name, sub, sc, full, d in EXAM_SCORES)
     if not db.query(AttemptEntity).first():
         db.add_all(AttemptEntity(student_id=s, subject=sub, unit=u, score=sc, wrong_topics=w, source="demo",
                                  taken_at=_utc(today - timedelta(days=d, hours=-19)))

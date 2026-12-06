@@ -23,6 +23,7 @@
 // 資料都透過 MCP 拿（和 TeaTime 老師端、家長頁用同一組 server，見 backend-py/mcp_servers/）：
 //   calendar/list_classes            → 首頁下一堂課、行事曆、上課提醒（所有老師的課）
 //   records/get_student_performance  → 學習分析
+//   records/get_exam_progress        → 學習分析：學校段考、模考成績和進步
 //   records/list_my_invites、answer_invite → 信箱：老師的課程邀請
 //   records/list_my_teachers         → 我的老師（一個學生可以有好幾位家教）
 //   records/record_attempt           → 作業交卷後把分數寫回去，老師端看得到
@@ -131,13 +132,14 @@
     const key = user.account;
     data = { ...data, key, loading: true };
     window.starStudentId = null; // 換帳號時先清掉，讀到成效後再設定（作業只顯示發給自己的）
-    const [cal, perf, inv, tea, hw] = await Promise.allSettled([
+    const [cal, perf, inv, tea, hw, exam] = await Promise.allSettled([
       mcp(user, "calendar", "list_classes", {
         date_from: new Date(Date.now() - 31 * 86400e3).toISOString(), date_to: new Date(Date.now() + 62 * 86400e3).toISOString() }),
       mcp(user, "records", "get_student_performance"),
       mcp(user, "records", "list_my_invites"),
       mcp(user, "records", "list_my_teachers"),
       mcp(user, "records", "list_assignments"),
+      mcp(user, "records", "get_exam_progress"),
     ]);
     if (data.key !== key) return; // 等待中換了帳號
     // 老師發布作業時會記學生 ID；index.html 的作業畫面也用這個篩選
@@ -150,6 +152,7 @@
       perf: perf.status === "fulfilled" ? toPerf(perf.value) : demo?.perf || null,
       invites: online ? inv.value.invites : [],
       teachers: tea.status === "fulfilled" ? tea.value.teachers : demo?.teachers || [],
+      exams: exam.status === "fulfilled" ? exam.value : null, // 學校段考、模考（老師登記的）
     };
     if (hw.status === "fulfilled") syncHomework(user, hw.value);
     render();
@@ -827,6 +830,13 @@
         ${r.questions?.length ? `<div class="sub">你問的問題：</div><ul>${r.questions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
         <button type="button" class="st-mini" data-delrep="${esc(r.id)}">刪除這份報告</button>
       </details>`).join("")}</div>`;
+    // 學校段考、模考：每一科最近一次的分數（百分制）和比上一次進步多少（server 用程式算的）
+    const exams = (data.exams?.subjects || []).filter((x) => inSub(x.subject));
+    const examChip = (c) => c == null ? `<span class="chip">第一次</span>`
+      : c >= 3 ? `<span class="chip good">比上次 +${c} ↗</span>` : c <= -3 ? `<span class="chip low">比上次 ${c} ↘</span>` : `<span class="chip info">比上次 ${c > 0 ? "+" : ""}${c} →</span>`;
+    const examRows = `<ul class="st-list">${exams.map((x) => `<li><span><span class="t">${esc(x.subject)}｜${esc(x.latest.examName)}</span>
+        <span class="m">${x.latest.score}${x.latest.fullScore !== 100 ? ` / ${x.latest.fullScore}` : ""} 分${x.previous ? `・上次 ${esc(x.previous.examName)} ${x.previous.score} 分` : ""}${x.sinceFirst != null && x.count > 2 ? `・比第一次 ${x.sinceFirst > 0 ? "+" : ""}${x.sinceFirst}` : ""}</span></span>
+        ${examChip(x.change)}</li>`).join("")}</ul>`;
     const ALL = { scores: ["成績紀錄", scoreRows], hw: ["作業紀錄", hwRows], reports: ["星星助教聊天報告", reportRows] };
 
     body.innerHTML = `
@@ -843,6 +853,11 @@
           <button type="button" id="stReAi" class="st-mini">重新分析</button></div>
         <div id="stAiText" class="st-ai-text st-scroll"></div>
         <div class="st-weak">${p.weak.length ? `<span class="sub">要再練習</span>${p.weak.slice(0, 6).map((w) => `<span class="chip low">${esc(w)}</span>`).join("")}` : ""}</div>
+      </section>
+
+      <section class="card st-box">
+        <div class="st-box-head"><h3>學校段考・模考</h3></div>
+        ${exams.length ? examRows : `<div class="hint">${statSubject === "全部" ? "老師還沒有登記段考、模考成績" : `還沒有${statSubject}的段考、模考成績`}</div>`}
       </section>
 
       <div class="st-two">
@@ -898,7 +913,8 @@
     }));
     const facts = { subject: statSubject, average: p.average, trend: p.trend,
       scores: p.hist.map((h) => `${md(h.date)} ${core(h.subject)} ${h.unit} ${h.score}分`), weak: p.weak.slice(0, 6),
-      homework: `${done}/${counted.length}`, chats: reports.slice(0, 5).map((r) => r.title) };
+      homework: `${done}/${counted.length}`, chats: reports.slice(0, 5).map((r) => r.title),
+      exams: exams.map((x) => `${x.subject} ${x.latest.examName} ${x.latest.percent}分${x.change != null ? `（比上次 ${x.change > 0 ? "+" : ""}${x.change}）` : ""}`) };
     showAnalysis(body, facts, false);
     body.querySelector("#stReAi").addEventListener("click", () => showAnalysis(body, facts, true));
   }
@@ -907,7 +923,7 @@
   const K_ANALYSIS = "star.analysis";
   async function showAnalysis(body, facts, force) {
     const box = body.querySelector("#stAiText"), btn = body.querySelector("#stReAi");
-    if (!facts.scores.length && facts.homework === "0/0" && !facts.chats.length) {
+    if (!facts.scores.length && facts.homework === "0/0" && !facts.chats.length && !facts.exams.length) {
       box.innerHTML = `<span class="sub">還沒有足夠的資料。寫幾份作業、和星星助教聊聊天之後，這裡會幫你分析學習狀況。</span>`; btn.hidden = true; return;
     }
     const key = await hash(JSON.stringify(facts));
@@ -918,7 +934,7 @@
     try {
       const text = await window.tutorAI({ maxTokens: 500, effort: "low",
         system: "你是「星星助教」，要幫一位台灣國中生看他的學習資料，寫一段學習成效分析給他看。用繁體中文、對學生說話的溫暖口吻，150 字以內，不要用 Markdown、條列或表情符號。內容依序：整體表現和趨勢、做得好的地方、最需要加強的觀念、接下來具體可以怎麼練習。只根據給你的資料，資料少就直接說還看不太出來。",
-        messages: [{ role: "user", content: `科目：${facts.subject}\n平均分數：${facts.average ?? "沒有"}\n趨勢：${facts.trend || "看不出來"}\n每次成績（舊到新）：\n${facts.scores.join("\n") || "沒有"}\n常錯的觀念：${facts.weak.join("、") || "沒有"}\n作業完成：${facts.homework} 份\n最近和星星助教聊的主題：${facts.chats.join("、") || "沒有"}` }] });
+        messages: [{ role: "user", content: `科目：${facts.subject}\n平均分數：${facts.average ?? "沒有"}\n趨勢：${facts.trend || "看不出來"}\n每次成績（舊到新）：\n${facts.scores.join("\n") || "沒有"}\n常錯的觀念：${facts.weak.join("、") || "沒有"}\n作業完成：${facts.homework} 份\n最近和星星助教聊的主題：${facts.chats.join("、") || "沒有"}\n學校段考、模考（百分制）：${facts.exams.join("；") || "沒有"}` }] });
       const clean = String(text).replace(/[*#`]/g, "").trim();
       store.set(K_ANALYSIS, { ...Object.fromEntries(Object.entries(cache).slice(-20)), [key]: clean });
       if (box.isConnected) box.textContent = clean;
@@ -933,6 +949,7 @@
     if (f.average != null) parts.push(`你的平均是 ${f.average} 分${f.trend === "up" ? "，而且越來越進步" : f.trend === "down" ? "，最近分數有點下滑" : ""}。`);
     if (f.weak.length) parts.push(`「${f.weak.slice(0, 2).join("」「")}」常常出錯，可以找星星助教一起複習。`);
     if (f.homework !== "0/0") parts.push(`作業完成 ${f.homework} 份。`);
+    if (f.exams.length) parts.push(`學校考試：${f.exams.join("；")}。`);
     return parts.join("") || "還沒有足夠的資料。";
   }
 

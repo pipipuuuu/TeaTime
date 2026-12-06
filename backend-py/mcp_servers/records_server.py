@@ -30,12 +30,12 @@ import json
 import threading
 import time
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import List, Optional
 
 from mcp.server.mcpserver import Context, MCPServer
 
-from models import (AssignmentEntity, AttemptEntity, ClassEntity, ClassSessionEntity, EnrollmentEntity, InviteEntity, MaterialEntity, StudentEntity,
+from models import (AssignmentEntity, AttemptEntity, ExamScoreEntity, ClassEntity, ClassSessionEntity, EnrollmentEntity, InviteEntity, MaterialEntity, StudentEntity,
                     StudentQuestionEntity, SubmissionEntity, TeacherEntity)
 
 from .common import DUPLICATE_INVITE, FORBIDDEN, INVALID_PARAMS, NOT_FOUND, db_session, fail, iso, meta, utcnow
@@ -690,6 +690,94 @@ def save_submission(assignment_id: str, submission: dict, ctx: Context) -> dict:
         sub.data = {**submission, "assignmentId": assignment_id}
         db.commit()
         return {"submission": _submission_out(sub), **meta("records")}
+
+
+# ---------- 學校段考、模考成績：老師登記，三端都看得到「進步了多少」 ----------
+
+EXAM_TYPES = ("段考", "模考")
+
+
+def _exam_out(e: ExamScoreEntity) -> dict:
+    return {"id": e.id, "studentId": e.student_id, "examType": e.exam_type, "examName": e.exam_name,
+            "subject": e.subject, "score": e.score, "fullScore": e.full_score,
+            "percent": round(e.score * 100 / e.full_score, 1), "date": e.exam_date, "teacherId": e.teacher_id}
+
+
+def _exam_progress(rows: list[dict]) -> list[dict]:
+    """每一科：最近一次、和上一次比、和第一次比、最高分。用換算成百分制的分數比，滿分不同（例如模考 120 分）也能比。
+    數字都是程式算的，不讓 AI 算。"""
+    out = []
+    for sub in dict.fromkeys(r["subject"] for r in rows):
+        hist = sorted((r for r in rows if r["subject"] == sub), key=lambda r: (r["date"], r["id"]))
+        last, prev, first = hist[-1], (hist[-2] if len(hist) > 1 else None), hist[0]
+        change = round(last["percent"] - prev["percent"], 1) if prev else None
+        out.append({"subject": sub, "count": len(hist), "latest": last, "previous": prev,
+                    "change": change, "sinceFirst": round(last["percent"] - first["percent"], 1) if len(hist) > 1 else None,
+                    "best": max(r["percent"] for r in hist),
+                    "trend": "unknown" if change is None else "up" if change >= 3 else "down" if change <= -3 else "flat"})
+    return out
+
+
+# 寫入型 Tool：老師登記一次考試一科的成績
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False)
+def record_exam_score(student_id: str, subject: str, exam_type: str, exam_name: str, score: int, exam_date: str,
+                      ctx: Context, full_score: int = 100) -> dict:
+    """登記學校段考或模考的一科成績。exam_type 是「段考」或「模考」，exam_name 例如「國一上 第一次段考」，
+    exam_date 是考試日期 YYYY-MM-DD。只能登記你教這位學生的科目。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        mine = visible_subjects(db, actor, student_id)
+        if subject not in mine:
+            raise fail(FORBIDDEN, f"你沒有教這位學生「{subject}」", "你教這位學生的科目：" + "、".join(mine))
+        if exam_type not in EXAM_TYPES:
+            raise fail(INVALID_PARAMS, "exam_type 要是「段考」或「模考」")
+        exam_name = exam_name.strip()[:60]
+        if not exam_name:
+            raise fail(INVALID_PARAMS, "請填考試名稱，例如「第一次段考」")
+        if not 1 <= full_score <= 1000 or not 0 <= score <= full_score:
+            raise fail(INVALID_PARAMS, f"分數要在 0 到滿分 {full_score} 之間")
+        try:
+            day = datetime.strptime(exam_date, "%Y-%m-%d").date()
+        except ValueError:
+            raise fail(INVALID_PARAMS, "exam_date 要是 YYYY-MM-DD，例如 2026-10-15")
+        if day > (utcnow() + timedelta(days=1)).date():
+            raise fail(INVALID_PARAMS, "考試日期不能在未來")
+        dup = db.query(ExamScoreEntity).filter(ExamScoreEntity.student_id == student_id, ExamScoreEntity.subject == subject,
+                                               ExamScoreEntity.exam_name == exam_name).first()
+        if dup:
+            raise fail(INVALID_PARAMS, f"「{exam_name}」的{subject}已經登記過了（{dup.score} 分）", "登記錯了請先刪掉再登記")
+        e = ExamScoreEntity(student_id=student_id, teacher_id=actor.id, exam_type=exam_type, exam_name=exam_name,
+                            subject=subject, score=score, full_score=full_score, exam_date=day.isoformat())
+        db.add(e)
+        db.commit()
+        return {"score": _exam_out(e), **meta("records", **PII)}
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False, destructive=True)
+def delete_exam_score(score_id: int, ctx: Context) -> dict:
+    """刪掉登記錯的段考／模考成績（只能刪自己登記的）。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        e = db.get(ExamScoreEntity, score_id)
+        if not e or e.teacher_id != actor.id:
+            raise fail(NOT_FOUND, f"找不到你登記的成績 {score_id}")
+        db.delete(e)
+        db.commit()
+        return {"deleted": score_id, **meta("records")}
+
+
+# 高階工具：段考／模考成績＋每一科進步多少。老師只看得到自己教的科目；學生、家長看全部
+@guard.tool(mcp, roles=TEACHER + STUDENT + PARENT)
+def get_exam_progress(ctx: Context, student_id: Optional[str] = None) -> dict:
+    """學校段考、模考成績和每一科的進步：latest 最近一次、change 和上一次比（百分制，正數是進步）、
+    sinceFirst 和第一次比、trend（up/down/flat，差 3 分以上才算）。scores 是每一筆成績（舊的在前）。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        student_id = _resolve(db, actor, student_id)
+        subjects = visible_subjects(db, actor, student_id)
+        q = db.query(ExamScoreEntity).filter(ExamScoreEntity.student_id == student_id)
+        if subjects is not None:
+            q = q.filter(ExamScoreEntity.subject.in_(subjects))
+        rows = [_exam_out(e) for e in q.order_by(ExamScoreEntity.exam_date, ExamScoreEntity.id)]
+    return {"student_id": student_id, "scores": rows, "subjects": _exam_progress(rows),
+            **meta("records", sample_size=len(rows), **PII)}
 
 
 # 【第 5 週 P14–P17 Prompt Provider】可重複使用的提示範本（prompts/list、prompts/get 拿得到）。
