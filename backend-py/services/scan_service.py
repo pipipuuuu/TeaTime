@@ -22,7 +22,7 @@ class ScanService:
             raw = self._extract_pdf(file_bytes)
         elif name.endswith(".docx"):
             raw = self._extract_docx(file_bytes)
-        elif name.endswith(".txt"):
+        elif name.endswith((".txt", ".md")):
             raw = file_bytes.decode("utf-8", errors="replace")
         else:
             raise ValueError("不支援的格式，請上傳 PDF、DOCX 或 TXT")

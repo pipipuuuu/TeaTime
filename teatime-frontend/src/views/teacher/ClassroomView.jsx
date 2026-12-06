@@ -9,13 +9,16 @@
 // 按「確定下課」後，會用這堂課的教材＋備忘錄寫的教學重點，在背景產生課後複習草稿（homework/drafts.js），老師審過才發布。
 // ======================================================================
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MonitorUp, BookOpen, Loader2, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Lasso, Trash2 } from 'lucide-react';
+import { MonitorUp, BookOpen, Loader2, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Lasso, Trash2, FolderOpen, PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { MaterialService } from '../../../services/api.js';
 import { driveReady } from '../../auth/google.js';
 import { ErrorBox, Btn } from './ui.jsx';
 import { createDraftAfterClass } from '../../homework/drafts.js';
+import { drawStroke, inPolygon } from '../../classroom/ink.js';
+import { openDoc, canShowAsPages } from '../../classroom/doc.js';
+import PageStage from '../../classroom/PageStage.jsx';
 
 // 上課視訊頁。
 // 畫面主要顯示「教材」或「老師分享的畫面」。
@@ -30,25 +33,6 @@ import { createDraftAfterClass } from '../../homework/drafts.js';
 export const PAGE_W = 720;
 export const PAGE_FONT = '"Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif';
 const PEN_COLORS = ['#e5484d', '#3b5bdb', '#26261f'];
-
-function drawStroke(ctx, st, map) {
-    if (st.pts.length === 0) return;
-    ctx.strokeStyle = st.color; ctx.lineWidth = st.size; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.beginPath();
-    st.pts.forEach(([x, y], i) => { const [px, py] = map(x, y); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
-    if (st.pts.length === 1) { const [px, py] = map(...st.pts[0]); ctx.lineTo(px + 0.1, py); }
-    ctx.stroke();
-}
-
-// 點在不在多邊形裡（射線法）
-function inPolygon([x, y], poly) {
-    let inside = false;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-        const [xi, yi] = poly[i], [xj, yj] = poly[j];
-        if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
-    }
-    return inside;
-}
 
 // 影片實際顯示的範圍（object-contain 會留黑邊）
 function videoBox(video, w, h) {
@@ -95,7 +79,6 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
 
     const screenRef = useRef(null);
     const camRef = useRef(null);
-    const remoteRef = useRef(null);
     const pcRef = useRef(null);
     const hangUpRef = useRef(() => {});
 
@@ -107,6 +90,12 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     const strokesRef = useRef({ material: [], screen: [] });
     const pageWrapRef = useRef(null), pageRef = useRef(null), pageInkRef = useRef(null), screenInkRef = useRef(null);
     const [zoom, setZoom] = useState(1);
+    // PDF／圖片教材：照原本的版面一頁一頁顯示（PageStage）
+    const [page, setPage] = useState(0);
+    const pageApi = useRef(null);
+    const [sideOpen, setSideOpen] = useState(true);
+    const fileInput = useRef(null), attachInput = useRef(null);
+    const [uploading, setUploading] = useState(false);
     const boardSend = (m) => { const dc = dcRef.current; if (dc?.readyState === 'open') dc.send(JSON.stringify(m)); };
 
     // 傳給學生的畫面：分享畫面時傳分享的畫面，否則傳鏡頭
@@ -163,11 +152,13 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
         hangUpRef.current = () => { send({ type: 'leave' }); closePeer(); };
         return () => { send({ type: 'leave' }); ch.close(); closePeer(); };
     }, [room, syncTracks]);
-    useEffect(() => { if (remoteRef.current) remoteRef.current.srcObject = remoteStream; }, [remoteStream]);
+    // 學生的畫面可能在視訊欄或小窗：每次掛上去都接上同一個串流
+    const remoteVideoRef = useCallback((el) => { if (el && el.srcObject !== remoteStream) el.srcObject = remoteStream; }, [remoteStream]);
 
     // 學生連上、換教材、切換教材／分享畫面時，把目前的板面整個傳一次（含已經畫好的筆跡）
     const sendBoardStateRef = useRef(() => {});
     sendBoardStateRef.current = () => {
+        if (stage === 'material' && material?.doc) { pageApi.current?.sendState(); return; }
         boardSend({ t: 'stage', stage, title: material?.title || '', text: (material?.text || '').slice(0, 60000),
                     strokes: strokesRef.current[stage] || [] });
         const wrap = pageWrapRef.current;
@@ -191,7 +182,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     const fit = (c) => {
         const dpr = window.devicePixelRatio || 1, w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
         if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-        const ctx = c.getContext('2d', { desynchronized: true }); // 低延遲模式：筆跡直接畫到螢幕上
+        // 不用 desynchronized（低延遲模式）：有些 Windows 顯示卡會把它畫成整片黑色，蓋住下面的教材
+        const ctx = c.getContext('2d');
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         return ctx;
     };
@@ -256,7 +248,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     const drawing = useRef(null);
     const onPenDown = (e) => {
         if (!pen) return;
-        e.currentTarget.setPointerCapture(e.pointerId);
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 已經放開的指標 */ }
         const [x, y] = toPoint(e.currentTarget, e.clientX, e.clientY);
         if (penMode === 'lasso') { lassoRef.current = [[x, y]]; drawing.current = 'lasso'; return; }
         const st = { id: Date.now() + Math.random(), color: penColor, size: stage === 'material' ? 3 : 4, pts: [[x, y]] };
@@ -300,7 +292,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             redraw(stage);
         } else if (st) flushPts();
     };
-    const clearInk = () => { strokesRef.current[stage] = []; boardSend({ t: 'clear', stage }); redraw(stage); };
+    const clearInk = () => { if (stage === 'material' && material?.doc) { pageApi.current?.clearInk(); return; } strokesRef.current[stage] = []; boardSend({ t: 'clear', stage }); redraw(stage); };
     const scrollRaf = useRef(0);
     const onPageScroll = (e) => {
         boardSend({ t: 'scroll', y: e.currentTarget.scrollTop / zoom });
@@ -341,14 +333,23 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
         if (isDrive && !clicked && !driveReady()) { setMatState({ status: 'needDrive', title: meta.title }); return; }
         setMatState({ status: 'loading', title: meta?.title || '', isDrive });
         try {
-            let m;
+            let m, file = null;
             if (isDrive) {
                 const r = await MaterialService.getMaterialContent(id);
                 m = { material_id: r.id, title: r.filename, text: r.content || '', _meta: { source: 'google_drive' }, driveFileId: r.driveFileId };
+                file = await MaterialService.getMaterialFile(id, { source: 'drive', driveFileId: r.driveFileId, mimeType: r.mimeType, filename: r.filename });
             } else {
-                m = await callTool('library', 'get_material', { material_id: id });
+                [m, file] = await Promise.all([
+                    callTool('library', 'get_material', { material_id: id }),
+                    MaterialService.getMaterialFile(id, { filename: meta?.title }).catch(() => null),
+                ]);
             }
-            if (seq !== loadSeq.current) return; // 讀的時候老師已經換了別份
+            // PDF／圖片：照原本的版面顯示；打不開（壞檔、Word）就用轉出來的文字
+            if (file && canShowAsPages(file.mimeType, file.filename)) {
+                m.doc = await openDoc(file.blob, file.mimeType, file.filename).catch(() => null);
+            }
+            if (seq !== loadSeq.current) { m.doc?.close(); return; } // 讀的時候老師已經換了別份
+            setPage(0);
             setMaterial(m);
             setMatState({ status: 'idle' });
         } catch (e) {
@@ -356,7 +357,54 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             setMatState({ status: 'error', title: meta?.title || '', isDrive, message: e.message || '讀取教材失敗' });
         }
     }, [mats.data]);
-    useEffect(() => { loadMaterial(matId); }, [matId]); // eslint-disable-line react-hooks/exhaustive-deps
+    const skipLoad = useRef(null); // 剛從電腦打開的檔案已經在手上，不用再讀一次
+    useEffect(() => {
+        if (matId && matId === skipLoad.current) { skipLoad.current = null; return; }
+        loadMaterial(matId);
+    }, [matId]); // eslint-disable-line react-hooks/exhaustive-deps
+    // 換教材或離開時，關掉舊的 PDF（釋放記憶體）
+    useEffect(() => () => material?.doc?.close(), [material]);
+
+    // 舊教材只有文字：補上原始 PDF／圖片，馬上換成一頁一頁的版面
+    const attachOriginal = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file || !matId) return;
+        setUploading(true);
+        try {
+            await MaterialService.attachMaterialFile(matId, file);
+            const doc = await openDoc(file, file.type, file.name);
+            if (!doc) throw new Error('請選 PDF 或圖片');
+            setPage(0);
+            setMaterial(m => ({ ...m, doc }));
+        } catch (err) {
+            setError({ message: `沒辦法補上「${file.name}」：${err.message || '上傳失敗'}` });
+        } finally { setUploading(false); }
+    };
+
+    // 上課中直接打開電腦裡的檔案：存進教材庫（留原始檔），馬上顯示
+    const openLocalFile = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        setUploading(true);
+        try {
+            const subject = profile.data?.student?.subjects?.[0] || '';
+            const saved = await MaterialService.uploadMaterial(file, subject, profile.data?.student?.grade || '');
+            const doc = canShowAsPages(file.type, file.name) ? await openDoc(file, file.type, file.name).catch(() => null) : null;
+            mats.reload();
+            setStage('material');
+            if (!doc) { setMatId(saved.id); return; } // Word、文字檔：照一般教材讀文字
+            ++loadSeq.current;
+            skipLoad.current = saved.id;
+            setMatId(saved.id);
+            setPage(0);
+            setMaterial({ material_id: saved.id, title: saved.filename, text: '', doc });
+            setMatState({ status: 'idle' });
+        } catch (err) {
+            setError({ message: `打不開「${file.name}」：${err.message || '上傳失敗'}` });
+        } finally { setUploading(false); }
+    };
 
     useEffect(() => { if (screenRef.current) screenRef.current.srcObject = screenStream; }, [screenStream, stage]);
     useEffect(() => { if (camRef.current) camRef.current.srcObject = camStream; }, [camStream]);
@@ -452,10 +500,19 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                         {material._meta?.source === 'google_drive' ? '雲端教材' : '教材庫'}
                     </span>
                 )}
-                <select value={matId} onChange={e => { setMatId(e.target.value); setStage('material'); }}
-                        className="bg-white/10 text-white text-xs font-sans rounded px-2 py-1 max-w-[50%]">
+                <select value={matId} onChange={e => { setMatId(e.target.value); setStage('material'); }} aria-label="選擇教材"
+                        className="bg-white/10 text-white text-xs font-sans rounded px-2 py-1 min-w-0 max-w-[40vw]">
                     {(mats.data?.materials || []).map(m => <option key={m.id} value={m.id} className="text-black">{m.title}</option>)}
                 </select>
+                <input ref={fileInput} type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,.md" className="hidden" onChange={openLocalFile} />
+                <button onClick={() => fileInput.current?.click()} disabled={uploading} title="直接打開電腦或平板裡的 PDF、圖片（會存進教材庫）"
+                        className="flex-shrink-0 flex items-center gap-1 text-xs font-sans bg-white/10 hover:bg-white/20 rounded px-2 py-1 disabled:opacity-50">
+                    {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderOpen className="w-3.5 h-3.5" />}<span className="hidden sm:inline">開啟檔案</span>
+                </button>
+                <button onClick={() => setSideOpen(v => !v)} title={sideOpen ? '收起視訊欄，教材放大' : '打開視訊欄'} aria-label={sideOpen ? '收起視訊欄' : '打開視訊欄'}
+                        className="hidden md:block flex-shrink-0 p-1 rounded hover:bg-white/10">
+                    {sideOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
+                </button>
                 </div>
             </div>
 
@@ -463,7 +520,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
 
             <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-3 p-3">
                 {/* 主畫面：教材 或 分享的畫面 */}
-                <div className="flex-1 min-h-0 rounded-xl bg-black/30 overflow-hidden flex items-center justify-center">
+                <div className="relative flex-1 min-h-0 min-w-0 rounded-xl bg-black/30 overflow-hidden flex items-center justify-center">
                     {stage === 'screen' && screenStream ? (
                         <div className="relative w-full h-full">
                             <video ref={screenRef} autoPlay playsInline muted className="w-full h-full object-contain"
@@ -472,8 +529,22 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                                     style={{ pointerEvents: pen ? 'auto' : 'none', cursor: pen ? 'crosshair' : 'default', touchAction: 'none' }}
                                     onPointerDown={onPenDown} onPointerMove={onPenMove} onPointerUp={onPenUp} onPointerCancel={onPenUp} />
                         </div>
+                    ) : material?.doc ? (
+                        <PageStage doc={material.doc} title={material.title} page={page} onPage={p => setPage(Math.max(0, Math.min(material.doc.pages - 1, p)))}
+                                   pen={pen} penColor={penColor} penMode={penMode} send={boardSend} apiRef={pageApi} />
                     ) : material ? (
                         <div className="relative w-full h-full">
+                        {/* 只有文字（舊教材當初沒留原始檔）：說明為什麼沒有翻頁、縮放，並可以補上原始檔 */}
+                        {material._meta?.source !== 'google_drive' && (
+                            <div className="absolute top-2 left-2 right-2 z-10 flex flex-wrap items-center gap-2 rounded-lg bg-[#2F2D33]/90 backdrop-blur px-3 py-2 text-xs font-sans text-white shadow-lg">
+                                <span className="flex-1 min-w-48">這份教材當初只存了文字，看不到原本的版面，也不能翻頁、縮放。補上原始 PDF 或圖片，就會照原本的樣子一頁一頁顯示。</span>
+                                <input ref={attachInput} type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" className="hidden" onChange={attachOriginal} />
+                                <button onClick={() => attachInput.current?.click()} disabled={uploading}
+                                        className="flex items-center gap-1 bg-[#8299A8] hover:bg-[#6f8796] rounded-md px-2.5 py-1 font-medium disabled:opacity-50">
+                                    {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderOpen className="w-3.5 h-3.5" />}補上原始 PDF
+                                </button>
+                            </div>
+                        )}
                         <div ref={pageWrapRef} onScroll={onPageScroll} className="w-full h-full overflow-auto bg-[#FDFCF8]">
                             {/* 固定寬度排版、再縮放：學生那邊排出來一模一樣，筆跡才對得上 */}
                             <div ref={pageRef} className="relative" style={{ width: PAGE_W, zoom, fontFamily: PAGE_FONT, color: '#5D5963', padding: 40, boxSizing: 'border-box' }}>
@@ -496,17 +567,26 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                         </div>
                     ) : <MaterialPlaceholder state={matState} hasMaterials={!!mats.data?.materials?.length} loadingList={mats.loading}
                                              onLoad={() => loadMaterial(matId, true)} noMaterial={noMaterial && !matId} />}
+                    {/* 視訊欄收起來時，學生的畫面縮成右上角的小窗 */}
+                    {!sideOpen && (
+                        <button onClick={() => setSideOpen(true)} title="打開視訊欄"
+                                className="hidden md:flex absolute top-3 right-3 w-40 aspect-video rounded-lg overflow-hidden bg-black/70 shadow-lg ring-1 ring-white/20 items-center justify-center">
+                            {remoteStream ? <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
+                                          : <User className="w-5 h-5 text-white/40" />}
+                            <span className="absolute bottom-0.5 left-1.5 text-[10px] font-sans text-white/80">{studentName}</span>
+                        </button>
+                    )}
                 </div>
 
                 {/* 右側：鏡頭 */}
-                <div className="md:w-56 flex md:flex-col gap-3 flex-shrink-0">
+                <div className={`${sideOpen ? 'md:flex' : 'md:hidden'} md:w-56 flex md:flex-col gap-3 flex-shrink-0`}>
                     <div className="flex-1 md:flex-none aspect-video rounded-xl bg-black/40 overflow-hidden relative flex items-center justify-center">
                         {camStream ? <video ref={camRef} autoPlay playsInline muted className="w-full h-full object-cover" /> : <CameraOff className="w-6 h-6 text-white/40" />}
                         <span className="absolute bottom-1 left-2 text-[11px] font-sans text-white/80">老師（你）</span>
                     </div>
                     <div className="flex-1 md:flex-none aspect-video rounded-xl bg-black/40 overflow-hidden relative flex flex-col items-center justify-center text-center p-2">
                         {remoteStream ? (
-                            <video ref={remoteRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
+                            <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
                         ) : (
                             <>
                                 <User className="w-6 h-6 text-white/40" />
@@ -524,7 +604,9 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                 </div>
             </div>
 
-            <div className="h-16 flex items-center justify-center gap-3 border-t border-white/10 flex-shrink-0">
+            {/* 平板直放、視窗窄時按鈕排不下：可以左右滑（置中用 mx-auto，排不下時才不會被切掉） */}
+            <div className="h-16 flex items-center border-t border-white/10 flex-shrink-0 overflow-x-auto">
+              <div className="flex items-center gap-3 px-3 mx-auto flex-shrink-0">
                 <CtrlBtn active={stage === 'material'} onClick={() => setStage('material')} icon={BookOpen} label="教材" />
                 <CtrlBtn active={stage === 'screen'} onClick={shareScreen} icon={MonitorUp} label="分享畫面" />
                 <CtrlBtn active={pen} onClick={() => setPen(v => !v)} icon={Pencil} label="畫筆" />
@@ -553,6 +635,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                         <span className="w-10 h-10 rounded-full bg-[#BA8781] flex items-center justify-center"><PhoneOff className="w-4 h-4" /></span>下課
                     </button>
                 )}
+              </div>
             </div>
         </div>
     );

@@ -177,6 +177,18 @@ export const ExamService = {
 };
 
 const driveTextCache = new Map();
+const driveBlobCache = new Map();
+
+// 雲端教材下載一次就留在這個分頁的記憶體裡（轉文字和上課顯示共用）
+function driveDownload(id, m) {
+    if (!driveBlobCache.has(id)) {
+        const p = import('../src/auth/google.js').then(({ downloadDriveFile }) =>
+            downloadDriveFile({ driveFileId: m.driveFileId, mimeType: m.mimeType, filename: m.filename || m.title || '' }));
+        driveBlobCache.set(id, p);
+        p.catch(() => driveBlobCache.delete(id));
+    }
+    return driveBlobCache.get(id);
+}
 
 export const MaterialService = {
     listMaterials: async () => {
@@ -206,8 +218,7 @@ export const MaterialService = {
         const m = await res.json();
         if (m.source !== 'drive') return m;
         if (!driveTextCache.has(id)) {
-            const { downloadDriveFile } = await import('../src/auth/google.js');
-            const { blob, filename } = await downloadDriveFile(m);
+            const { blob, filename } = await driveDownload(id, m);
             const fd = new FormData();
             fd.append('file', blob, filename);
             const r = await fetch(`${API_BASE_URL}/materials/extract`, { method: 'POST', body: fd });
@@ -215,6 +226,29 @@ export const MaterialService = {
             driveTextCache.set(id, (await r.json()).content || '');
         }
         return { ...m, content: driveTextCache.get(id) };
+    },
+
+    // 原始檔（PDF／圖片），上課時照原本的版面一頁一頁顯示。沒有原始檔（舊教材、Word、文字檔）回傳 null。
+    // 雲端教材用老師的授權從 Google 下載；上傳的教材從後端拿。
+    getMaterialFile: async (id, meta = {}) => {
+        if (meta.source === 'drive') {
+            const { blob, filename } = await driveDownload(id, meta);
+            return { blob, filename, mimeType: meta.mimeType || blob.type };
+        }
+        const res = await fetch(`${API_BASE_URL}/materials/${id}/file`);
+        if (res.status === 404) return null;
+        await handleResponse(res);
+        const blob = await res.blob();
+        return { blob, filename: meta.filename || '', mimeType: blob.type };
+    },
+
+    // 舊教材只有文字：補上原始 PDF／圖片
+    attachMaterialFile: async (id, file) => {
+        const fd = new FormData();
+        fd.append('file', file);
+        const res = await fetch(`${API_BASE_URL}/materials/${id}/file`, { method: 'POST', body: fd });
+        await handleResponse(res);
+        return res.json();
     },
 
     // 從 Google 雲端匯入：只把檔名和檔案 ID 記到教材庫

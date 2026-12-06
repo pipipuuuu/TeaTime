@@ -5,7 +5,7 @@
 // 對應課程（PPT）：【第 12 週 P10、P15】RAG 的知識來源：上傳的和雲端的教材，對 AI 來說都用同一個 MCP 介面讀
 // ======================================================================
 import { useState, useEffect, useCallback } from 'react';
-import { Trash2, BookOpen, FileText, Loader, ChevronDown, ChevronUp, Cloud, Lock, ExternalLink } from 'lucide-react';
+import { Trash2, BookOpen, FileText, Loader, ChevronDown, ChevronUp, Cloud, Lock, ExternalLink, Upload } from 'lucide-react';
 import { MaterialService } from '../services/api.js';
 import { pickDriveFiles } from '../src/auth/google.js';
 import { CORE_SUBJECTS, coreSubject } from '../src/subjects.js';
@@ -25,7 +25,7 @@ function formatDate(iso) {
     return new Date(iso).toLocaleDateString('zh-TW', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-function MaterialCard({ mat, onDelete, expanded, onToggle, onChange }) {
+function MaterialCard({ mat, onDelete, expanded, onToggle, onChange, onAttach }) {
     return (
         <div className="bg-white rounded-xl border border-[#E8E6E1] p-4 flex flex-col gap-2">
             <div className="flex items-start justify-between gap-2">
@@ -74,6 +74,15 @@ function MaterialCard({ mat, onDelete, expanded, onToggle, onChange }) {
                     <option value="">年級未分類</option>
                     {GRADE_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
                 </select>
+                {/* 舊教材當初只存了文字：上課看不到原本的版面，可以補上原始檔 */}
+                {mat.source !== 'drive' && !mat.hasFile && (
+                    <label className="px-2 py-0.5 rounded-full bg-[#BA8781]/10 text-[#BA8781] font-medium cursor-pointer hover:bg-[#BA8781]/20"
+                           title="這份當初只存了文字，上課時不能翻頁、縮放。補上原始 PDF 或圖片就會照原本的版面顯示。">
+                        只有文字・補上原始 PDF
+                        <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" className="hidden"
+                               onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onAttach(mat.id, f); }} />
+                    </label>
+                )}
                 {mat.fileSize && (
                     <span className="px-2 py-0.5 rounded-full bg-[#F4F4F1] text-[#B3B0A6]">{formatSize(mat.fileSize)}</span>
                 )}
@@ -146,6 +155,26 @@ export default function MaterialsView() {
         }
     };
 
+    // 從電腦上傳：PDF、圖片會留原始檔，上課時照原本的版面一頁一頁顯示
+    const [uploading, setUploading] = useState(false);
+    const uploadFiles = async (e) => {
+        const files = [...(e.target.files || [])];
+        e.target.value = '';
+        if (!files.length) return;
+        setUploading(true);
+        setError('');
+        try {
+            for (const f of files) {
+                const m = await MaterialService.uploadMaterial(f, subject, grade);
+                setMaterials(prev => [m, ...prev]);
+            }
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setUploading(false);
+        }
+    };
+
     const load = useCallback(async () => {
         try {
             setLoading(true);
@@ -175,6 +204,16 @@ export default function MaterialsView() {
     const bySubject = (m, s) => (s === null ? true : s === '未分類' ? !m.subject : coreSubject(m.subject) === s);
     const byGrade = (m, g) => (g === null ? true : g === '未分類' ? !m.grade : m.grade === g);
     const shown = materials.filter(m => bySubject(m, filter) && byGrade(m, gradeFilter));
+
+    const handleAttach = async (id, file) => {
+        setError('');
+        try {
+            const m = await MaterialService.attachMaterialFile(id, file);
+            setMaterials(prev => prev.map(x => (x.id === id ? m : x)));
+        } catch (e) {
+            setError(e.message);
+        }
+    };
 
     const handleDelete = async (id) => {
         if (!window.confirm('確定要刪除這份教材嗎？')) return;
@@ -238,6 +277,21 @@ export default function MaterialsView() {
                     </button>
                 </div>
 
+                {/* 從電腦或平板上傳：檔案會存在 TeaTime 的伺服器（雲端還沒設定好、或檔案不在雲端時用） */}
+                <div className="rounded-xl border border-[#E8E6E1] p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                        <p className="text-sm text-[#5D5963] font-sans font-medium flex items-center gap-1.5"><Upload className="w-4 h-4 text-[#8299A8]" />從電腦上傳</p>
+                        <p className="text-xs text-[#8299A8] font-sans mt-1">
+                            支援 PDF、圖片（JPG／PNG）、Word、文字檔。PDF 和圖片上課時會照原本的版面一頁一頁顯示。檔案會存在 TeaTime 的伺服器。
+                        </p>
+                    </div>
+                    <label className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-[#8299A8] text-[#8299A8] text-sm font-sans font-medium hover:bg-[#8299A8]/10 whitespace-nowrap cursor-pointer ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
+                        {uploading ? <Loader className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                        {uploading ? '上傳中…' : '選擇檔案'}
+                        <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,.md" className="hidden" onChange={uploadFiles} />
+                    </label>
+                </div>
+
 
                 {error && (
                     <p className="text-sm text-red-500 font-sans">{error}</p>
@@ -285,6 +339,7 @@ export default function MaterialsView() {
                             mat={mat}
                             onChange={handleChange}
                             onDelete={handleDelete}
+                            onAttach={handleAttach}
                             expanded={expandedId === mat.id}
                             onToggle={() => setExpandedId(prev => prev === mat.id ? null : mat.id)}
                         />

@@ -403,6 +403,8 @@
   .st-room .page h3{font-size:26px;font-weight:700;line-height:1.4;margin:0 0 16px}
   .st-room .page pre{white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:18px;line-height:1.75;margin:0}
   .st-room .ink{position:absolute;inset:12px;width:calc(100% - 24px);height:calc(100% - 24px);pointer-events:none;z-index:1}
+  .st-room .doccv{position:absolute;inset:12px;width:calc(100% - 24px);height:calc(100% - 24px);border-radius:14px;background:#45424A}
+  .st-room .docnote{position:absolute;top:22px;left:50%;transform:translateX(-50%);z-index:2;font-size:12px;background:rgba(0,0,0,.5);border-radius:999px;padding:4px 12px}
   .st-room .vid{position:relative;width:100%;height:100%}
   .st-room .vid canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
   .st-room .vid.tile{position:absolute;left:22px;bottom:22px;width:min(32vw,200px);height:auto;aspect-ratio:4/3;z-index:2}
@@ -1072,6 +1074,7 @@
       <div class="stage">
         <div class="wait" id="rmWait"><img src="star-idle.png" alt="" style="width:80px">等老師開始上課…<small>老師在 TeaTime 按「上課」後，就會自動連上</small></div>
         <div class="board" id="rmBoard" hidden><div class="page" id="rmPage"><h3 id="rmTitle"></h3><pre id="rmText"></pre></div></div><canvas class="ink" id="rmInk" hidden></canvas>
+        <canvas class="doccv" id="rmDoc" hidden></canvas><div class="docnote" id="rmDocNote" hidden></div>
         <div class="vid" id="rmVid" hidden><video class="remote" id="rmRemote" autoplay playsinline></video><canvas id="rmScreenInk"></canvas></div>
         <video class="self" id="rmSelf" autoplay playsinline muted></video>
       </div>
@@ -1100,13 +1103,13 @@
 
     function closePeer() {
       pc?.close(); pc = null; pending = [];
-      $r("rmVid").hidden = true; $r("rmBoard").hidden = true; $r("rmInk").hidden = true; $r("rmWait").hidden = false;
+      $r("rmVid").hidden = true; $r("rmBoard").hidden = true; $r("rmInk").hidden = true; $r("rmDoc").hidden = true; $r("rmDocNote").hidden = true; $r("rmWait").hidden = false;
       board.stage = null;
     }
 
     // ---- 老師的板面：教材（和老師一樣用 720px 寬排版再縮放）、分享的畫面，加上老師的筆跡 ----
     const PAGE_W = 720;
-    const board = { stage: null, strokes: { material: [], screen: [] }, zoom: 1 };
+    const board = { stage: null, strokes: { material: [], screen: [], doc: [] }, zoom: 1, doc: null };
     function drawStroke(ctx, st, map) {
       if (!st.pts.length) return;
       ctx.strokeStyle = st.color; ctx.lineWidth = st.size; ctx.lineCap = "round"; ctx.lineJoin = "round";
@@ -1130,6 +1133,15 @@
         const c = $r("rmInk"), b = $r("rmBoard"), cr = c.getBoundingClientRect(), br = b.getBoundingClientRect();
         const ctx = fitInk(c), z = board.zoom, ox = br.left - cr.left - b.scrollLeft, oy = br.top - cr.top - b.scrollTop;
         board.strokes.material.forEach((st) => drawStroke(ctx, { ...st, size: st.size * z }, (x, y) => [ox + x * z, oy + y * z]));
+      } else if (board.stage === "doc") {
+        // PDF／圖片教材：老師看到哪一塊，學生就放大到同一塊（兩邊螢幕比例不同也對得上）
+        const c = $r("rmDoc"), ctx = fitInk(c), W = c.clientWidth, H = c.clientHeight, d = board.doc;
+        if (!d) return;
+        const v = d.view || { x: -0.03, y: -0.03, w: 1.06, h: d.ratio + 0.06 };
+        const k = Math.min(W / v.w, H / v.h), ox = (W - v.w * k) / 2 - v.x * k, oy = (H - v.h * k) / 2 - v.y * k;
+        ctx.fillStyle = "#fff"; ctx.fillRect(ox, oy, k, d.ratio * k);
+        if (d.img) { ctx.imageSmoothingQuality = "high"; ctx.drawImage(d.img, ox, oy, k, d.ratio * k); }
+        board.strokes.doc.forEach((st) => drawStroke(ctx, { ...st, size: Math.max(1.2, st.size * k) }, (x, y) => [ox + x * k, oy + y * k]));
       } else if (board.stage === "screen") {
         const c = $r("rmScreenInk"), v = $r("rmRemote"), ctx = fitInk(c), w = c.clientWidth, h = c.clientHeight;
         const vw = v.videoWidth || w, vh = v.videoHeight || h, k = Math.min(w / vw, h / vh);
@@ -1146,18 +1158,46 @@
       redraw();
     }
     const ro = new ResizeObserver(() => (board.stage === "material" ? fitPage() : redraw()));
-    ro.observe($r("rmBoard")); ro.observe($r("rmVid"));
+    ro.observe($r("rmBoard")); ro.observe($r("rmVid")); ro.observe($r("rmDoc"));
     $r("rmBoard").addEventListener("scroll", () => redrawSoon());
     $r("rmRemote").addEventListener("loadedmetadata", redraw);
     function onBoard(m) {
+      // 同一頁的筆跡訊息才處理（PDF 每頁各自的筆跡）
+      if (m.stage === "doc" && m.t !== "stage" && (!board.doc || m.page !== board.doc.page)) return;
       if (m.t === "stage") {
         board.stage = m.stage;
         board.strokes[m.stage] = m.strokes || [];
-        const material = m.stage === "material";
+        const material = m.stage === "material", doc = m.stage === "doc";
         $r("rmBoard").hidden = !material; $r("rmInk").hidden = !material;
-        $r("rmVid").classList.toggle("tile", material);
+        $r("rmDoc").hidden = !doc;
+        $r("rmVid").classList.toggle("tile", material || doc);
+        if (doc) {
+          // 同一頁重傳（例如重新連線）時保留已經收到的圖
+          const keep = board.doc && board.doc.page === m.page ? board.doc : null;
+          board.doc = { page: m.page, ratio: m.ratio, img: keep?.img || null, view: keep?.view || null, parts: [] };
+          const note = $r("rmDocNote");
+          note.textContent = `${m.title || "教材"}・第 ${m.page + 1} / ${m.pages} 頁${keep?.img ? "" : "（載入中…）"}`;
+          note.hidden = false;
+        } else $r("rmDocNote").hidden = true;
         if (material) { $r("rmTitle").textContent = m.title; $r("rmText").textContent = m.text; fitPage(); }
         else redraw();
+      } else if (m.t === "img") {
+        const d = board.doc;
+        if (!d || m.page !== d.page) return;
+        d.parts[m.i] = m.d;
+        if (d.parts.filter((x) => x != null).length === m.n) {
+          const img = new Image();
+          img.onload = () => {
+            if (board.doc !== d) return;
+            d.img = img;
+            $r("rmDocNote").textContent = $r("rmDocNote").textContent.replace("（載入中…）", "");
+            redraw();
+          };
+          img.src = d.parts.join("");
+          d.parts = [];
+        }
+      } else if (m.t === "view") {
+        if (board.doc && m.page === board.doc.page) { board.doc.view = { x: m.x, y: m.y, w: m.w, h: m.h }; redrawSoon(); }
       } else if (m.t === "start") {
         board.strokes[m.stage].push({ id: m.id, color: m.color, size: m.size, pts: [[m.x, m.y]] });
         if (m.stage === board.stage) redrawSoon();

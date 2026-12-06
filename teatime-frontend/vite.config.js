@@ -1,9 +1,35 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { cpSync, existsSync, readFileSync, statSync } from 'node:fs'
+import { join, normalize } from 'node:path'
+
+// pdf.js 顯示中文 PDF 要用到字型對照表（cmaps）和標準字型：
+// 開發時直接從 node_modules 給，打包時複製到 dist/pdfjs/
+const PDFJS_DIR = join(import.meta.dirname, 'node_modules', 'pdfjs-dist')
+function pdfjsAssets() {
+  return {
+    name: 'pdfjs-assets',
+    configureServer(server) {
+      server.middlewares.use('/pdfjs', (req, res, next) => {
+        const rel = normalize(decodeURIComponent(req.url.split('?')[0])).replace(/^([/\\])+/, '')
+        if (!/^(cmaps|standard_fonts)[/\\]/.test(rel)) return next()
+        const file = join(PDFJS_DIR, rel)
+        if (!existsSync(file) || !statSync(file).isFile()) return next()
+        res.setHeader('Cache-Control', 'max-age=86400')
+        res.end(readFileSync(file))
+      })
+    },
+    closeBundle() {
+      for (const d of ['cmaps', 'standard_fonts']) {
+        cpSync(join(PDFJS_DIR, d), join(import.meta.dirname, 'dist', 'pdfjs', d), { recursive: true })
+      }
+    },
+  }
+}
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), pdfjsAssets()],
   server: {
     proxy: {
       '/api': {

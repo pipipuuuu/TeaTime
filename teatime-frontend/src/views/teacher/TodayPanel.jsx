@@ -99,7 +99,7 @@ function TodayClass({ c, now, reload, onStartClass }) {
                             </a>
                         )}
                         {c.mode === 'offline' && !c.location && <span className="text-xs font-sans text-[#B3B0A6] self-center">沒有填上課地點</span>}
-                        {c.mode === 'online' && <JoinButton cls={c} now={now} onJoin={() => onStartClass(c)} />}
+                        {c.mode === 'online' && <JoinButton cls={c} now={now} onJoin={() => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })} />}
                     </div>
                 )}
             </div>
