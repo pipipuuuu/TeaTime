@@ -384,7 +384,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
                                     <CalendarDays className="w-4 h-4 text-[#8299A8] flex-shrink-0" />
                                     <span className="flex-1 min-w-0 text-sm font-sans">
                                         <span className="block text-[#5D5963] font-medium">{fmtDate(c.start)} {fmtTime(c.start)}–{fmtTime(c.end)}</span>
-                                        <span className="block text-xs text-[#8299A8] truncate">{c.subject}・{c.title}・{c.mode === 'online' ? '線上' : '實體'}</span>
+                                        <span className="block text-xs text-[#8299A8] truncate">{c.subject}・{c.title}・{c.mode === 'online' ? '線上' : `實體${c.location ? `（${c.location}）` : ''}`}</span>
                                     </span>
                                     {c.mode === 'online'
                                         ? <JoinButton cls={c} now={now} className="!py-1 !px-2.5 text-xs flex-shrink-0" onJoin={() => onStartClass({ studentId: s.id, classId: c.id, materialId: c.materialId })} />
@@ -401,6 +401,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
                     server: 'calendar', tool: 'create_class', args,
                     summary: `幫 ${s.name} 新增一堂課，學生的星星助教 APP 會收到上課提醒。`,
                     preview: `${args.subject}・${args.title}\n${classWhen(args.start, args.end)}` +
+                        (args.mode === 'offline' ? `\n實體・${args.location || '（沒填地點）'}` : '\n線上') +
                         (material ? `\n教材：${material.filename}` : ''),
                 })} />
             )}

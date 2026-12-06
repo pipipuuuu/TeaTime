@@ -25,7 +25,7 @@ from typing import Literal, Optional
 from mcp.server.mcpserver import Context, MCPServer
 from sqlalchemy import false
 
-from models import ClassEntity, StudentEntity, TeacherEntity
+from models import ClassEntity, MaterialEntity, StudentEntity, TeacherEntity
 
 from .common import (INVALID_PARAMS, TAIPEI, TIME_CONFLICT, db_session, fail, iso, load_material, meta, parse_time, utcnow)
 from .security import PARENT, STUDENT, TEACHER, ToolGuard, student_of, visible_subjects
@@ -39,16 +39,34 @@ mcp = MCPServer(
 guard = ToolGuard("calendar")
 
 
-def _out(c: ClassEntity, names: dict) -> dict:
+def _out(c: ClassEntity, names: dict, mats: Optional[dict] = None, teacher: bool = False) -> dict:
     # 欄位名稱和前端一樣（camelCase）
-    return {"id": c.id, "studentId": c.student_id, "studentName": names.get(c.student_id),
-            "teacherId": c.teacher_id, "teacherName": names.get(c.teacher_id), "subject": c.subject,
-            "title": c.title or c.subject, "start": iso(c.start_at), "end": iso(c.end_at), "mode": c.mode,
-            "materialId": c.material_id}
+    m = (mats or {}).get(c.material_id)
+    out = {"id": c.id, "studentId": c.student_id, "studentName": names.get(c.student_id),
+           "teacherId": c.teacher_id, "teacherName": names.get(c.teacher_id), "subject": c.subject,
+           "title": c.title or c.subject, "start": iso(c.start_at), "end": iso(c.end_at), "mode": c.mode,
+           "materialId": c.material_id, "materialTitle": m.filename if m else None, "location": c.location}
+    # 雲端教材的連結只給老師（是老師自己雲端的檔案）
+    if teacher and m is not None and m.source == "drive" and m.drive_file_id:
+        out["materialLink"] = f"https://drive.google.com/file/d/{m.drive_file_id}/view"
+    return out
 
 
 def _names(db) -> dict:
     return {**{s.id: s.name for s in db.query(StudentEntity)}, **{t.id: t.name for t in db.query(TeacherEntity)}}
+
+
+def _materials(db, rows) -> dict:
+    """這些課用到的教材（material_id → 教材），用來顯示教材名稱"""
+    ids = set()
+    for c in rows:
+        try:
+            ids.add(uuid.UUID(str(c.material_id)))
+        except ValueError:
+            pass
+    if not ids:
+        return {}
+    return {str(m.id): m for m in db.query(MaterialEntity).filter(MaterialEntity.id.in_(ids))}
 
 
 # 【第 9 週 P20–P22 情境式授權】依「呼叫的人是誰」決定能查哪些課
@@ -79,16 +97,19 @@ def list_classes(date_from: str, date_to: str, ctx: Context, student_id: Optiona
         rows = (_scope(db, actor, student_id)
                 .filter(ClassEntity.start_at >= start, ClassEntity.start_at <= end)
                 .order_by(ClassEntity.start_at).all())
-        classes = [_out(c, names) for c in rows]
+        mats = _materials(db, rows)
+        classes = [_out(c, names, mats, actor.role == "teacher") for c in rows]
     return {"classes": classes, **meta("calendar", google_synced=False, total=len(classes))}
 
 
 # 【第 9 週 P24、第 6 週 P9】寫入型 Tool：approval=True，老師沒按核准就會被 security.py 擋下（-32003）
 @guard.tool(mcp, roles=TEACHER, approval=True, read_only=False, idempotent=False)
 def create_class(student_id: str, subject: str, start: str, end: str, ctx: Context, title: str = "",
-                 mode: Literal["online", "offline"] = "online", material_id: Optional[str] = None) -> dict:
+                 mode: Literal["online", "offline"] = "online", material_id: Optional[str] = None,
+                 location: str = "") -> dict:
     """新增一堂課。時間和老師自己其他的課重疊會失敗（錯誤碼 -32010），請先用 list_classes 查空檔。
     material_id 是這堂課要用的教材（教材庫的 id，可省略），上課頁會直接打開這份教材。
+    location 是實體課的上課地點（地址或地點名稱，線上課不用填）。
     這是寫入動作：要先得到老師核准。"""
     with guard.check(ctx) as actor, db_session() as db:
         s, e = parse_time(start, "start"), parse_time(end, "end")
@@ -109,10 +130,11 @@ def create_class(student_id: str, subject: str, start: str, end: str, ctx: Conte
         if material_id:
             load_material(db, material_id)  # 找不到教材會丟 NOT_FOUND
         c = ClassEntity(id="c" + uuid.uuid4().hex[:10], teacher_id=actor.id, student_id=student_id, subject=subject,
-                        title=title or subject, start_at=s, end_at=e, mode=mode, material_id=material_id or None)
+                        title=title or subject, start_at=s, end_at=e, mode=mode, material_id=material_id or None,
+                        location=(location.strip()[:200] or None) if mode == "offline" else None)
         db.add(c)
         db.commit()
-        return {"class": _out(c, names), **meta("calendar")}
+        return {"class": _out(c, names, _materials(db, [c]), True), **meta("calendar")}
 
 
 # 給星星助教做上課提醒：學生看得到所有老師的課
@@ -128,7 +150,8 @@ def get_upcoming_reminders(ctx: Context, student_id: Optional[str] = None, withi
         rows = (_scope(db, actor, student_id)
                 .filter(ClassEntity.start_at >= now, ClassEntity.start_at <= now + timedelta(hours=within_hours))
                 .order_by(ClassEntity.start_at).all())
-        return {"reminders": [_out(c, names) for c in rows], **meta("calendar")}
+        mats = _materials(db, rows)
+        return {"reminders": [_out(c, names, mats) for c in rows], **meta("calendar")}
 
 
 # 【第 5 週 P11–P13 Resource】用 URI 範本 calendar://week/{teacher_id} 讀資料（resources/read）

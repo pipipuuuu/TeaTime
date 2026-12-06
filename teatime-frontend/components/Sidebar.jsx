@@ -3,8 +3,7 @@
 // 這是什麼：老師端左邊的選單（可以收合）。
 // ======================================================================
 import { useState, useEffect } from 'react';
-import { Database, UploadCloud, Layout, Settings, ChevronDown, Sliders, BookOpen, CalendarDays, Users, Bot, Smartphone, ExternalLink, PanelLeftClose, PanelLeftOpen, FileDown } from 'lucide-react';
-import { STAR_TUTOR_URL } from '../src/views/LoginView.jsx';
+import { Database, UploadCloud, Layout, Settings, ChevronDown, Sliders, BookOpen, CalendarDays, Users, Bot, PanelLeftClose, PanelLeftOpen, FileDown } from 'lucide-react';
 
 const LS_KEY = 'teatime_export_settings';
 
@@ -214,15 +213,10 @@ export default function Sidebar({ currentView, setCurrentView, collapsed = false
             </nav>
             </div>
 
-            {/* 星星助教固定在最下面，不跟著收合 */}
+            {/* 個人檔案固定在最下面，不跟著收合 */}
             <div className={`flex-shrink-0 border-t border-[#E8E6E1] py-3 ${collapsed ? 'px-2' : 'px-4'}`}>
-                <a href={STAR_TUTOR_URL} target="_blank" rel="noreferrer" title={collapsed ? '開啟星星助教 APP（學生端）' : undefined}
-                   className={`flex items-center gap-2 py-2 rounded-lg text-xs font-sans text-[#8299A8] border border-dashed border-[#B3B0A6] hover:bg-[#F4F4F1] ${collapsed ? 'justify-center' : 'px-4'}`}>
-                    <Smartphone className="w-4 h-4" />
-                    {!collapsed && <>開啟星星助教 APP（學生端）<ExternalLink className="w-3 h-3 ml-auto" /></>}
-                </a>
                 <button onClick={() => setCurrentView('profile')} title={collapsed ? '個人檔案' : undefined} aria-label={collapsed ? '個人檔案' : undefined}
-                        className={`mt-2 w-full flex items-center rounded-lg transition-all duration-300 text-left ${collapsed ? 'justify-center py-2.5' : 'space-x-3 px-4 py-2.5'} ${
+                        className={`w-full flex items-center rounded-lg transition-all duration-300 text-left ${collapsed ? 'justify-center py-2.5' : 'space-x-3 px-4 py-2.5'} ${
                             currentView === 'profile' ? 'bg-[#8299A8] text-white shadow-[0_0_10px_rgba(130,153,168,0.4)]' : 'text-[#5D5963] hover:bg-[#F4F4F1]'}`}>
                     <Settings className="w-5 h-5 flex-shrink-0" />
                     {!collapsed && <span className="font-sans font-medium tracking-wide text-sm">個人檔案</span>}

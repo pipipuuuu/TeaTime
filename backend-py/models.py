@@ -137,6 +137,7 @@ class ClassEntity(Base):
     end_at = Column(DateTime, nullable=False)
     mode = Column(String(10), default="online")
     material_id = Column(String(40), nullable=True)
+    location = Column(String(200), nullable=True)  # 實體課的上課地點
     created_at = Column(DateTime, default=datetime.now)
 
 

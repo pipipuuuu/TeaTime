@@ -3,9 +3,9 @@
 // 這是什麼：「新增課程」表單（科目、日期時間、長度、上課方式、教材）。送出後由 StudentsView 呼叫 calendar/create_class。
 // ======================================================================
 import { useEffect, useState } from 'react';
-import { AlertTriangle, BookOpen, Upload, Loader } from 'lucide-react';
+import { AlertTriangle, BookOpen, Cloud, Loader, MapPin } from 'lucide-react';
 import { Btn, fmtTime } from './ui.jsx';
-import { fetchBusy, freeBusyConnected, loadCalendarStatus } from '../../auth/google.js';
+import { fetchBusy, freeBusyConnected, loadCalendarStatus, pickDriveFiles } from '../../auth/google.js';
 import { MaterialService } from '../../../services/api.js';
 import { coreSubject } from '../../subjects.js';
 
@@ -14,26 +14,30 @@ const toDateInput = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSta
 // 幫某一位學生排一堂課（在「管理學生」的學生資料裡用）
 export default function NewClassForm({ student, onCancel, onSubmit }) {
     const subjects = student.subjects?.length ? student.subjects : ['數學', '國文', '社會', '英文'];
-    const [f, setF] = useState({ subject: subjects[0], title: '', date: toDateInput(new Date()), time: '19:00', minutes: 90, mode: 'online' });
+    // 實體課的地點：預設帶上次幫這位學生填的地點
+    const placeKey = `teatime_class_location_${student.id}`;
+    const [f, setF] = useState(() => ({ subject: subjects[0], title: '', date: toDateInput(new Date()), time: '19:00', minutes: 90, mode: 'online',
+                                         location: localStorage.getItem(placeKey) || '' }));
     const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
-    // 這堂課要用的教材：從教材庫選，或直接上傳一份新的（上傳後也會放進教材庫）
+    // 這堂課要用的教材：從教材庫選，或從 Google 雲端選一份新的（也會放進教材庫）。
+    // 不直接上傳檔案：教材內容不存在 TeaTime，只記雲端檔案 ID，用的時候由老師的瀏覽器去雲端讀。
     const [materials, setMaterials] = useState([]);
     const [materialId, setMaterialId] = useState('');
     const [upload, setUpload] = useState({ busy: false, error: '' });
     useEffect(() => { MaterialService.listMaterials().then(setMaterials).catch(() => setMaterials([])); }, []);
-    const uploadFile = async (e) => {
-        const file = e.target.files?.[0];
-        e.target.value = '';
-        if (!file) return;
+    const pickFromDrive = async () => {
         setUpload({ busy: true, error: '' });
         try {
-            const m = await MaterialService.uploadMaterial(file, f.subject, student.grade || '');
-            setMaterials(list => [m, ...list]);
-            setMaterialId(String(m.id));
+            const [file] = await pickDriveFiles();
+            if (file) {
+                const m = await MaterialService.addDriveMaterial(file, f.subject, student.grade || '');
+                setMaterials(list => [m, ...list.filter(x => x.id !== m.id)]);
+                setMaterialId(String(m.id));
+            }
             setUpload({ busy: false, error: '' });
         } catch (err) {
-            setUpload({ busy: false, error: err.message || '上傳失敗，請再試一次' });
+            setUpload({ busy: false, error: err.message || '從雲端選取失敗，請再試一次' });
         }
     };
     // 只先列這堂課科目的教材（教材的科目從檔名自動判斷）；其他科目的放在下面
@@ -58,7 +62,10 @@ export default function NewClassForm({ student, onCancel, onSubmit }) {
         e.preventDefault();
         const start = startOf();
         const end = endOf();
+        const location = f.mode === 'offline' ? f.location.trim() : '';
+        if (location) localStorage.setItem(placeKey, location);
         onSubmit({ student_id: student.id, subject: f.subject, title: f.title || f.subject, start: start.toISOString(), end: end.toISOString(), mode: f.mode,
+                   ...(location && { location }),
                    ...(materialId && { material_id: materialId }) }, materials.find(m => String(m.id) === materialId));
     };
     const input = 'w-full border border-[#B3B0A6] rounded-lg px-3 py-2 font-sans text-sm focus:outline-none focus:border-[#8299A8]';
@@ -78,6 +85,15 @@ export default function NewClassForm({ student, onCancel, onSubmit }) {
                         </select>
                     </label>
                 </div>
+                {f.mode === 'offline' && (
+                    <label className="block text-xs font-sans text-[#8299A8]">上課地點
+                        <div className="relative">
+                            <MapPin className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#B3B0A6]" />
+                            <input className={`${input} pl-8`} value={f.location} onChange={set('location')} required maxLength={200}
+                                   placeholder="例如：學生家（新北市新莊區中正路 510 號）" />
+                        </div>
+                    </label>
+                )}
                 <label className="block text-xs font-sans text-[#8299A8]">主題
                     <input className={input} value={f.title} onChange={set('title')} placeholder="例如：一元一次方程式" />
                 </label>
@@ -99,14 +115,14 @@ export default function NewClassForm({ student, onCancel, onSubmit }) {
                                 </optgroup>
                             )}
                         </select>
-                        <label className={`flex items-center gap-1 px-3 rounded-lg border border-[#B3B0A6] text-[#5D5963] text-xs whitespace-nowrap cursor-pointer hover:bg-[#F4F4F1] ${upload.busy ? 'opacity-50 pointer-events-none' : ''}`}>
-                            {upload.busy ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                            {upload.busy ? '上傳中…' : '上傳新教材'}
-                            <input type="file" accept=".pdf,.docx,.doc,.txt,.md" className="hidden" onChange={uploadFile} />
-                        </label>
+                        <button type="button" onClick={pickFromDrive} disabled={upload.busy} title="從你的 Google 雲端選一份，也會加進教材庫"
+                                className="flex items-center gap-1 px-3 rounded-lg border border-[#B3B0A6] text-[#5D5963] text-xs whitespace-nowrap hover:bg-[#F4F4F1] disabled:opacity-50">
+                            {upload.busy ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <Cloud className="w-3.5 h-3.5" />}
+                            {upload.busy ? '選取中…' : '從雲端選'}
+                        </button>
                     </div>
                     {upload.error && <div className="text-[#BA8781] mt-1">{upload.error}</div>}
-                    {sameSubject.length === 0 && !upload.error && <div className="text-[#B3B0A6] mt-1 flex items-center gap-1"><BookOpen className="w-3 h-3" />教材庫還沒有{f.subject}的教材，可以到教材庫匯入，或直接上傳一份</div>}
+                    {sameSubject.length === 0 && !upload.error && <div className="text-[#B3B0A6] mt-1 flex items-center gap-1"><BookOpen className="w-3 h-3" />教材庫還沒有{f.subject}的教材，可以按「從雲端選」加一份</div>}
                 </div>
                 {clash.length > 0 ? (
                     <div className="flex items-start gap-1.5 text-xs font-sans text-[#9A6B2F] bg-[#E5D298]/30 rounded-lg px-3 py-2">

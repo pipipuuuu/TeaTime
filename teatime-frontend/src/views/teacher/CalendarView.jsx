@@ -5,7 +5,7 @@
 // 用到的 MCP 工具：calendar/list_classes
 // ======================================================================
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Video, CalendarCheck, MapPin, X, Clock, BookOpen, Lock } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Video, CalendarCheck, MapPin, X, Clock, BookOpen, Lock, ExternalLink, Sun } from 'lucide-react';
 import { connectFreeBusy, disconnectFreeBusy, fetchBusy, freeBusyConnected, loadCalendarStatus } from '../../auth/google.js';
 import { useTool } from '../../mcp/useTool.js';
 import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, fmtTime, JoinButton, useNow } from './ui.jsx';
@@ -14,6 +14,36 @@ const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 // 線上課是藍色、實體課是紅色
 export const MODE_COLOR = { online: '#5B7FA6', offline: '#C0605A' };
 const colorOf = (c) => MODE_COLOR[c.mode === 'offline' ? 'offline' : 'online'];
+
+// 這堂課用的教材：雲端教材可以直接點開；沒有就寫「沒有」
+export function MaterialLine({ c }) {
+    const label = c.materialId ? (c.materialTitle || '教材已刪除') : '沒有';
+    return (
+        <span className="flex items-center gap-1 min-w-0">
+            <BookOpen className="w-3.5 h-3.5 flex-shrink-0" />教材：
+            {c.materialLink ? (
+                <a href={c.materialLink} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
+                   className="underline hover:text-[#5D5963] truncate inline-flex items-center gap-0.5" title="在 Google 雲端開啟">
+                    {label}<ExternalLink className="w-3 h-3 flex-shrink-0" />
+                </a>
+            ) : <span className={`truncate ${c.materialId ? '' : 'text-[#B3B0A6]'}`}>{label}</span>}
+        </span>
+    );
+}
+
+// 實體課的地點：點了用 Google 地圖打開
+export function PlaceLine({ c }) {
+    if (c.mode !== 'offline') return <span className="flex items-center gap-1"><Video className="w-3.5 h-3.5" />線上</span>;
+    return (
+        <span className="flex items-center gap-1 min-w-0">
+            <MapPin className="w-3.5 h-3.5 flex-shrink-0" />實體{c.location ? '・' : ''}
+            {c.location && (
+                <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.location)}`} target="_blank" rel="noreferrer"
+                   onClick={e => e.stopPropagation()} className="underline hover:text-[#5D5963] truncate" title="在 Google 地圖開啟">{c.location}</a>
+            )}
+        </span>
+    );
+}
 
 const firstOfMonth = (date) => new Date(date.getFullYear(), date.getMonth(), 1);
 const dayKey = (d) => d.toDateString();
@@ -69,6 +99,13 @@ export default function CalendarView({ onStartClass }) {
     }, [data]);
 
     const todayKey = dayKey(new Date());
+    // 今日課程：不管月曆翻到哪個月，都看今天的課
+    const todayRange = useMemo(() => {
+        const d = new Date(); d.setHours(0, 0, 0, 0);
+        const e = new Date(d); e.setDate(e.getDate() + 1);
+        return { date_from: d.toISOString(), date_to: e.toISOString() };
+    }, []);
+    const today = useTool('calendar', 'list_classes', todayRange);
     const shiftMonth = (n) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
 
     const disconnectGoogle = async () => {
@@ -117,6 +154,9 @@ export default function CalendarView({ onStartClass }) {
                     <button onClick={() => setNotice(null)} className="text-[#B3B0A6]"><X className="w-4 h-4" /></button>
                 </div>
             )}
+
+            <TodayClasses data={today.data} loading={today.loading} error={today.error}
+                          onStartClass={(c) => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId })} />
 
             <div className="morandi-card p-3 sm:p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -186,6 +226,53 @@ export default function CalendarView({ onStartClass }) {
     );
 }
 
+// 行事曆最上面：今天的課，每堂寫出用的教材，線上課到時間可以直接上課
+function TodayClasses({ data, loading, error, onStartClass }) {
+    const now = useNow();
+    const list = data?.classes || [];
+    return (
+        <div className="morandi-card p-4 mb-4">
+            <div className="flex items-center justify-between mb-3">
+                <div className="font-bold text-[#5D5963] flex items-center gap-1.5">
+                    <Sun className="w-4 h-4 text-[#C9A96E]" />今日課程
+                    <span className="text-xs font-sans font-normal text-[#8299A8]">{new Date().toLocaleDateString('zh-TW', { month: 'long', day: 'numeric', weekday: 'short' })}</span>
+                </div>
+                {list.length > 0 && <span className="text-xs font-sans text-[#8299A8]">共 {list.length} 堂</span>}
+            </div>
+            <ErrorBox error={error} />
+            {loading && !data ? <Loading /> : list.length === 0 ? (
+                <div className="text-sm font-sans text-[#B3B0A6] py-2">今天沒有課</div>
+            ) : (
+                <div className="grid gap-2 sm:grid-cols-2">
+                    {list.map(c => {
+                        const ended = new Date(c.end) < now;
+                        return (
+                            <div key={c.id} className={`flex rounded-lg border border-[#E8E6E1] overflow-hidden ${ended ? 'opacity-60' : ''}`}>
+                                <div className="w-1.5 flex-shrink-0" style={{ backgroundColor: colorOf(c) }} />
+                                <div className="flex-1 min-w-0 p-3 space-y-1">
+                                    <div className="flex items-center gap-2">
+                                        <span className="font-bold text-[#5D5963] tabular-nums whitespace-nowrap">{fmtTime(c.start)}–{fmtTime(c.end)}</span>
+                                        <span className="text-xs font-sans rounded-full px-2 py-0.5 text-white flex-shrink-0" style={{ backgroundColor: colorOf(c) }}>{c.subject}</span>
+                                        {ended && <span className="text-xs font-sans text-[#B3B0A6] flex-shrink-0">已結束</span>}
+                                    </div>
+                                    <div className="text-sm font-sans text-[#5D5963] truncate"><b>{c.studentName}</b>・{c.title}</div>
+                                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-sans text-[#8299A8]">
+                                        <PlaceLine c={c} />
+                                        <MaterialLine c={c} />
+                                    </div>
+                                    {c.mode === 'online' && !ended && (
+                                        <div className="flex justify-end pt-1"><JoinButton cls={c} now={now} onJoin={() => onStartClass(c)} /></div>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+        </div>
+    );
+}
+
 // 點某一天：列出這天每堂課的詳細資料，按「上課」才進視訊頁面
 // 點某一天跳出的視窗：那天的課＋忙碌時段
 function DayDetail({ day, classes, busy, onClose, onStartClass }) {
@@ -224,11 +311,8 @@ function DayDetail({ day, classes, busy, onClose, onStartClass }) {
                                     <div className="text-sm font-sans text-[#5D5963]">{c.title}</div>
                                     <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-sans text-[#8299A8]">
                                         <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{fmtTime(c.start)} – {fmtTime(c.end)}</span>
-                                        <span className="flex items-center gap-1">
-                                            {c.mode === 'online' ? <Video className="w-3.5 h-3.5" /> : <MapPin className="w-3.5 h-3.5" />}
-                                            {c.mode === 'online' ? '線上' : '實體'}
-                                        </span>
-                                        {c.materialId && <span className="flex items-center gap-1"><BookOpen className="w-3.5 h-3.5" />已連結教材</span>}
+                                        <PlaceLine c={c} />
+                                        <MaterialLine c={c} />
                                     </div>
                                     {c.mode === 'online' && (
                                         <div className="flex justify-end pt-1">

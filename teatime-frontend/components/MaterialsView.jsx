@@ -1,11 +1,11 @@
 // ======================================================================
 // 檔案：teatime-frontend/components/MaterialsView.jsx
-// 這是什麼：「教材庫」頁：上傳教材、從 Google 雲端匯入、改科目年級、刪除。
+// 這是什麼：「教材庫」頁：從 Google 雲端匯入（不直接上傳，教材內容不存在 TeaTime）、依科目／年級篩選、改科目年級、刪除。
 //          這裡的教材就是 library MCP server 查得到的那些（AI 出題、上課、發布作業都從這裡選）。
 // 對應課程（PPT）：【第 12 週 P10、P15】RAG 的知識來源：上傳的和雲端的教材，對 AI 來說都用同一個 MCP 介面讀
 // ======================================================================
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { UploadCloud, Trash2, BookOpen, FileText, Loader, ChevronDown, ChevronUp, Cloud, Lock, ExternalLink } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { Trash2, BookOpen, FileText, Loader, ChevronDown, ChevronUp, Cloud, Lock, ExternalLink } from 'lucide-react';
 import { MaterialService } from '../services/api.js';
 import { pickDriveFiles } from '../src/auth/google.js';
 import { CORE_SUBJECTS, coreSubject } from '../src/subjects.js';
@@ -109,18 +109,25 @@ function MaterialCard({ mat, onDelete, expanded, onToggle, onChange }) {
     );
 }
 
+function Chip({ label, n, active, onClick }) {
+    return (
+        <button onClick={onClick} disabled={!n && !active}
+                className={`px-3 py-1 rounded-full text-xs font-sans border transition-colors ${active ? 'bg-[#8299A8] border-[#8299A8] text-white'
+                    : n ? 'border-[#B3B0A6] text-[#5D5963] bg-white hover:bg-[#F4F4F1]' : 'border-[#E8E6E1] text-[#D5D2CA] bg-white cursor-not-allowed'}`}>
+            {label}（{n}）
+        </button>
+    );
+}
+
 export default function MaterialsView() {
     const [materials, setMaterials] = useState([]);
     const [loading, setLoading]     = useState(true);
-    const [uploading, setUploading] = useState(false);
     const [error, setError]         = useState('');
     const [expandedId, setExpandedId] = useState(null);
-    const [dragOver, setDragOver]   = useState(false);
 
     const [subject, setSubject] = useState('');
     const [grade, setGrade]     = useState('');
 
-    const fileRef = useRef(null);
 
     // 從 Google 雲端匯入：打開 Google 的檔案選擇器，選好的檔案只把檔名和檔案 ID 記進教材庫
     const [importing, setImporting] = useState(false);
@@ -153,31 +160,6 @@ export default function MaterialsView() {
 
     useEffect(() => { load(); }, [load]);
 
-    const handleFiles = useCallback(async (files) => {
-        const file = files[0];
-        if (!file) return;
-        const ext = file.name.split('.').pop().toLowerCase();
-        if (!['pdf', 'docx', 'txt', 'md'].includes(ext)) {
-            setError('僅支援 PDF、DOCX、TXT、MD 格式');
-            return;
-        }
-        setUploading(true);
-        setError('');
-        try {
-            const mat = await MaterialService.uploadMaterial(file, subject, grade);
-            setMaterials(prev => [mat, ...prev]);
-        } catch (e) {
-            setError(e.message);
-        } finally {
-            setUploading(false);
-        }
-    }, [subject, grade]);
-
-    const onDrop = useCallback((e) => {
-        e.preventDefault();
-        setDragOver(false);
-        handleFiles(e.dataTransfer.files);
-    }, [handleFiles]);
 
     const handleChange = async (id, patch) => {
         try {
@@ -187,9 +169,12 @@ export default function MaterialsView() {
             setError(e.message);
         }
     };
-    // 清單上方的科目篩選
+    // 清單上方的科目、年級篩選（兩個可以一起用）
     const [filter, setFilter] = useState(null);
-    const shown = filter ? materials.filter(m => (filter === '未分類' ? !m.subject : coreSubject(m.subject) === filter)) : materials;
+    const [gradeFilter, setGradeFilter] = useState(null);
+    const bySubject = (m, s) => (s === null ? true : s === '未分類' ? !m.subject : coreSubject(m.subject) === s);
+    const byGrade = (m, g) => (g === null ? true : g === '未分類' ? !m.grade : m.grade === g);
+    const shown = materials.filter(m => bySubject(m, filter) && byGrade(m, gradeFilter));
 
     const handleDelete = async (id) => {
         if (!window.confirm('確定要刪除這份教材嗎？')) return;
@@ -205,7 +190,7 @@ export default function MaterialsView() {
         <div className="max-w-3xl mx-auto space-y-6">
             <div>
                 <h2 className="text-xl font-bold text-[#5D5963] font-sans tracking-wide">教材庫</h2>
-                <p className="text-sm text-[#B3B0A6] font-sans mt-1">從 Google 雲端匯入或直接上傳課本、講義，出題、上課和 AI 助教都可以直接選取使用。</p>
+                <p className="text-sm text-[#B3B0A6] font-sans mt-1">從 Google 雲端匯入課本、講義，出題、上課和 AI 助教都可以直接選取使用。檔案留在你的雲端，TeaTime 不保存教材內容。</p>
             </div>
 
             {/* 上傳區 */}
@@ -240,7 +225,7 @@ export default function MaterialsView() {
                 {/* 從 Google 雲端匯入（建議）：檔案留在老師自己的雲端 */}
                 <div className="rounded-xl border border-[#5B7FA6]/30 bg-[#5B7FA6]/5 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
                     <div className="flex-1 min-w-0">
-                        <p className="text-sm text-[#5D5963] font-sans font-medium flex items-center gap-1.5"><Cloud className="w-4 h-4 text-[#5B7FA6]" />從 Google 雲端匯入（建議）</p>
+                        <p className="text-sm text-[#5D5963] font-sans font-medium flex items-center gap-1.5"><Cloud className="w-4 h-4 text-[#5B7FA6]" />從 Google 雲端匯入</p>
                         <p className="text-xs text-[#8299A8] font-sans mt-1 flex items-start gap-1">
                             <Lock className="w-3 h-3 flex-shrink-0 mt-0.5" />
                             檔案留在你的雲端硬碟，TeaTime 只讀得到你在選擇器裡親手選的檔案，看不到其他東西。支援 PDF、Word、Google 文件。
@@ -253,38 +238,6 @@ export default function MaterialsView() {
                     </button>
                 </div>
 
-                <div className="flex items-center gap-3 text-xs text-[#B3B0A6] font-sans">
-                    <span className="flex-1 border-t border-[#E8E6E1]" />或直接上傳（內容會存在 TeaTime）<span className="flex-1 border-t border-[#E8E6E1]" />
-                </div>
-
-                <div
-                    onDragOver={e => { e.preventDefault(); setDragOver(true); }}
-                    onDragLeave={() => setDragOver(false)}
-                    onDrop={onDrop}
-                    onClick={() => !uploading && fileRef.current?.click()}
-                    className={`border-2 border-dashed rounded-xl p-8 flex flex-col items-center gap-3 cursor-pointer transition-colors ${
-                        dragOver ? 'border-[#8299A8] bg-[#8299A8]/5' : 'border-[#B3B0A6] hover:border-[#8299A8] hover:bg-[#F4F4F1]'
-                    } ${uploading ? 'pointer-events-none opacity-60' : ''}`}
-                >
-                    {uploading ? (
-                        <Loader className="w-8 h-8 text-[#8299A8] animate-spin" />
-                    ) : (
-                        <UploadCloud className="w-8 h-8 text-[#B3B0A6]" />
-                    )}
-                    <div className="text-center">
-                        <p className="text-sm text-[#5D5963] font-sans font-medium">
-                            {uploading ? '上傳中…' : '拖放檔案到這裡，或點擊選取'}
-                        </p>
-                        <p className="text-xs text-[#B3B0A6] font-sans mt-0.5">支援 PDF、DOCX、TXT、MD，最大 20 MB</p>
-                    </div>
-                </div>
-                <input
-                    ref={fileRef}
-                    type="file"
-                    accept=".pdf,.docx,.txt,.md"
-                    className="hidden"
-                    onChange={e => handleFiles(e.target.files)}
-                />
 
                 {error && (
                     <p className="text-sm text-red-500 font-sans">{error}</p>
@@ -295,16 +248,21 @@ export default function MaterialsView() {
             <div className="space-y-3">
                 {materials.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-sans text-[#8299A8] w-8">科目</span>
                         {[null, ...SUBJECT_OPTIONS, '未分類'].map(s => {
-                            const n = s === null ? materials.length : s === '未分類' ? materials.filter(m => !m.subject).length : materials.filter(m => coreSubject(m.subject) === s).length;
+                            const n = materials.filter(m => bySubject(m, s) && byGrade(m, gradeFilter)).length;
                             if (s === '未分類' && !n) return null;
-                            return (
-                                <button key={s || 'all'} onClick={() => setFilter(s)} disabled={!n}
-                                        className={`px-3 py-1 rounded-full text-xs font-sans border transition-colors ${filter === s ? 'bg-[#8299A8] border-[#8299A8] text-white'
-                                            : n ? 'border-[#B3B0A6] text-[#5D5963] bg-white hover:bg-[#F4F4F1]' : 'border-[#E8E6E1] text-[#D5D2CA] bg-white cursor-not-allowed'}`}>
-                                    {s || '全部'}（{n}）
-                                </button>
-                            );
+                            return <Chip key={s || 'all'} label={s || '全部'} n={n} active={filter === s} onClick={() => setFilter(s)} />;
+                        })}
+                    </div>
+                )}
+                {materials.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-sans text-[#8299A8] w-8">年級</span>
+                        {[null, ...GRADE_OPTIONS, '未分類'].map(g => {
+                            const n = materials.filter(m => byGrade(m, g) && bySubject(m, filter)).length;
+                            if (g === '未分類' && !n) return null;
+                            return <Chip key={g || 'all'} label={g || '全部'} n={n} active={gradeFilter === g} onClick={() => setGradeFilter(g)} />;
                         })}
                         <span className="text-[11px] font-sans text-[#B3B0A6]">科目和年級會從檔名自動判斷，判斷錯了可以直接在卡片上改</span>
                     </div>
@@ -313,10 +271,12 @@ export default function MaterialsView() {
                     <div className="flex justify-center py-12">
                         <Loader className="w-6 h-6 text-[#8299A8] animate-spin" />
                     </div>
+                ) : materials.length > 0 && shown.length === 0 ? (
+                    <p className="text-sm text-[#B3B0A6] font-sans text-center py-8">沒有符合的教材</p>
                 ) : materials.length === 0 ? (
                     <div className="flex flex-col items-center gap-3 py-16 text-center">
                         <BookOpen className="w-10 h-10 text-[#B3B0A6]" />
-                        <p className="text-sm text-[#B3B0A6] font-sans">還沒有教材，上傳第一份吧！</p>
+                        <p className="text-sm text-[#B3B0A6] font-sans">還沒有教材，從 Google 雲端匯入第一份吧！</p>
                     </div>
                 ) : (
                     shown.map(mat => (
