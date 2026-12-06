@@ -18,6 +18,7 @@
 時間：參數和回傳都用 ISO 8601（可以帶時區，例如 2026-12-03T19:00:00+08:00），資料庫存 UTC。
 誰看得到哪些課：老師看自己開的課；學生和家長只看得到那位學生的課（所有老師的都看得到）。
 """
+import re
 import uuid
 from datetime import datetime, timedelta
 from typing import Literal, Optional
@@ -27,7 +28,7 @@ from sqlalchemy import false
 
 from models import ClassEntity, MaterialEntity, StudentEntity, TeacherEntity
 
-from .common import (INVALID_PARAMS, TAIPEI, TIME_CONFLICT, db_session, fail, iso, load_material, meta, parse_time, utcnow)
+from .common import (INVALID_PARAMS, NOT_FOUND, SAME_DAY_CLASS, TAIPEI, TIME_CONFLICT, db_session, fail, iso, load_material, meta, parse_time, to_taipei, utcnow)
 from .security import PARENT, STUDENT, TEACHER, ToolGuard, student_of, visible_subjects
 
 # 【第 6 週 P44】建立 MCP Server。instructions 會在連線（initialize）時交給 client，告訴 AI 這些工具該怎麼搭配使用
@@ -42,10 +43,15 @@ guard = ToolGuard("calendar")
 def _out(c: ClassEntity, names: dict, mats: Optional[dict] = None, teacher: bool = False) -> dict:
     # 欄位名稱和前端一樣（camelCase）
     m = (mats or {}).get(c.material_id)
+    s, e = to_taipei(c.start_at), to_taipei(c.end_at)
     out = {"id": c.id, "studentId": c.student_id, "studentName": names.get(c.student_id),
            "teacherId": c.teacher_id, "teacherName": names.get(c.teacher_id), "subject": c.subject,
-           "title": c.title or c.subject, "start": iso(c.start_at), "end": iso(c.end_at), "mode": c.mode,
-           "materialId": c.material_id, "materialTitle": m.filename if m else None, "location": c.location}
+           "title": c.title or c.subject, "start": iso(c.start_at), "end": iso(c.end_at),
+           # start/end 是 UTC；給人（和 AI）看的台灣時間另外寫一份，AI 才不會把 09:00Z 當成早上九點
+           "timeTaipei": f"{s.month}/{s.day}（{'一二三四五六日'[s.weekday()]}）{s:%H:%M}–{e:%H:%M}", "mode": c.mode,
+           "materialId": c.material_id, "materialTitle": m.filename if m else None, "location": c.location,
+           "noMaterial": bool(c.no_material) and not c.material_id,
+           "isNew": c.student_seen is False}  # 學生還沒看過的新課（星星助教首頁會通知）
     # 雲端教材的連結只給老師（是老師自己雲端的檔案）
     if teacher and m is not None and m.source == "drive" and m.drive_file_id:
         out["materialLink"] = f"https://drive.google.com/file/d/{m.drive_file_id}/view"
@@ -87,10 +93,17 @@ def _scope(db, actor, student_id: Optional[str]):
 
 # 【第 5 週 P7–P9】Tool：唯讀，查一段時間的課。函式的參數型別會自動變成 tools/list 裡的 inputSchema
 @guard.tool(mcp, roles=TEACHER + STUDENT + PARENT)
-def list_classes(date_from: str, date_to: str, ctx: Context, student_id: Optional[str] = None) -> dict:
-    """列出一段時間內開始的課程（依時間排序），可用學生篩選。date_from、date_to 用 ISO 8601。"""
+def list_classes(date_from: str, date_to: str, ctx: Context, student_id: Optional[str] = None,
+                 include_google_busy: bool = False, ask_time: Optional[str] = None, ask_minutes: int = 90) -> dict:
+    """列出一段時間內開始的課程（依時間排序），可用學生篩選。date_from、date_to 用 ISO 8601。
+    include_google_busy=true（老師）：一起回傳老師 Google 日曆這段時間的忙碌時段 googleBusy（只有時間，沒有行程內容），
+    以及 blocked：這段時間老師要避開的所有時段（已排的課＋Google 日曆有事），用台灣時間寫好。
+    老師問「某天幾點可不可以排」：ask_time 填那個時間（24 小時制，例如 15:00），ask_minutes 填上多久（沒講就 90），
+    回傳的 askedTime.free 就是能不能排、askedTime.conflicts 是撞到哪些時段，直接照這個回答。"""
     with guard.check(ctx) as actor, db_session() as db:
         start, end = parse_time(date_from, "date_from"), parse_time(date_to, "date_to")
+        if len(str(date_to).strip()) == 10:  # 只給日期（2026-12-12）：date_to 算到那天結束
+            end += timedelta(days=1) - timedelta(seconds=1)
         if end < start:
             raise fail(INVALID_PARAMS, "date_to 要晚於 date_from")
         names = _names(db)
@@ -99,17 +112,64 @@ def list_classes(date_from: str, date_to: str, ctx: Context, student_id: Optiona
                 .order_by(ClassEntity.start_at).all())
         mats = _materials(db, rows)
         classes = [_out(c, names, mats, actor.role == "teacher") for c in rows]
-    return {"classes": classes, **meta("calendar", google_synced=False, total=len(classes))}
+    extra = {}
+    if include_google_busy and actor.role == "teacher":
+        gb = _google_busy(actor.id, start, end)
+        spans = [(parse_time(c["start"], "start"), parse_time(c["end"], "end"), f"{c['studentName']}的{c['subject']}課") for c in classes]
+        spans += [(parse_time(b["start"], "start"), parse_time(b["end"], "end"), "Google 日曆有事") for b in (gb if isinstance(gb, list) else [])]
+        spans.sort()
+        fmt = lambda s, e, what: f"{to_taipei(s).month}/{to_taipei(s).day} {to_taipei(s):%H:%M}–{to_taipei(e):%H:%M} {what}"
+        extra = {"googleBusy": gb, "blocked": [fmt(*x) for x in spans]}
+        checked = ("TeaTime 的課和 Google 日曆" if isinstance(gb, list)
+                   else "只看了 TeaTime 的課（沒有連接 Google 日曆）" if gb is None else "只看了 TeaTime 的課（讀不到 Google 日曆）")
+        extra["summary"] = (("要避開：" + "；".join(extra["blocked"]) + "，其他時間都可以排") if spans else "這段時間都有空") + f"（{checked}）"
+        if ask_time:  # 程式算好「那個時間能不能排」，不讓 AI 自己比時間（容易算錯）
+            m = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))?\s*", ask_time)
+            if not m or int(m.group(1)) > 23:
+                raise fail(INVALID_PARAMS, f"ask_time 要是 24 小時制的時間，例如 15:00：{ask_time}")
+            day = to_taipei(start).date()
+            a_s = parse_time(f"{day}T{int(m.group(1)):02d}:{m.group(2) or '00'}:00+08:00", "ask_time")
+            a_e = a_s + timedelta(minutes=max(15, min(int(ask_minutes or 90), 360)))
+            hit = [fmt(*x) for x in spans if x[0] < a_e and x[1] > a_s]
+            extra["askedTime"] = {"time": f"{day.month}/{day.day} {to_taipei(a_s):%H:%M}–{to_taipei(a_e):%H:%M}",
+                                  "free": not hit, "conflicts": hit}
+            t = extra["askedTime"]["time"]
+            extra["askedTime"]["answer"] = (f"{t} 不能排：撞到 " + "、".join(hit) if hit else f"{t} 可以排（查了{checked}）")
+            if not hit and isinstance(gb, dict):  # 讀不到 Google 日曆：不能說「可以排」
+                extra["askedTime"].update(free=None, answer=f"{t} TeaTime 沒有課，但讀不到 Google 日曆，請老師自己確認那時候有沒有事")
+    return {"classes": classes, **extra, **meta("calendar", google_synced=False, total=len(classes))}
+
+
+def _google_busy(teacher_id: str, start: datetime, end: datetime):
+    """老師 Google 日曆的忙碌時段（台灣時間）。沒連接回 None；連不到 Google 回錯誤說明（不擋排課）。"""
+    from routers import google_calendar as gc  # 用後端加密保存的授權；只有時間，看不到行程內容
+    if not gc.is_linked(teacher_id):
+        return None
+    try:
+        busy = gc.fetch_busy(teacher_id, start, end)
+    except Exception as e:
+        return {"error": getattr(e, "detail", None) or str(e)}
+    out = []
+    for b in busy:
+        s, e = parse_time(b["start"], "start"), parse_time(b["end"], "end")
+        out.append({"start": iso(s), "end": iso(e),
+                    "timeTaipei": f"{to_taipei(s):%m/%d %H:%M}–{to_taipei(e):%H:%M}"})
+    return out
 
 
 # 【第 9 週 P24、第 6 週 P9】寫入型 Tool：approval=True，老師沒按核准就會被 security.py 擋下（-32003）
 @guard.tool(mcp, roles=TEACHER, approval=True, read_only=False, idempotent=False)
 def create_class(student_id: str, subject: str, start: str, end: str, ctx: Context, title: str = "",
                  mode: Literal["online", "offline"] = "online", material_id: Optional[str] = None,
-                 location: str = "") -> dict:
+                 location: str = "", no_material: bool = False, allow_same_day: bool = False,
+                 allow_google_busy: bool = False) -> dict:
     """新增一堂課。時間和老師自己其他的課重疊會失敗（錯誤碼 -32010），請先用 list_classes 查空檔。
     material_id 是這堂課要用的教材（教材庫的 id，可省略），上課頁會直接打開這份教材。
     location 是實體課的上課地點（地址或地點名稱，線上課不用填）。
+    no_material=true 表示這堂課不用教材（例如螢幕分享、口頭講解），之後不會再提醒老師選教材。
+    這位學生那天已經有你的課會失敗（錯誤碼 -32011）：直接告訴老師那天已經有排課（什麼時間、什麼課），不要換時間重排。
+    老師 Google 日曆那段時間是「忙碌」也會失敗（錯誤碼 -32010）：告訴老師那時候有事，請老師換時間。
+    allow_same_day、allow_google_busy 只給 TeaTime 的排課頁面用（老師在頁面上看過提醒、按確認後），AI 助理不要用。
     這是寫入動作：要先得到老師核准。"""
     with guard.check(ctx) as actor, db_session() as db:
         s, e = parse_time(start, "start"), parse_time(end, "end")
@@ -127,14 +187,66 @@ def create_class(student_id: str, subject: str, start: str, end: str, ctx: Conte
         if clash:
             raise fail(TIME_CONFLICT, f"時間和「{clash.title}」（{names.get(clash.student_id)}）重疊",
                        "換一個時段，或先用 list_classes 查空檔")
+        # 同一位學生同一天（台灣時間）已經有這位老師的課：多半是重複排課，先停下來讓老師確認
+        if not allow_same_day:
+            day = to_taipei(s).date()
+            same = [c for c in db.query(ClassEntity).filter(ClassEntity.teacher_id == actor.id, ClassEntity.student_id == student_id,
+                                                            ClassEntity.start_at > s - timedelta(days=1), ClassEntity.start_at < s + timedelta(days=1))
+                    if to_taipei(c.start_at).date() == day]
+            if same:
+                c = same[0]
+                when = f"{day.month}/{day.day}（{'一二三四五六日'[day.weekday()]}）"
+                raise fail(SAME_DAY_CLASS,
+                           f"{names.get(student_id)} {when}已經有排課了：{to_taipei(c.start_at):%H:%M}–{to_taipei(c.end_at):%H:%M} {c.subject}・{c.title or c.subject}",
+                           "不要再排：告訴老師那天已經有課；老師真的要同一天再加一堂，請老師到「管理學生」的學生頁面按「新增課程」")
+        # 老師的 Google 日曆這段時間忙碌（私人行程）：AI 排課時擋下；頁面上老師看過提醒才會帶 allow_google_busy
+        if not allow_google_busy:
+            busy = _google_busy(actor.id, s, e)
+            if isinstance(busy, list) and busy:
+                raise fail(TIME_CONFLICT, f"你的 Google 日曆這段時間是忙碌（{'、'.join(b['timeTaipei'] for b in busy)}）",
+                           "不要排：告訴老師那時候 Google 日曆有事，請老師換一個時間")
         if material_id:
             load_material(db, material_id)  # 找不到教材會丟 NOT_FOUND
         c = ClassEntity(id="c" + uuid.uuid4().hex[:10], teacher_id=actor.id, student_id=student_id, subject=subject,
                         title=title or subject, start_at=s, end_at=e, mode=mode, material_id=material_id or None,
-                        location=(location.strip()[:200] or None) if mode == "offline" else None)
+                        no_material=bool(no_material and not material_id),
+                        location=(location.strip()[:200] or None) if mode == "offline" else None,
+                        student_seen=False)  # 學生的星星助教會跳「老師幫你排了新的課」
         db.add(c)
         db.commit()
         return {"class": _out(c, names, _materials(db, [c]), True), **meta("calendar")}
+
+
+# 星星助教：學生按「知道了」，新課程通知就不再出現
+@guard.tool(mcp, roles=STUDENT, read_only=False, idempotent=True)
+def mark_classes_seen(class_ids: list[str], ctx: Context) -> dict:
+    """學生看過新排的課（星星助教首頁的通知按「知道了」）。只會改到自己的課。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        me = student_of(db, actor)
+        n = 0
+        if me and class_ids:
+            for c in db.query(ClassEntity).filter(ClassEntity.id.in_(class_ids[:100]), ClassEntity.student_id == me.id):
+                c.student_seen, n = True, n + 1
+            db.commit()
+        return {"marked": n, **meta("calendar")}
+
+
+# 首頁「今日課程」用：還沒選教材的課，老師可以直接補選，或標成「不用教材」
+# 只改這堂課要打開哪份教材，不影響學生，所以不用核准（第 9 週 P24：風險低的動作不必每次都問）
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
+def set_class_material(class_id: str, ctx: Context, material_id: Optional[str] = None, no_material: bool = False) -> dict:
+    """設定一堂課要用的教材：給 material_id 就用那份教材；no_material=true 表示這堂不用教材（例如螢幕分享）。
+    只能改自己的課。兩個都不給就是清掉（之後會再提醒選教材）。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        c = db.get(ClassEntity, class_id)
+        if not c or c.teacher_id != actor.id:
+            raise fail(NOT_FOUND, f"找不到課程 {class_id}", "先用 list_classes 查課程 ID")
+        if material_id:
+            load_material(db, material_id)  # 找不到教材會丟 NOT_FOUND
+        c.material_id = material_id or None
+        c.no_material = bool(no_material and not material_id)
+        db.commit()
+        return {"class": _out(c, _names(db), _materials(db, [c]), True), **meta("calendar")}
 
 
 # 給星星助教做上課提醒：學生看得到所有老師的課

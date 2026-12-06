@@ -92,6 +92,9 @@ class StudentEntity(Base):
     account = Column(String(200), nullable=True, index=True)
     parent_name = Column(String(50), nullable=True)
     parent_line_linked = Column(Boolean, default=False)
+    parent_line_user_id = Column(String(64), nullable=True)  # 家長綁定後的 LINE userId（傳訊息用）
+    line_bind_code = Column(String(10), nullable=True)       # 老師產生的綁定碼，家長在 LINE 輸入
+    line_bind_expires = Column(DateTime, nullable=True)      # 綁定碼到期時間（UTC）
     note = Column(Text, nullable=True)
 
 
@@ -138,7 +141,10 @@ class ClassEntity(Base):
     mode = Column(String(10), default="online")
     material_id = Column(String(40), nullable=True)
     location = Column(String(200), nullable=True)  # 實體課的上課地點
+    no_material = Column(Boolean, default=False)  # 老師排課時選「不用教材」（例如螢幕分享），今日課程就不提醒選教材
     created_at = Column(DateTime, default=datetime.now)
+    # 老師排課後學生看過「新課程通知」沒：False＝還沒看（星星助教首頁會出現通知）；舊資料是 NULL，當成看過
+    student_seen = Column(Boolean, nullable=True)
 
 
 class AttemptEntity(Base):

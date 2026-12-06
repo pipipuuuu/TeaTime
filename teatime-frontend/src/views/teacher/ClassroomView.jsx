@@ -6,6 +6,7 @@
 //   records/get_student_profile（學生資料）
 //   library/search_materials、get_material（從教材庫打開教材）
 // 視訊本身用 WebRTC，不是 MCP（MCP 適合「工具和資料」，不適合即時影音串流）。
+// 按「確定下課」後，會用這堂課的教材＋備忘錄寫的教學重點，在背景產生課後複習草稿（homework/drafts.js），老師審過才發布。
 // ======================================================================
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MonitorUp, BookOpen, Loader2, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Lasso, Trash2 } from 'lucide-react';
@@ -14,6 +15,7 @@ import { useTool } from '../../mcp/useTool.js';
 import { MaterialService } from '../../../services/api.js';
 import { driveReady } from '../../auth/google.js';
 import { ErrorBox, Btn } from './ui.jsx';
+import { createDraftAfterClass } from '../../homework/drafts.js';
 
 // 上課視訊頁。
 // 畫面主要顯示「教材」或「老師分享的畫面」。
@@ -69,7 +71,7 @@ function startSession(classId, studentId) {
 }
 
 // ---- 主畫面：教材／分享畫面＋畫筆＋視訊＋下課備忘錄 ----
-export default function ClassroomView({ studentId, classId, materialId, onExit }) {
+export default function ClassroomView({ studentId, classId, materialId, noMaterial = false, onExit }) {
     const profile = useTool('records', 'get_student_profile', { student_id: studentId });
     const mats = useTool('library', 'search_materials', { query: '*' });
 
@@ -323,8 +325,9 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
     useEffect(() => {
         // 課表指定的教材還在教材庫裡就用它，不然用第一份（課程還沒指定教材時 materialId 是空的）
         const list = mats.data?.materials;
+        if (noMaterial && !materialId) return; // 排課時選了「不用教材」：不要自動打開第一份教材
         if (!matId && list?.length) setMatId((list.find(m => m.id === materialId) || list[0]).id);
-    }, [mats.data, matId, materialId]);
+    }, [mats.data, matId, materialId, noMaterial]);
 
     // 讀教材。Google 雲端的教材後端讀不到內容，由瀏覽器用老師的授權從雲端讀；
     // 還沒授權時不能自己跳授權視窗（瀏覽器會擋），先停在 needDrive 等老師按按鈕（clicked=true）
@@ -401,7 +404,15 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
             screenStream?.getTracks().forEach(t => t.stop());
             camStream?.getTracks().forEach(t => t.stop());
             micStream?.getTracks().forEach(t => t.stop());
-            setSummary(r);
+            setSummary({ ...r, draftFocus: note.trim() });
+            // 下課就在背景出課後複習草稿（不用等），老師之後在「管理學生 → 課後作業」檢查再發布
+            const id = material?.material_id || matId;
+            const meta = mats.data?.materials?.find(m => m.id === id);
+            createDraftAfterClass({
+                studentId, studentName, sessionId: session.id, classId,
+                subject: meta?.subject || profile.data?.student?.subjects?.[0] || '數學',
+                focus: note, materialId: id, materialTitle: material?.title || meta?.title, materialText: material?.text,
+            });
         } catch (e) { setError(e); }
     };
 
@@ -414,7 +425,12 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
             <div className="h-full flex items-center justify-center p-6">
                 <div className="morandi-card p-6 max-w-sm w-full text-center">
                     <div className="text-xl font-bold text-[#5D5963] mb-2">下課了</div>
-                    <p className="text-sm font-sans text-[#8299A8] mb-4">和 {studentName} 上了 {summary.minutes} 分鐘，已記錄到學習紀錄。</p>
+                    <p className="text-sm font-sans text-[#8299A8] mb-3">和 {studentName} 上了 {summary.minutes} 分鐘，已記錄到學習紀錄。</p>
+                    <p className={`text-xs font-sans rounded-lg px-3 py-2 mb-4 text-left ${summary.draftFocus ? 'bg-[#9CB39E]/15 text-[#5D5963]' : 'bg-[#BA8781]/10 text-[#BA8781]'}`}>
+                        {summary.draftFocus
+                            ? '系統正在依今天的教材和教學重點出課後複習，約 30 秒後會出現在「管理學生 → 課後作業」，請檢查後再發布。'
+                            : '這堂課沒有寫教學重點，所以沒有自動出課後複習。可以到「管理學生 → 課後作業」補寫重點再出題。'}
+                    </p>
                     <Btn onClick={onExit} className="w-full">回到管理學生</Btn>
                 </div>
             </div>
@@ -479,7 +495,7 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
                                 onPointerDown={onPenDown} onPointerMove={onPenMove} onPointerUp={onPenUp} onPointerCancel={onPenUp} />
                         </div>
                     ) : <MaterialPlaceholder state={matState} hasMaterials={!!mats.data?.materials?.length} loadingList={mats.loading}
-                                             onLoad={() => loadMaterial(matId, true)} />}
+                                             onLoad={() => loadMaterial(matId, true)} noMaterial={noMaterial && !matId} />}
                 </div>
 
                 {/* 右側：鏡頭 */}
@@ -503,7 +519,7 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
                         )}
                         <span className="absolute bottom-1 left-2 text-[11px] font-sans text-white/80">{studentName}{peerState === 'connected' && '・已連線'}</span>
                     </div>
-                    <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="上課備註（下課時一起存）"
+                    <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="今天的教學重點（下課後會用來自動出課後複習）"
                               className="hidden md:block w-full flex-1 min-h-20 bg-white/10 rounded-lg p-2 text-xs font-sans text-white placeholder-white/40 focus:outline-none" />
                 </div>
             </div>
@@ -543,7 +559,7 @@ export default function ClassroomView({ studentId, classId, materialId, onExit }
 }
 
 // 教材還沒顯示時，主畫面說明現在的狀況
-function MaterialPlaceholder({ state, hasMaterials, loadingList, onLoad }) {
+function MaterialPlaceholder({ state, hasMaterials, loadingList, onLoad, noMaterial }) {
     const box = 'max-w-sm text-center font-sans space-y-3 px-4';
     if (state.status === 'loading') return (
         <div className={`${box} text-white/70 text-sm`}>
@@ -565,6 +581,7 @@ function MaterialPlaceholder({ state, hasMaterials, loadingList, onLoad }) {
             <Btn variant="ghost" onClick={onLoad} className="mx-auto">再試一次</Btn>
         </div>
     );
+    if (noMaterial) return <span className="text-white/60 text-sm font-sans text-center px-4">這堂課設定不用教材：按下面的「分享畫面」開始上課，需要的話也可以在右上角選一份教材</span>;
     if (loadingList) return <Loader2 className="w-6 h-6 animate-spin text-white/50" />;
     return <span className="text-white/50 text-sm font-sans">{hasMaterials ? '請在右上角選擇教材' : '教材庫還沒有教材，請先到「教材庫」上傳或從 Google 雲端匯入'}</span>;
 }

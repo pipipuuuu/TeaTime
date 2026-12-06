@@ -17,10 +17,10 @@ const colorOf = (c) => MODE_COLOR[c.mode === 'offline' ? 'offline' : 'online'];
 
 // 這堂課用的教材：雲端教材可以直接點開；沒有就寫「沒有」
 export function MaterialLine({ c }) {
-    const label = c.materialId ? (c.materialTitle || '教材已刪除') : '沒有';
+    const label = c.materialId ? (c.materialTitle || '教材已刪除') : c.noMaterial ? '不用（螢幕分享／口頭講解）' : '沒有';
     return (
         <span className="flex items-center gap-1 min-w-0">
-            <BookOpen className="w-3.5 h-3.5 flex-shrink-0" />教材：
+            <BookOpen className="w-3.5 h-3.5 flex-shrink-0" /><span className="whitespace-nowrap flex-shrink-0">教材：</span>
             {c.materialLink ? (
                 <a href={c.materialLink} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
                    className="underline hover:text-[#5D5963] truncate inline-flex items-center gap-0.5" title="在 Google 雲端開啟">
@@ -156,7 +156,7 @@ export default function CalendarView({ onStartClass }) {
             )}
 
             <TodayClasses data={today.data} loading={today.loading} error={today.error}
-                          onStartClass={(c) => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId })} />
+                          onStartClass={(c) => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })} />
 
             <div className="morandi-card p-3 sm:p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -218,7 +218,7 @@ export default function CalendarView({ onStartClass }) {
                     classes={byDay[dayKey(openDay)] || []}
                     busy={busyByDay[dayKey(openDay)] || []}
                     onClose={() => setOpenDay(null)}
-                    onStartClass={(c) => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId })}
+                    onStartClass={(c) => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })}
                 />
             )}
 

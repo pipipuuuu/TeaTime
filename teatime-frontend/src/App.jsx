@@ -68,7 +68,8 @@ const FULL_BLEED = ['editor', 'template', 'classroom', 'assistant'];
 function App() {
     const [user, setUser] = useState(loadUser);
 
-    const [currentView, setCurrentView] = useState('calendar');
+    // 首頁是 AI 助理：一打開就由助理告訴老師今天要做什麼
+    const [currentView, setCurrentView] = useState('assistant');
     const [editorExamIds, setEditorExamIds] = useState([]);
     const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
     // 桌機的側欄可以收起來，記住老師上次的選擇
@@ -97,7 +98,7 @@ function App() {
         setActor(actorOf(normalized));
         try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(normalized)); } catch { /* 無痕模式 */ }
         setUser(normalized);
-        setCurrentView('calendar');
+        setCurrentView('assistant');
     };
     const logout = () => {
         forgetGoogleTokens(); // 撤銷這個分頁連接過的 Google 日曆、雲端授權，下一位登入的人用不到
@@ -216,7 +217,7 @@ function App() {
                     {currentView === 'calendar' && <CalendarView onStartClass={startClass} />}
                     {currentView === 'profile' && <ProfileView user={user} reminder={reminder} onReminderChange={changeReminder} onLogin={login} onLogout={logout} />}
                     {currentView === 'students' && <StudentsView initialSelected={studentFocus} onStartClass={startClass} onDraftReport={draftReport} teacherName={user.name} />}
-                    {currentView === 'assistant' && <AssistantView />}
+                    {currentView === 'assistant' && <AssistantView onStartClass={startClass} onNavigate={handleNavigation} />}
                     {currentView === 'parents' && <ParentNotifyView initialStudentId={reportStudent} onBack={backToStudent} />}
                     {currentView === 'materials' && (
                         <MaterialsView />

@@ -19,6 +19,7 @@ import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, ApprovalDialog
 import NewClassForm from './NewClassForm.jsx';
 import { HomeworkPublish, HomeworkHistory } from './HomeworkPanel.jsx';
 import { assignmentsOf, submissionOf, statusOf, STATUS } from '../../homework/store.js';
+import { draftsOf, deleteDraft, DRAFT_STATUS, DRAFTS_EVENT } from '../../homework/drafts.js';
 
 const TREND = {
     up: { icon: TrendingUp, text: '進步中', color: '#9CB39E' },
@@ -61,6 +62,47 @@ function parentGuide(invite) {
 
 // 上方搜尋，下方每位學生一張卡片；點卡片才進入學生資料
 // ---- 主畫面：學生名單＋右邊詳細資料 ----
+// 家長 LINE 綁定：產生 6 位數綁定碼，老師把說明文字傳給家長；家長加官方帳號、輸入綁定碼就綁好了（webhook 在後端 routers/line.py）
+function LineBind({ s }) {
+    const [res, setRes] = useState(null);
+    const [state, setState] = useState({ busy: false, error: '', copied: false });
+    const make = async () => {
+        setState({ busy: true, error: '', copied: false });
+        try {
+            setRes(await callTool('notify', 'create_line_bind_code', { student_id: s.id }));
+            setState({ busy: false, error: '', copied: false });
+        } catch (e) {
+            setState({ busy: false, error: e.message || '產生失敗，請再試一次', copied: false });
+        }
+    };
+    const copy = async () => {
+        await navigator.clipboard.writeText(res.guide);
+        setState(st => ({ ...st, copied: true }));
+    };
+    return (
+        <div className="grid grid-cols-[4rem_1fr] gap-2 items-start text-sm font-sans">
+            <span className="text-[#8299A8] pt-1.5">LINE</span>
+            <div className="space-y-2">
+                <Btn variant="ghost" className="!py-1 !px-2.5 text-xs" onClick={make} disabled={state.busy}>
+                    <MessageCircle className="w-3.5 h-3.5" />{state.busy ? '產生中…' : res ? '重新產生綁定碼' : s.parent.lineReal ? '重新綁定家長 LINE' : '產生 LINE 綁定碼'}
+                </Btn>
+                {state.error && <div className="text-xs text-[#BA8781]">{state.error}</div>}
+                {res && (
+                    <div className="rounded-lg bg-[#F4F4F1] p-3 space-y-2">
+                        <div className="text-xs text-[#8299A8]">綁定碼（7 天內有效）</div>
+                        <div className="text-2xl font-bold tracking-[0.3em] text-[#5D5963]">{res.code}</div>
+                        <pre className="whitespace-pre-wrap text-xs text-[#5D5963] font-sans">{res.guide}</pre>
+                        <Btn variant="ghost" className="!py-1 !px-2.5 text-xs" onClick={copy}>
+                            {state.copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}{state.copied ? '已複製' : '複製給家長'}
+                        </Btn>
+                        {!res.lineConfigured && <div className="text-[11px] text-[#9A6B2F]">後端還沒設定 LINE 金鑰（backend-py/.env），家長綁好前訊息不會真的送出。</div>}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
 export default function StudentsView({ initialSelected = null, onStartClass, onDraftReport, teacherName = '老師' }) {
     const list = useTool('records', 'list_students', {});
     const [selected, setSelected] = useState(initialSelected);
@@ -314,10 +356,11 @@ function ProfileCard({ s, linked, privacy, onDraftReport }) {
                 </div>
                 <div className={row}><span className="text-[#8299A8] pt-1.5">家長</span>
                     <span className="flex flex-wrap items-center gap-2">
-                        <span className="text-[#5D5963]">{s.parent.name}<span className="text-xs text-[#B3B0A6] ml-1">（{s.parent.lineLinked ? '已綁定 LINE' : '尚未綁定 LINE'}）</span></span>
+                        <span className="text-[#5D5963]">{s.parent.name}<span className="text-xs text-[#B3B0A6] ml-1">（{s.parent.lineReal ? '已綁定 LINE' : s.parent.lineLinked ? '已綁定 LINE（示範）' : '尚未綁定 LINE'}）</span></span>
                         {linked && <Btn variant="ghost" className="!py-1 !px-2.5 text-xs" onClick={onDraftReport}><MessageCircle className="w-3.5 h-3.5" />家長報告</Btn>}
                     </span>
                 </div>
+                {linked && <LineBind s={s} />}
             </div>
             {privacy && (
                 <div className="mt-4 flex items-center gap-1 text-[11px] font-sans text-[#B3B0A6]">
@@ -352,8 +395,9 @@ function ScheduleCard({ s, linked, onStartClass }) {
         const req = approval;
         setApproval(null);
         try {
-            await callTool('calendar', 'create_class', req.args, { approved: true });
-            setNotice({ ok: true, text: '已新增課程，學生的星星助教會收到上課提醒' });
+            // 表單上已經提醒過 Google 日曆撞時間，老師還是按了核准，所以帶 allow_google_busy
+            await callTool('calendar', 'create_class', { ...req.args, allow_google_busy: true }, { approved: true });
+            setNotice({ ok: true, text: '已新增課程，學生的星星助教會收到新課程通知' });
             setForm(false);
             upcoming.reload();
         } catch (e) { setNotice({ error: e }); }
@@ -387,7 +431,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
                                         <span className="block text-xs text-[#8299A8] truncate">{c.subject}・{c.title}・{c.mode === 'online' ? '線上' : `實體${c.location ? `（${c.location}）` : ''}`}</span>
                                     </span>
                                     {c.mode === 'online'
-                                        ? <JoinButton cls={c} now={now} className="!py-1 !px-2.5 text-xs flex-shrink-0" onJoin={() => onStartClass({ studentId: s.id, classId: c.id, materialId: c.materialId })} />
+                                        ? <JoinButton cls={c} now={now} className="!py-1 !px-2.5 text-xs flex-shrink-0" onJoin={() => onStartClass({ studentId: s.id, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })} />
                                         : <MapPin className="w-4 h-4 text-[#B3B0A6]" />}
                                 </li>
                             ))}
@@ -402,7 +446,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
                     summary: `幫 ${s.name} 新增一堂課，學生的星星助教 APP 會收到上課提醒。`,
                     preview: `${args.subject}・${args.title}\n${classWhen(args.start, args.end)}` +
                         (args.mode === 'offline' ? `\n實體・${args.location || '（沒填地點）'}` : '\n線上') +
-                        (material ? `\n教材：${material.filename}` : ''),
+                        (material ? `\n教材：${material.filename}` : args.no_material ? '\n教材：不用（螢幕分享／口頭講解）' : ''),
                 })} />
             )}
             <ApprovalDialog request={approval} onApprove={create} onCancel={() => setApproval(null)} />
@@ -517,16 +561,51 @@ function AiAnalysisBlock({ s }) {
 // 課後作業：這位學生的作業（存在 tutor2.assignments，和星星助教同一個網址所以讀得到；每份作業記著發給哪位學生）
 // 卡片：課後作業
 function HomeworkCard({ s }) {
-    const [open, setOpen] = useState(null); // 'new' | 'history'
+    const [open, setOpen] = useState(null); // { type: 'new' | 'history', draft? }
     const [notice, setNotice] = useState('');
     const [, refresh] = useState(0);
     const close = () => { setOpen(null); refresh(n => n + 1); }; // 關掉時重新讀一次，剛發布的作業就會出現
+    // 下課後在背景出題的草稿：出好、失敗時都會發 DRAFTS_EVENT，收到就重畫
+    useEffect(() => {
+        const on = () => refresh(n => n + 1);
+        window.addEventListener(DRAFTS_EVENT, on);
+        window.addEventListener('storage', on); // 另一個分頁（例如上課頁）改了草稿
+        return () => { window.removeEventListener(DRAFTS_EVENT, on); window.removeEventListener('storage', on); };
+    }, []);
     const now = Date.now();
     const list = assignmentsOf(s.id).slice(0, 5).map(a => ({ a, sub: submissionOf(a.id), status: statusOf(a, now) }));
+    const drafts = draftsOf(s.id);
     return (
         <div className="morandi-card p-5">
-            <CardTitle right={<Btn className="!py-1.5 text-xs" onClick={() => { setNotice(''); setOpen('new'); }}><Plus className="w-3.5 h-3.5" />發布新作業</Btn>}>課後作業</CardTitle>
+            <CardTitle right={<Btn className="!py-1.5 text-xs" onClick={() => { setNotice(''); setOpen({ type: 'new' }); }}><Plus className="w-3.5 h-3.5" />發布新作業</Btn>}>課後作業</CardTitle>
             {notice && <div className="text-sm font-sans rounded-lg px-3 py-2 mb-3 bg-[#9CB39E]/10 border border-[#9CB39E]/40 text-[#5D5963]">{notice}</div>}
+            {drafts.length > 0 && (
+                <div className="mb-3 space-y-2">
+                    <div className="text-xs font-sans text-[#8299A8]">待確認的課後複習（下課後系統自動出的，檢查過才會發給 {s.name}）</div>
+                    {drafts.map(d => (
+                        <div key={d.id} className="flex items-center gap-3 rounded-lg border border-dashed border-[#E5D298] bg-[#E5D298]/10 px-3 py-2">
+                            <Sparkles className="w-4 h-4 text-[#9A6B2F] flex-shrink-0" />
+                            <span className="flex-1 min-w-0 text-sm font-sans">
+                                <span className="block text-[#5D5963] font-medium truncate">{d.subject}｜{d.title || d.fileName || '課後複習'}</span>
+                                <span className="block text-xs text-[#8299A8] truncate">
+                                    {fmtDate(new Date(d.createdAt).toISOString())} {fmtTime(new Date(d.createdAt).toISOString())} 下課
+                                    {d.status === 'ready' && `・${d.questions.length} 題`}
+                                    {d.status === 'needFocus' && '・這堂課沒寫教學重點，補寫後才能出題'}
+                                    {d.status === 'error' && `・${d.error}`}
+                                </span>
+                            </span>
+                            <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${DRAFT_STATUS[d.status][1]}`}>{DRAFT_STATUS[d.status][0]}</span>
+                            {d.status !== 'generating' && (
+                                <Btn className="!py-1 text-xs flex-shrink-0" onClick={() => { setNotice(''); setOpen({ type: 'new', draft: d }); }}>
+                                    {d.status === 'ready' ? '檢查並發布' : '補寫並出題'}
+                                </Btn>
+                            )}
+                            <button onClick={() => { if (window.confirm('刪除這份草稿？學生不會看到它。')) deleteDraft(d.id); }}
+                                    aria-label="刪除草稿" className="text-[#B3B0A6] hover:text-[#BA8781] flex-shrink-0"><X className="w-4 h-4" /></button>
+                        </div>
+                    ))}
+                </div>
+            )}
             {list.length === 0 ? (
                 <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">還沒有發布過作業給 {s.name}</div>
             ) : (
@@ -548,20 +627,20 @@ function HomeworkCard({ s }) {
             )}
             {list.length > 0 && (
                 <div className="flex justify-end mt-3">
-                    <button onClick={() => setOpen('history')} className="text-xs font-sans text-[#8299A8] hover:underline">看全部發布紀錄</button>
+                    <button onClick={() => setOpen({ type: 'history' })} className="text-xs font-sans text-[#8299A8] hover:underline">看全部發布紀錄</button>
                 </div>
             )}
             {open && (
                 <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-2 sm:p-6" onClick={close}>
                     <div className="morandi-card w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
                         <div className="flex items-center justify-between px-4 py-3 border-b border-[#E8E6E1] flex-shrink-0">
-                            <div className="font-bold text-[#5D5963]">{open === 'history' ? `${s.name} 的發布紀錄` : `發布作業給 ${s.name}`}</div>
+                            <div className="font-bold text-[#5D5963]">{open.type === 'history' ? `${s.name} 的發布紀錄` : open.draft ? `檢查課後複習（給 ${s.name}）` : `發布作業給 ${s.name}`}</div>
                             <button onClick={close} aria-label="關閉" className="text-[#B3B0A6] hover:text-[#5D5963]"><X className="w-5 h-5" /></button>
                         </div>
                         <div className="flex-1 min-h-0 overflow-auto p-4 bg-[#F4F4F1]">
-                            {open === 'history'
+                            {open.type === 'history'
                                 ? <HomeworkHistory student={s} />
-                                : <HomeworkPublish student={s} onPublished={(a) => { close(); setNotice(`已發布「${a.title}」給 ${s.name}，會在開放時間出現在他的星星助教。`); }} />}
+                                : <HomeworkPublish key={open.draft?.id || 'new'} student={s} draft={open.draft || null} onPublished={(a) => { close(); setNotice(`已發布「${a.title}」給 ${s.name}，會在開放時間出現在他的星星助教。`); }} />}
                         </div>
                     </div>
                 </div>

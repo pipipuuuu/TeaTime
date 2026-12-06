@@ -5,11 +5,28 @@
 # ======================================================================
 import json
 import re
+from difflib import SequenceMatcher
 from typing import Dict
 from dataclasses import dataclass
 
 VALID_SINGLE = {"A", "B", "C", "D"}
 VALID_OPTION_LETTERS = {"A", "B", "C", "D", "E"}
+
+
+def _flat_stem(text: str) -> str:
+    return re.sub(r"\s", "", text or "").replace("－", "-").replace("＋", "+")
+
+
+def similar_stem(a: str, b: str) -> bool:
+    """兩個題幹是不是在考同一件事：文字相似度夠高，或算式裡的數字完全一樣（換句話問同一題）。
+    出題存題庫前（exam_service）和 questions MCP 的重複題檢查都用這一條。"""
+    fa, fb = re.sub(r"[\W_]", "", _flat_stem(a)), re.sub(r"[\W_]", "", _flat_stem(b))
+    if not fa or not fb:
+        return False
+    if SequenceMatcher(None, fa, fb).ratio() >= 0.75:
+        return True
+    na, nb = re.findall(r"\d+", _flat_stem(a)), re.findall(r"\d+", _flat_stem(b))
+    return len(na) >= 2 and sorted(na) == sorted(nb)
 
 
 @dataclass

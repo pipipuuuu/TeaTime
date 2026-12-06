@@ -12,6 +12,9 @@ import { coreSubject } from '../../subjects.js';
 const toDateInput = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // 幫某一位學生排一堂課（在「管理學生」的學生資料裡用）
+// 「不用教材」的選項：送出時變成 no_material=true，首頁就不會一直提醒選教材
+const NO_MATERIAL = '__none__';
+
 export default function NewClassForm({ student, onCancel, onSubmit }) {
     const subjects = student.subjects?.length ? student.subjects : ['數學', '國文', '社會', '英文'];
     // 實體課的地點：預設帶上次幫這位學生填的地點
@@ -66,7 +69,8 @@ export default function NewClassForm({ student, onCancel, onSubmit }) {
         if (location) localStorage.setItem(placeKey, location);
         onSubmit({ student_id: student.id, subject: f.subject, title: f.title || f.subject, start: start.toISOString(), end: end.toISOString(), mode: f.mode,
                    ...(location && { location }),
-                   ...(materialId && { material_id: materialId }) }, materials.find(m => String(m.id) === materialId));
+                   ...(materialId === NO_MATERIAL ? { no_material: true } : materialId && { material_id: materialId }) },
+                 materials.find(m => String(m.id) === materialId));
     };
     const input = 'w-full border border-[#B3B0A6] rounded-lg px-3 py-2 font-sans text-sm focus:outline-none focus:border-[#8299A8]';
     return (
@@ -105,7 +109,8 @@ export default function NewClassForm({ student, onCancel, onSubmit }) {
                 <div className="text-xs font-sans text-[#8299A8]">教材（上課時會直接打開）
                     <div className="flex gap-2 mt-1">
                         <select className={`${input} flex-1 min-w-0`} value={materialId} onChange={e => setMaterialId(e.target.value)}>
-                            <option value="">— 先不指定 —</option>
+                            <option value="">— 先不指定（今天的課會提醒你選）—</option>
+                            <option value={NO_MATERIAL}>這堂不用教材（螢幕分享／口頭講解）</option>
                             <optgroup label={`${f.subject}的教材`}>
                                 {sameSubject.map(m => <option key={m.id} value={String(m.id)}>{m.filename}{m.grade ? `［${m.grade}］` : ''}</option>)}
                             </optgroup>

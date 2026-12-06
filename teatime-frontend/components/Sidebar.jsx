@@ -36,10 +36,10 @@ export default function Sidebar({ currentView, setCurrentView, collapsed = false
     // 老師端：上面是新的「教學管理」，下面是原本的「出題工具」
     const navGroups = [
         { title: '教學管理', items: [
+            { id: 'assistant', icon: Bot,           label: 'AI 助理',    desc: '首頁・今天要做的事' },
             { id: 'calendar',  icon: CalendarDays,  label: '行事曆',     desc: '排課・Google 日曆' },
             { id: 'students',  icon: Users,         label: '管理學生',   desc: '成效・開始上課' },
             { id: 'materials', icon: BookOpen,      label: '教材庫',     desc: '管理課本講義' },
-            { id: 'assistant', icon: Bot,           label: 'AI 助理',    desc: 'MCP 工具・稽核' },
         ]},
         { title: '出題工具', collapsible: true, items: [
             { id: 'upload',    icon: UploadCloud,   label: '智能出題',   desc: 'AI 命題' },

@@ -188,13 +188,22 @@ def _rfc3339(dt: datetime) -> str:
 def busy(req: BusyReq, x_teatime_session: str | None = Header(default=None)):
     """這段時間老師的 Google 日曆哪些時段忙碌：[{ start, end }]，只有時間，沒有行程內容。"""
     who = _teacher(x_teatime_session)
-    token = _access_token(who["id"])
+    return {"busy": fetch_busy(who["id"], req.timeMin, req.timeMax)}
+
+
+def is_linked(teacher_id: str) -> bool:
+    return _link(teacher_id) is not None
+
+
+def fetch_busy(teacher_id: str, time_min: datetime, time_max: datetime) -> list:
+    """老師 Google 日曆在這段時間的忙碌時段 [{start, end}]（UTC）。AI 助理排課時也用這個（calendar_server）。"""
+    token = _access_token(teacher_id)
     r = requests.post("https://www.googleapis.com/calendar/v3/freeBusy",
                       headers={"Authorization": f"Bearer {token}"},
-                      json={"timeMin": _rfc3339(req.timeMin), "timeMax": _rfc3339(req.timeMax), "items": [{"id": "primary"}]},
+                      json={"timeMin": _rfc3339(time_min), "timeMax": _rfc3339(time_max), "items": [{"id": "primary"}]},
                       timeout=TIMEOUT)
     if r.status_code == 401:
-        _access.pop(who["id"], None)
+        _access.pop(teacher_id, None)
         raise HTTPException(409, "Google 日曆的授權過期了，請重新整理頁面")
     if not r.ok:
         err = (r.json() if r.headers.get("content-type", "").startswith("application/json") else {}).get("error", {})
@@ -202,7 +211,7 @@ def busy(req: BusyReq, x_teatime_session: str | None = Header(default=None)):
         if "SERVICE_DISABLED" in reasons or "accessNotConfigured" in reasons:
             raise HTTPException(502, "Google Cloud 專案還沒啟用 Google Calendar API，請到「API 和服務 → 程式庫」啟用")
         raise HTTPException(502, f"讀取 Google 日曆失敗（{r.status_code}）")
-    return {"busy": r.json().get("calendars", {}).get("primary", {}).get("busy", [])}
+    return r.json().get("calendars", {}).get("primary", {}).get("busy", [])
 
 
 # 取消連接：向 Google 撤銷授權＋刪掉資料庫裡的 token

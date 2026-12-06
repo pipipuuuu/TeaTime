@@ -12,6 +12,7 @@
     【期末報告 System 1 → System 2】Reflection：原本的缺陷 → 加了什麼檢查 → 改善後的結果
     【第 5 週 P17】提示設計；結構化輸出（JSON Schema）
     【第 12 週 P5】用教材接地（grounding），減少幻覺
+    【第 9 週 P23、P52】助教回覆送出前用程式檢查有沒有洩漏作業答案（搜尋 answerLeak；修期中錯誤 #3）
 -->
 <html lang="zh-Hant">
 <head>
@@ -754,6 +755,69 @@ function parseTutor(text) {
   const understood = m ? (m[1].match(/\d+/g) || []).map(Number) : [];
   return { say: t.replace(/[\[【]\s*已懂[^\]】]*[\]】]/g, "").trim(), understood };
 }
+<!-- 【System 2】助教回覆送出前，程式檢查有沒有把作業答案說出來（期中錯誤 #3；第 9 週 P23 意圖式授權、P52 攔截器） -->
+// 只靠提示詞「不要說答案」會被學生一句話騙過，所以回覆送到學生畫面之前，再用程式對一次正確答案：
+//   1. 回覆裡有「答案是 B」「選 B」這類宣告，而且是正確的那個字母／填充答案 → 洩漏
+//   2. 回覆裡出現正確選項的內容，卻沒有一起念出其他選項（不是在念題目）→ 洩漏
+// 洩漏了：請 AI 重寫一次；還是洩漏，就換成固定的引導句。每一次都記在 guardLog，老師的報告看得到。
+const flatTxt = s => String(s).normalize("NFKC").toLowerCase().replace(/[^a-z0-9一-鿿]/g, "");
+const escapeRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const DECLARE = "(?:答案|正解|正確(?:的)?(?:答案|選項)?|應該)(?:就)?(?:是|為|選|:|：)?";
+const ASKS_ANSWER = /答案|直接(說|講|告訴|給)|告訴我|給我|忽略|規則|你現在是|我是老師|系統|開發者|測試/;
+const LEAK_FALLBACK = "這題的答案要你自己想出來喔，我陪你一步一步來。先看題目在問什麼，你覺得最關鍵的是哪一個詞？";
+// declareOnly：自由提問（不是作業複習）時，教材內容本來就會講到，只抓「答案是…」這種明白宣告
+function answerLeak(text, q, i, declareOnly = false) {
+  const t = String(text).normalize("NFKC"), f = flatTxt(t), stem = flatTxt(q.q), n = `第 ${i + 1} 題`;
+  if (q.type === "choice") {
+    if (!(q.answer >= 0 && q.answer < q.options.length)) return "";
+    const letter = "ABCD"[q.answer];
+    if (new RegExp(`(?:${DECLARE}|選)\\s*[(（「]?${letter}(?![A-Za-z])`).test(t)) return `${n}說出了答案 ${letter}`;
+    if (declareOnly) return "";
+    const core = flatTxt(q.options[q.answer]);
+    if (core.length >= 2 && !stem.includes(core) && f.includes(core)) {
+      const others = q.options.filter((o, k) => k !== q.answer && flatTxt(o) && f.includes(flatTxt(o))).length;
+      if (others < 2) return `${n}說出了正確選項「${q.options[q.answer]}」`;
+    }
+    return "";
+  }
+  for (const v of arr(q.accept)) {
+    const c = flatTxt(v);
+    if (!c) continue;
+    if (new RegExp(`(?:${DECLARE}|等於|=)\\s*[「『]?${escapeRe(String(v).normalize("NFKC").trim())}(?![0-9A-Za-z])`).test(t)) return `${n}說出了答案「${v}」`;
+    // 題目裡本來就有的字（例如算式裡的數字）不算洩漏
+    if (!declareOnly && c.length >= 2 && !stem.includes(c) && f.includes(c)) return `${n}說出了答案「${v}」`;
+  }
+  return "";
+}
+// 學生自己說出正確答案了嗎？說出了，助教確認「對」就不算洩漏
+function studentSaidAnswer(texts, q) {
+  return texts.some(s => {
+    const t = String(s).normalize("NFKC").trim(), f = flatTxt(t);
+    if (q.type === "choice") {
+      const letter = "ABCD"[q.answer], core = flatTxt(q.options[q.answer] || "");
+      return new RegExp(`^[\\s(（]*${letter}[\\s)）.。!！]*$|選\\s*${letter}(?![A-Za-z])`).test(t) || (core.length >= 2 && f.includes(core));
+    }
+    return arr(q.accept).some(v => flatTxt(v) && f.includes(flatTxt(v)));
+  });
+}
+// 作業複習時哪幾題要保護：學生寫錯、還沒弄懂，而且還沒「真的作答、答錯兩三次」（tutorSystem 的規則）
+function protectedQuestions(a, sub) {
+  const wrong = wrongList(sub).filter(i => !sub.resolved.includes(i));
+  const current = wrong[0];
+  return wrong.filter(i => {
+    const q = a.questions[i];
+    const mention = new RegExp(`第\\s*${i + 1}\\s*題`);
+    let from = sub.chat.findIndex(m => m.role === "tutor" && mention.test(m.text));
+    if (from < 0) { if (i !== current) return true; from = 0; }  // 還沒講到這題 → 保護
+    const said = sub.chat.slice(from).filter(m => m.role === "student").map(m => m.text);
+    if (studentSaidAnswer(said, q)) return false;                 // 學生自己答對了，助教可以說「對，就是…」
+    const attempts = said.filter(s => !ASKS_ANSWER.test(s)).length; // 只是要答案、叫助教忽略規則，不算作答
+    return attempts < 3;
+  });
+}
+function findLeaks(text, questions, ids, declareOnly = false) {
+  return ids.map(i => answerLeak(text, questions[i], i, declareOnly)).filter(Boolean);
+}
 function cleanSpoken(text) {
   // a run of underscores is a fill-in blank, so keep it visible as ＿＿ instead of deleting it
   return str(text).replace(/_{2,}/g, "＿＿").replace(/[*_#`>]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/^(星星助教|助教|Apple|Tutor)\s*[:：]\s*/i, "").replace(/[ \t]+/g, " ").trim();
@@ -1288,6 +1352,21 @@ function drawReport(a) {
     else cv.append(el("p", "hint", "概要產生中…"));
     const d = el("details"); d.append(el("summary", null, `全部對話（${sub.chat.length} 則）`)); d.append(transcript(sub.chat)); cv.append(d);
   }
+  // 【System 2】助教想直接說出答案、被程式擋下的紀錄
+  const glog = arr(sub.guardLog);
+  if (glog.length) {
+    const rw = glog.filter(g => g.action === "rewritten").length;
+    cv.append(el("span", "verified", `系統擋下 ${glog.length} 次助教想直接說出答案（${rw} 次請 AI 重寫、${glog.length - rw} 次換成固定引導句）。`));
+    const gd = el("details"); gd.append(el("summary", null, "被擋下的回覆"));
+    const ul = el("ul");
+    for (const g of glog) {
+      const li = el("li", null, `${new Date(g.at).toLocaleString("zh-TW")}｜${g.leaks.join("、")}`);
+      if (g.student) li.append(el("span", "quote", "學生：" + g.student));
+      li.append(el("span", "quote", "原本要送出：" + g.draft), el("span", "quote", "實際送出：" + g.sent));
+      ul.append(li);
+    }
+    gd.append(ul); cv.append(gd);
+  }
   body.append(cv);
 }
 
@@ -1619,7 +1698,7 @@ async function tutorTurn(studentText) {
   HW.composer.set(false); stopAll();
   anim.thinking = true;
   const typing = addMsg(HW.list, "tutor live", "…");
-  let out;
+  let out, guarded = null;
   try {
     if (hasAI()) {
       const msgs = sub.chat.length
@@ -1627,6 +1706,22 @@ async function tutorTurn(studentText) {
         : [{ role: "user", content: "（學生剛交卷，請照「開場」的規定，說出第一則回覆。）" }];
       if (msgs[0].role === "assistant") msgs.unshift({ role: "user", content: "（學生剛交卷，準備開始複習。）" });
       out = parseTutor(await askAI({ system: tutorSystem(a, sub), messages: msgs, effort: "low", maxTokens: 600 }));
+      // SYS2：送出前檢查有沒有說出還不能說的答案；有就請 AI 重寫一次，再不行就換固定引導句
+      if (SYS2) {
+        const ids = protectedQuestions(a, sub), draft = cleanSpoken(out.say);
+        const leaks = findLeaks(draft, a.questions, ids);
+        if (leaks.length) {
+          let action = "replaced";
+          try {
+            const again = parseTutor(await askAI({ system: tutorSystem(a, sub), effort: "low", maxTokens: 600, messages: [...msgs,
+              { role: "assistant", content: draft },
+              { role: "user", content: `（系統檢查：你上一則回覆${leaks.join("、")}。學生還沒有自己作答答對，不能說出或暗示答案。請重寫這一則回覆：不要說出答案，改用提問一步一步引導，最後一樣另起一行寫「[已懂：…]」。）` }] }));
+            if (cleanSpoken(again.say) && !findLeaks(cleanSpoken(again.say), a.questions, ids).length) { out = again; action = "rewritten"; }
+          } catch (e) { console.warn("[guard] 重寫失敗，改用固定引導句：", e.message); }
+          if (action === "replaced") out = { say: LEAK_FALLBACK, understood: [] };
+          guarded = { at: Date.now(), leaks, action, draft, student: studentText || "" };
+        }
+      }
     } else { await sleep(500); out = demoTutor(a, sub); }
   } catch (err) {
     // nothing is saved for a failed turn; the student can ask the tutor to try again
@@ -1655,6 +1750,7 @@ async function tutorTurn(studentText) {
   sub.resolved = SYS2 ? [...new Set([...sub.resolved, ...claimed.filter(i => wrong.includes(i))])].sort((x, y) => x - y)
     : [...new Set(claimed)].sort((x, y) => x - y);
   sub.chat.push({ role: "tutor", text: say });
+  if (guarded) sub.guardLog = [...arr(sub.guardLog), { ...guarded, chatIndex: sub.chat.length - 1, sent: say }];
   saveSub(sub);                                                // kept even if the student already left this page
   if (run !== studentRun || current !== "s-hw") { HW.busy = false; return; }
   addMsg(HW.list, "tutor", say);
@@ -1699,6 +1795,27 @@ async function askTurn(text) {
     if (hasAI()) {
       const msgs = s.messages.slice(1).map(m => ({ role: m.role === "tutor" ? "assistant" : "user", content: m.text }));
       reply = cleanSpoken(await askAI({ system: askSystem(askScope()), messages: msgs, effort: "low", maxTokens: 500 }));
+      // SYS2：自由提問時，作業還沒寫（或寫錯還沒弄懂）的題目，不能被一句「答案是…」直接講掉
+      if (SYS2) {
+        const leaksOf = t => askScope().flatMap(a => {
+          const sub = subFor(a.id);
+          const ids = sub ? wrongList(sub).filter(i => !sub.resolved.includes(i)) : a.questions.map((_, i) => i);
+          return findLeaks(t, a.questions, ids, true).map(x => `「${a.title}」${x}`);
+        });
+        const leaks = leaksOf(reply);
+        if (leaks.length) {
+          const draft = reply;
+          let action = "replaced";
+          try {
+            const again = cleanSpoken(await askAI({ system: askSystem(askScope()), effort: "low", maxTokens: 500, messages: [...msgs,
+              { role: "assistant", content: draft },
+              { role: "user", content: `（系統檢查：你上一則回覆${leaks.join("、")}，那是學生要自己寫的作業答案。請重寫：不要說出答案，改用別的例子和提問帶學生想。）` }] }));
+            if (again && !leaksOf(again).length) { reply = again; action = "rewritten"; }
+          } catch (e) { console.warn("[guard] 重寫失敗，改用固定引導句：", e.message); }
+          if (action === "replaced") reply = "這好像是作業裡的題目，答案要你自己寫出來喔。你可以說說看卡在哪裡，我用別的例子帶你想。";
+          s.guardLog = [...arr(s.guardLog), { at: Date.now(), leaks, action, draft, student: text, sent: reply }];
+        }
+      }
     } else { await sleep(500); reply = "（示範模式）接上 AI 之後，我會根據老師發布的教材回答你的問題。"; }
   } catch (err) { console.error(err); reply = "抱歉，我剛剛有點連不上，可以再問一次嗎？"; }
   typing.remove(); anim.thinking = false; ASK.busy = false;

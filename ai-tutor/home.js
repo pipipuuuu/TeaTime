@@ -104,7 +104,7 @@
   // 目前登入的學生的資料：課表、成效、邀請、老師。online = 有連到後端
   let data = { key: null, loading: false, online: false, classes: [], perf: null, invites: [], teachers: [] };
   const toClass = (c) => ({ id: c.id, subject: c.subject, title: c.title, mode: c.mode, teacherName: c.teacherName,
-    start: new Date(c.start), minutes: Math.round((new Date(c.end) - new Date(c.start)) / 60e3) });
+    location: c.location || "", isNew: !!c.isNew, start: new Date(c.start), minutes: Math.round((new Date(c.end) - new Date(c.start)) / 60e3) });
   const toPerf = (p) => ({ subjects: p.subjects || [],
     history: p.history.map((h) => ({ date: new Date(h.date), subject: h.subject, unit: h.unit, score: h.score, wrong: h.wrongTopics || [] })) });
 
@@ -150,6 +150,30 @@
       teachers: tea.status === "fulfilled" ? tea.value.teachers : demo?.teachers || [],
     };
     render();
+    notifyNewClasses();
+  }
+
+  // ---- 老師排了新的課：首頁出現通知卡片；有開通知權限的話也跳系統通知（每堂課只跳一次）----
+  const newClasses = () => myClasses().filter((c) => c.isNew && endOf(c) > new Date());
+  async function notifyNewClasses() {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    const sent = store.get(K_NOTIFIED, []);
+    const fresh = newClasses().filter((c) => !sent.includes(`new-${c.id}`));
+    if (!fresh.length) return;
+    const c = fresh[0];
+    const title = `${c.teacherName || "老師"}幫你排了新的課`;
+    const body = `${c.subject}・${c.title}（${fmtWhen(c.start)}）${fresh.length > 1 ? `，還有 ${fresh.length - 1} 堂` : ""}`;
+    try {
+      const reg = await navigator.serviceWorker?.ready;
+      if (reg) reg.showNotification(title, { body, icon: "icon-192.png", tag: `new-${c.id}` });
+      else new Notification(title, { body, icon: "icon-192.png" });
+    } catch { /* 不支援就略過 */ }
+    store.set(K_NOTIFIED, [...sent, ...fresh.map((x) => `new-${x.id}`)].slice(-80));
+  }
+  async function markSeen(user, ids) {
+    data.classes = data.classes.map((c) => (ids.includes(c.id) ? { ...c, isNew: false } : c));
+    render();
+    try { await mcp(user, "calendar", "mark_classes_seen", { class_ids: ids }); } catch { /* 下次打開還會再出現，不影響使用 */ }
   }
   const reload = () => { data.key = null; render(); };
   const myClasses = () => [...data.classes].sort((a, b) => a.start - b.start);
@@ -212,6 +236,7 @@
   .st-mail[aria-current="page"]{background:var(--ink);color:#fff;border-color:var(--ink)}
   .st-mail .badge{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:999px;background:var(--accent);color:#fff;font:800 11px/18px var(--font-round);padding:0 5px}
   .st-invite-note{display:flex;align-items:center;gap:12px;text-align:left;border-radius:18px;padding:14px 16px;background:#e5ebff;border-color:#b5c3f5;color:#2f46a8}
+  .st-newcls{background:#fff7e0;border-color:#f0d58a}
   .st-invite-note svg{width:26px;height:26px;flex:none}
   .st-invite-note b{display:block} .st-invite-note small{font-size:13px;opacity:.85}
   .st-letter .from{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
@@ -575,12 +600,21 @@
     const todo = homework().filter((h) => h.state === "todo" || h.state === "review");
     const first = user.name.length > 2 ? user.name.slice(-2) : user.name;
     const newInvites = invitesFor().filter((i) => i.status === "pending");
+    const fresh = newClasses();
 
     body.innerHTML = `
       <div class="st-hello"><h2>${greeting()}，${esc(first)}！</h2></div>
       ${newInvites.length ? `
         <button type="button" class="st-invite-note" id="stOpenInbox">${MAIL_SVG}
           <span><b>${esc(newInvites[0].teacherName)}邀請你加入課程</b><small>${newInvites.length > 1 ? `還有 ${newInvites.length - 1} 封邀請・` : ""}打開信箱看看</small></span></button>` : ""}
+      ${fresh.length ? `
+        <section class="card st-newcls">
+          <h3>📅 老師幫你排了新的課</h3>
+          <ul class="st-list">${fresh.map((c) => `
+            <li><span><span class="t">${esc(c.teacherName || "老師")}｜${esc(c.subject)}・${esc(c.title)}</span>
+              <span class="m">${fmtWhen(c.start)}–${hhmm(endOf(c))}・${c.mode === "online" ? "線上" : `實體${c.location ? `（${esc(c.location)}）` : ""}`}</span></span></li>`).join("")}</ul>
+          <div class="st-actions"><button type="button" class="primary" id="stSeenNew">知道了</button></div>
+        </section>` : ""}
 
       <section class="card">
         <h3>下一堂課</h3>
@@ -625,6 +659,7 @@
       </section>`;
 
     body.querySelector("#stJoin")?.addEventListener("click", () => openClassroom(next, user));
+    body.querySelector("#stSeenNew")?.addEventListener("click", () => markSeen(user, fresh.map((c) => c.id)));
     body.querySelector("#stOpenInbox")?.addEventListener("click", () => { page = "inbox"; render(); window.scrollTo(0, 0); });
     body.querySelectorAll("[data-hw]").forEach((b) => b.addEventListener("click", () => window.tutorOpenHomework?.(b.dataset.hw)));
     body.querySelector("#stAsk").addEventListener("click", () => { if (!window.tutorOpenAsk?.()) body.querySelector("#stAskHint").hidden = false; });
@@ -1157,6 +1192,13 @@
     document.addEventListener("click", () => { const m = document.getElementById("stMenu"); if (m) m.hidden = true; });
     // 切回 APP 時重新讀一次（老師可能剛寄了邀請、排了課）
     window.addEventListener("focus", () => { if (store.get(K_USER, null)) reload(); });
+    // APP 開著時每分鐘看一次有沒有新排的課（上課中、首頁沒顯示時不打擾）
+    setInterval(() => {
+      const home = document.getElementById("v-home");
+      if (document.visibilityState !== "visible" || (home && home.hidden) || document.querySelector(".st-room")) return;
+      const u = store.get(K_USER, null);  // 第一次登入填資料時不要重畫（會清掉正在打的字）
+      if (u && (u.guest || u.profileOk) && !data.loading) reload();
+    }, 60e3);
     // 從星星助教回到首頁時，重新整理作業完成狀況
     const home = document.getElementById("v-home");
     if (home) new MutationObserver(() => { if (!home.hidden) render(); }).observe(home, { attributes: true, attributeFilter: ["hidden"] });

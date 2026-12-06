@@ -16,7 +16,7 @@ from models import ExamEntity
 from schemas import ExamGenerateReq, ExamUpdateReq, QuestionTypeEntry
 from services.ai_service import AIService
 from services.prompt_service import PromptService
-from services.validation_service import ValidationPipelineService, ValidationResult
+from services.validation_service import ValidationPipelineService, ValidationResult, similar_stem
 from services.range_service import select_range
 from services.scan_service import ScanService
 from services.prompt_service import CONTEXT_LIMIT
@@ -62,10 +62,11 @@ class ExamService:
             raise ValueError("題目不存在")
         return exam
 
-    def generate_and_save(self, req: ExamGenerateReq, db: Session) -> List[ExamEntity]:
+    def generate_and_save(self, req: ExamGenerateReq, db: Session, skipped: Optional[List[dict]] = None) -> List[ExamEntity]:
+        """出題並存進題庫。和前面重複、重出一次還是重複的題目不會存，原因記在 skipped。"""
         results: List[ExamEntity] = []
         self.ai.last_error = None
-        self._do_generate(req, results, lambda cur, tot: None, db)
+        self._do_generate(req, results, lambda cur, tot: None, db, skipped if skipped is not None else [])
         self._raise_if_nothing(results)
         return results
 
@@ -86,9 +87,10 @@ class ExamService:
                 progress_cb("progress", {"current": cur, "total": tot})
 
             self.ai.last_error = None
-            self._do_generate(req, results, on_progress, db)
+            skipped: List[dict] = []
+            self._do_generate(req, results, on_progress, db, skipped)
             self._raise_if_nothing(results)
-            progress_cb("done", {"saved": len(results)})
+            progress_cb("done", {"saved": len(results), "skipped": skipped})
         except Exception as e:
             progress_cb("error", {"message": str(e)})
 
@@ -124,16 +126,26 @@ class ExamService:
 
     # ── 核心生成邏輯 ─────────────────────────────────────────────────────────
 
+    # 【System 2】存進題庫之前先比對：和這次已經存的題目重複就不存（期中 Verification 國文 Case 2）
+    @staticmethod
+    def _duplicate_of(exam: ExamEntity, results: List[ExamEntity]) -> Optional[int]:
+        for k, prev in enumerate(results):
+            if exam.stem_text and prev.stem_text and similar_stem(exam.stem_text, prev.stem_text):
+                return k + 1
+        return None
+
     def _do_generate(
         self,
         req: ExamGenerateReq,
         results: List[ExamEntity],
         callback: Callable[[int, int], None],
         db: Session,
+        skipped: Optional[List[dict]] = None,
     ):
+        skipped = skipped if skipped is not None else []
         req = self._prepare_context(req)
         if req.sections and any(self._section_count(s) > 0 for s in req.sections):
-            return self._do_generate_sections(req, results, callback, db)
+            return self._do_generate_sections(req, results, callback, db, skipped)
         types = self._resolve_types(req)
         total = min(sum(e.count for e in types), MAX_QUESTIONS)
         batch_id = uuid.uuid4()
@@ -162,6 +174,19 @@ class ExamService:
 
                     validation = self.validator.run_pipeline(ai_response, q_type)
                     exam = self._build_exam(req, ai_response, validation, q_type, type_entry.points, global_idx, total, batch_id)
+                    dup = self._duplicate_of(exam, results)
+                    if dup:
+                        # 重出一題換掉；還是重複就不存，告訴老師少了幾題
+                        logger.warning("第 %d 題和第 %d 題重複，重出一次", global_idx, dup)
+                        again = self._fallback_single(req, q_type, batch_start, 1, global_idx)[0]
+                        if not self._is_mock(again):
+                            exam = self._build_exam(req, again, self.validator.run_pipeline(again, q_type),
+                                                    q_type, type_entry.points, global_idx, total, batch_id)
+                            dup = self._duplicate_of(exam, results)
+                        if dup or self._is_mock(again):
+                            skipped.append({"order": global_idx, "stem": exam.stem_text, "reason": f"和第 {dup or '前面'} 題重複，重出一次還是重複，沒有存"})
+                            callback(global_idx, total)
+                            continue
                     db.add(exam)
                     db.commit()
                     db.refresh(exam)
@@ -236,7 +261,7 @@ class ExamService:
         return sum(self._group_sizes(sec)) if sec.kind == "group" else max(0, sec.count)
 
     def _do_generate_sections(self, req: ExamGenerateReq, results: List[ExamEntity],
-                              callback: Callable[[int, int], None], db: Session):
+                              callback: Callable[[int, int], None], db: Session, skipped: List[dict]):
         sections = [s for s in req.sections if self._section_count(s) > 0]
         total = min(sum(self._section_count(s) for s in sections), MAX_QUESTIONS)
         batch_id = uuid.uuid4()
@@ -246,6 +271,10 @@ class ExamService:
             exam = self._build_exam(req, ai_response, self.validator.run_pipeline(ai_response, q_type),
                                     q_type, points, idx, total, batch_id)
             exam.content = {**(exam.content or {}), **extra}
+            dup = self._duplicate_of(exam, results)
+            if dup:  # 【System 2】重複題不存（題組有共用題材，不重出，直接略過）
+                skipped.append({"order": idx, "stem": exam.stem_text, "reason": f"和第 {dup} 題重複，沒有存"})
+                return
             db.add(exam)
             db.commit()
             db.refresh(exam)

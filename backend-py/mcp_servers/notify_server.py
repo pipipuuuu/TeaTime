@@ -11,19 +11,22 @@
 # ======================================================================
 """Notify Server：家長報告、繳費提醒（只提醒，不經手任何金流）。
 
-傳給家長的訊息現在存在 parent_messages 表（channel = "LINE(mock)"），家長端示範頁讀得到；
-之後接 LINE Messaging API 時，只要改 _deliver() 這一個地方。
+傳給家長的訊息都記在 parent_messages 表。家長用綁定碼綁好 LINE、.env 也設了 LINE 金鑰，
+就真的用 LINE Messaging API 傳（channel = "LINE"）；示範資料的家長沒有真的 LINE，照舊用模擬（"LINE(mock)"）。
 
 送出類的工具都要老師核准（requiresApproval）：AI 可以草擬，但不能自己決定傳給家長。
 報告只帶這位學生自己的數字（第 9 週 P33 資料最小化），不帶全班排名或其他學生。
 """
+import secrets
+from datetime import timedelta
 from typing import Literal, Optional
 
 from mcp.server.mcpserver import Context, MCPServer
 
 from models import MessageEntity, PaymentEntity, StudentEntity
 
-from .common import (ALREADY_PAID, INVALID_PARAMS, LINE_NOT_LINKED, NOT_FOUND, db_session, fail, iso, meta,
+from . import line_api
+from .common import (AI_FAILED, ALREADY_PAID, INVALID_PARAMS, LINE_NOT_LINKED, NOT_FOUND, db_session, fail, iso, meta,
                      to_taipei, utcnow)
 from .performance import attempts_of, summarize
 from .security import PARENT, TEACHER, ToolGuard, my_student_ids, visible_subjects
@@ -58,10 +61,20 @@ def _student(db, student_id: str) -> StudentEntity:
 
 # 傳 LINE 的唯一出口。之後接 LINE Messaging API 只要改這裡（其他工具不用動）
 def _deliver(db, teacher_id: str, s: StudentEntity, kind: str, text: str) -> MessageEntity:
-    """傳 LINE 給家長。現在先存進資料庫（家長端示範頁看得到），之後換成 LINE Messaging API 的 push message。"""
+    """傳 LINE 給家長。家長真的綁了 LINE 就用 Messaging API 傳；示範資料（沒有 LINE userId）照舊用模擬。"""
     if not s.parent_line_linked:
-        raise fail(LINE_NOT_LINKED, f"{s.parent_name or '家長'}還沒綁定 LINE", "請家長先加 TeaTime 的 LINE 官方帳號")
-    m = MessageEntity(teacher_id=teacher_id, student_id=s.id, kind=kind, text=text, channel="LINE(mock)")
+        raise fail(LINE_NOT_LINKED, f"{s.parent_name or '家長'}還沒綁定 LINE",
+                   "在學生資料按「產生 LINE 綁定碼」，請家長加 TeaTime 的 LINE 官方帳號後輸入綁定碼")
+    channel = "LINE(mock)"
+    if s.parent_line_user_id:
+        if not line_api.configured():
+            raise fail(LINE_NOT_LINKED, "後端還沒設定 LINE 金鑰，傳不出去", "在 backend-py/.env 填 LINE_CHANNEL_ACCESS_TOKEN")
+        try:
+            line_api.push(s.parent_line_user_id, text)
+        except Exception as e:  # LINE 擋下（額度用完、家長封鎖…）就照實說，不記成已送出
+            raise fail(AI_FAILED, f"LINE 沒有送出：{e}", "家長可能封鎖了官方帳號，或這個月的推播則數用完了")
+        channel = "LINE"
+    m = MessageEntity(teacher_id=teacher_id, student_id=s.id, kind=kind, text=text, channel=channel)
     db.add(m)
     return m
 
@@ -161,6 +174,31 @@ def send_line_message(student_id: str, text: str, ctx: Context) -> dict:
         m = _deliver(db, actor.id, _student(db, student_id), "message", text.strip())
         db.commit()
         return {"sent": True, "channel": m.channel, "message": _message_out(m), **meta("notify")}
+
+
+# 家長綁定 LINE：老師產生 6 位數綁定碼，家長加官方帳號後在聊天室輸入（webhook 在 routers/line.py）
+# 只產生代碼、不傳訊息給任何人，所以不用核准
+BIND_VALID = timedelta(days=7)
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False)
+def create_line_bind_code(student_id: str, ctx: Context) -> dict:
+    """產生這位學生的家長 LINE 綁定碼（6 位數，7 天內有效；再產生一次舊的就失效）。
+    回傳要給家長的說明文字和加好友連結。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        visible_subjects(db, actor, student_id)
+        s = _student(db, student_id)
+        taken = {x.line_bind_code for x in db.query(StudentEntity).filter(StudentEntity.line_bind_code.isnot(None))}
+        code = next(c for c in (f"{secrets.randbelow(10 ** 6):06d}" for _ in range(50)) if c not in taken)
+        s.line_bind_code, s.line_bind_expires = code, utcnow() + BIND_VALID
+        db.commit()
+        url = line_api.add_friend_url()
+        guide = (f"{s.parent_name or '家長'}您好，這是 TeaTime 家教班的 LINE 通知綁定：\n"
+                 f"1. 加入 TeaTime 官方帳號{'：' + url if url else ''}\n"
+                 f"2. 在聊天室輸入綁定碼：{code}\n"
+                 f"綁定後就會收到{s.name}的上課報告和繳費提醒。綁定碼 7 天內有效。")
+        return {"student_id": s.id, "code": code, "expires": iso(s.line_bind_expires), "addFriendUrl": url,
+                "lineConfigured": line_api.configured(), "guide": guide, **meta("notify")}
 
 
 # 【第 5 週 P14–P17 Prompt Provider】可重複使用的語氣範本

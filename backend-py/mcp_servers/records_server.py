@@ -64,7 +64,8 @@ def _student_out(s: StudentEntity, subjects: List[str], full: bool = False) -> d
     out = {"id": s.id, "name": s.name, "grade": s.grade, "school": s.school, "subjects": subjects, "link": "accepted"}
     if full:
         out.update(account=s.account, note=s.note or "",
-                   parent={"name": s.parent_name or "家長", "lineLinked": bool(s.parent_line_linked)})
+                   parent={"name": s.parent_name or "家長", "lineLinked": bool(s.parent_line_linked),
+                           "lineReal": bool(s.parent_line_user_id)})  # lineReal：真的綁了 LINE（不是示範資料）
     return out
 
 

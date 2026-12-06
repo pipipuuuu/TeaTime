@@ -55,9 +55,10 @@ def google_login(req: GoogleLoginReq):
         raise HTTPException(503, "後端還沒設定 GOOGLE_CLIENT_ID，請在 backend-py/.env 填入 Google 用戶端 ID")
     try:
         # 檢查簽名、有效期限，以及這張 token 是發給我們這個用戶端 ID 的
-        info = id_token.verify_oauth2_token(req.credential, google_requests.Request(), client_id)
-    except ValueError:
-        raise HTTPException(401, "Google 登入驗證失敗，請再試一次")
+        # 電腦時鐘和 Google 差個一兩秒很常見（會報 Token used too early），容許 10 秒誤差
+        info = id_token.verify_oauth2_token(req.credential, google_requests.Request(), client_id, clock_skew_in_seconds=10)
+    except ValueError as e:  # 附上原因（例如 Token expired、Wrong recipient），不含 token 內容
+        raise HTTPException(401, f"Google 登入驗證失敗，請再試一次（{str(e)[:120]}）")
     if not info.get("email_verified"):
         raise HTTPException(401, "這個 Google 帳號的 Email 還沒驗證")
 

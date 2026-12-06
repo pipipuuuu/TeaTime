@@ -122,6 +122,37 @@ STEP_EXAMPLE = json.dumps({"action": "call_tools", "calls": [
     {"tool": "records__get_student_performance", "arguments_json": "{\"student_id\": \"s01\"}"}]}, ensure_ascii=False)
 
 
+def _repair_json(raw: str):
+    """Llama 常把括號配錯（例如 calls 陣列用 }}} 收尾而不是 }]}）：照實際開過的括號把收尾的括號改對、補齊。
+    字串裡的內容不動；修不好（例如字串被截斷）就回 None。"""
+    out, stack, in_str, esc = [], [], False, False
+    for ch in raw:
+        if in_str:
+            out.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in "{[":
+            stack.append("}" if ch == "{" else "]")
+        elif ch in "}]":
+            if not stack:
+                continue  # 多出來的收尾括號
+            ch = stack.pop()
+        out.append(ch)
+    if in_str:
+        return None
+    try:
+        return json.loads("".join(out) + "".join(reversed(stack)))
+    except ValueError:
+        return None
+
+
 # 接法 2：透過 Cloudflare Worker（JSON 模式）
 def _chat_worker(messages, tools) -> LlmReply:
     tool_lines = "\n".join(f"- {t['function']['name']}({_params_text(t['function']['parameters'])})：{t['function']['description']}"
@@ -155,8 +186,21 @@ def _chat_worker(messages, tools) -> LlmReply:
                 step = None
             if isinstance(step, dict) and step.get("action") in ("call_tools", "answer"):
                 break
-        elif status != 502:
-            break
+        elif status == 502:
+            # Worker 說 JSON 壞掉時會附上模型原本的回答（raw）：多半只是括號配錯，修好就能用，不用整個重來
+            try:
+                raw = resp.json().get("raw") or ""
+            except ValueError:
+                raw = ""
+            step = _repair_json(raw)
+            if isinstance(step, dict) and step.get("action") in ("call_tools", "answer"):
+                break
+        else:
+            try:  # Worker 會附上中文原因（例如 429＝今天的免費額度用完）
+                why = resp.json().get("error") or ""
+            except ValueError:
+                why = ""
+            raise LlmError(why or f"Worker 回應 HTTP {status}")
         step = None
     if step is None:
         raise LlmError(f"Worker 回應 HTTP {status}" if status != 200 else "Worker 回傳的不是正確格式的 JSON，請再試一次")

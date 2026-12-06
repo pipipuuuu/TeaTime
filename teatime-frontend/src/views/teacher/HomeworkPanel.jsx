@@ -3,6 +3,7 @@
 // 這是什麼：學生管理裡的「課後作業」：發布作業（選教材 → AI 出題 → 老師修改 → AI 規劃教法 → 發布）和發布紀錄。
 // 用到的 MCP 工具：records/list_class_history（帶出最近上課用的教材）
 // 對應課程（PPT）：【期末 System 1 / System 2】AI 出的題目和教法，老師都可以先看、先改，才發布給學生（human-in-the-loop）
+// 下課自動產生的草稿（homework/drafts.js）也從這裡打開：題目、教法都先填好，老師只要檢查、設定開放時間再發布。
 // ======================================================================
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Upload, Loader, Sparkles, Plus, Trash2, CheckCircle2, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Send, Cloud } from 'lucide-react';
@@ -12,6 +13,7 @@ import { Btn, ErrorBox, fmtDate, fmtTime } from './ui.jsx';
 import { generateQuestions, generatePlans, MismatchError, strictChecks } from '../../homework/ai.js';
 import { checkQuestions, answerText, SIMPLIFIED } from '../../homework/prompts.js';
 import { assignmentsOf, saveAssignment, deleteAssignment, submissionOf, statusOf, STATUS } from '../../homework/store.js';
+import { deleteDraft } from '../../homework/drafts.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const toLocalInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -37,13 +39,15 @@ function Section({ n, title, done, children, hint }) {
 // ---------------- 發布作業（給一位學生） ----------------
 // 教材：直接用老師最近一次上這位學生的課選的教材；那堂課沒有選教材才讓老師上傳，科目只能選這位學生有上的。
 // ---- 發布作業（分步驟的表單）----
-export function HomeworkPublish({ student, onPublished }) {
+export function HomeworkPublish({ student, onPublished, draft = null }) {
     const subjects = student.subjects?.length ? student.subjects : ['數學'];
 
     // 1. 教材
     const [source, setSource] = useState({ loading: true }); // { lastClass, material, error }
-    const [mat, setMat] = useState(null); // { name, text, subject, materialId, fromClass }
-    const [subject, setSubject] = useState(subjects[0]);
+    const [mat, setMat] = useState(() => (draft?.material
+        ? { name: draft.fileName, text: draft.material, subject: draft.subject, materialId: draft.materialId, fromClass: null, fromDraft: true }
+        : null)); // { name, text, subject, materialId, fromClass, fromDraft }
+    const [subject, setSubject] = useState(draft?.subject || subjects[0]);
     const [matError, setMatError] = useState('');
     const [reading, setReading] = useState(false);
 
@@ -51,6 +55,15 @@ export function HomeworkPublish({ student, onPublished }) {
         let alive = true;
         (async () => {
             try {
+                if (draft?.material) return; // 草稿已經帶著教材全文
+                if (draft?.materialId) { // 草稿只記了教材（例如沒寫教學重點），讀那份教材
+                    setReading(true);
+                    const full = await MaterialService.getMaterialContent(draft.materialId);
+                    if (!alive) return;
+                    if (!full.content?.trim()) throw new Error('這份教材讀不到文字（可能是掃描的圖片 PDF），請改用上傳');
+                    setMat({ name: full.filename, text: full.content, subject: draft.subject, materialId: draft.materialId, fromClass: null, fromDraft: true });
+                    return;
+                }
                 const r = await callTool('records', 'list_class_history', { student_id: student.id, limit: 20 });
                 const last = (r.classes || []).find(c => c.material);
                 if (!alive) return;
@@ -89,14 +102,14 @@ export function HomeworkPublish({ student, onPublished }) {
     };
 
     // 2. 教學重點、3. 開放時間
-    const [focus, setFocus] = useState('');
+    const [focus, setFocus] = useState(draft?.focus || '');
     const [start, setStart] = useState(() => Math.ceil(Date.now() / 600000) * 600000);
     const [end, setEnd] = useState(() => Math.ceil(Date.now() / 600000) * 600000 + 3 * 86400000);
 
     // 4. 題目、5. 教學方式
-    const [qs, setQs] = useState([]);
-    const [plans, setPlans] = useState([]);
-    const [title, setTitle] = useState('');
+    const [qs, setQs] = useState(draft?.questions || []);
+    const [plans, setPlans] = useState(draft?.plans || []);
+    const [title, setTitle] = useState(draft?.title || '');
     const [busy, setBusy] = useState('');
     const [error, setError] = useState(null);
     const [strict, setStrict] = useState(false);
@@ -150,6 +163,7 @@ export function HomeworkPublish({ student, onPublished }) {
             focus: c.focus, title: title.trim() || `${c.subject} 課後練習`, questions: qs, plans, publishedAt: Date.now(),
         };
         try { saveAssignment(a); } catch { return setError({ message: '瀏覽器沒辦法儲存（可能是無痕模式），請換一般視窗再試' }); }
+        if (draft) deleteDraft(draft.id); // 發布了，草稿就不用留
         onPublished(a);
     };
 
@@ -157,7 +171,7 @@ export function HomeworkPublish({ student, onPublished }) {
 
     return (
         <div className="space-y-3">
-            <Section n={1} title="教材" done={!!mat} hint={mat?.fromClass ? '用上次上課的教材' : ''}>
+            <Section n={1} title="教材" done={!!mat} hint={mat?.fromDraft ? '用剛剛上課的教材' : mat?.fromClass ? '用上次上課的教材' : ''}>
                 {source.loading || reading ? (
                     <div className="flex items-center gap-2 text-sm font-sans text-[#8299A8]"><Loader className="w-4 h-4 animate-spin" />{source.loading ? '找上次上課的教材…' : '讀取教材內容…'}</div>
                 ) : mat ? (
@@ -168,10 +182,11 @@ export function HomeworkPublish({ student, onPublished }) {
                             <div className="text-xs text-[#8299A8]">
                                 {mat.fromClass
                                     ? `${fmtDate(mat.fromClass.start)} 上課用的教材・${mat.fromClass.subject}・${mat.fromClass.title}`
+                                    : mat.fromDraft ? `${fmtDate(new Date(draft.createdAt).toISOString())} 下課時的教材・${mat.subject}`
                                     : `上傳的檔案・${subject}`}・{mat.text.length.toLocaleString()} 字
                             </div>
                         </div>
-                        {!mat.fromClass && <button onClick={() => setMat(null)} className="text-xs font-sans text-[#8299A8] hover:underline">換一個</button>}
+                        {!mat.fromClass && !mat.fromDraft && <button onClick={() => setMat(null)} className="text-xs font-sans text-[#8299A8] hover:underline">換一個</button>}
                     </div>
                 ) : (
                     <div className="space-y-2">

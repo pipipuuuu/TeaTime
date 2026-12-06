@@ -21,7 +21,6 @@ validate_question 針對 Verification Log 裡的缺陷各有一條規則：
 這些檢查都是程式做的，不靠 AI 自己判斷，所以 AI 說錯也擋得住。
 """
 import re
-from difflib import SequenceMatcher
 from typing import List, Optional, Union
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -30,6 +29,7 @@ from models import AttemptEntity, ExamEntity
 from schemas import ExamGenerateReq
 from services.exam_service import ExamService
 from services.range_service import select_range
+from services.validation_service import similar_stem
 
 from .common import AI_FAILED, INVALID_PARAMS, RANGE_NOT_FOUND, db_session, fail, load_material, material_text, meta
 from .security import STUDENT, TEACHER, ToolGuard, student_of, visible_subjects
@@ -138,14 +138,8 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
 
 
 def _similar(a: str, b: str) -> bool:
-    """兩個題幹是不是在考同一件事：文字相似度夠高，或算式裡的數字完全一樣（換句話問同一題）。"""
-    fa, fb = re.sub(r"[\W_]", "", _flat(a)), re.sub(r"[\W_]", "", _flat(b))
-    if not fa or not fb:
-        return False
-    if SequenceMatcher(None, fa, fb).ratio() >= 0.75:
-        return True
-    na, nb = re.findall(r"\d+", _flat(a)), re.findall(r"\d+", _flat(b))
-    return len(na) >= 2 and sorted(na) == sorted(nb)
+    """兩個題幹是不是在考同一件事（規則在 services/validation_service.similar_stem，存題庫前也用同一條）。"""
+    return similar_stem(a, b)
 
 
 # 【System 2】整批比對重複題（Verification Log 國文 Case 2：分批出題沒有共享紀錄，出了重複題）
@@ -193,7 +187,7 @@ def validate_question(stem: str, options: List[str], answer: Union[str, List[str
 @guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False)
 def generate_questions(material_id: str, range: str, ctx: Context, count: int = 5, subject: Optional[str] = None,
                        grade: Optional[str] = None, difficulty: int = 2) -> dict:
-    """依教材的某個範圍出單選題，並用 validate_question 的規則逐題檢查。
+    """依教材的某個範圍出單選題，並用 validate_question 的規則逐題檢查；只有通過檢查的題目會留在題庫，沒過的列在 rejected（附原因）。
     range 必填（課次、課名或觀念），只把那部分教材交給 AI，避免像 System 1 一樣只看到被截斷的片段。
     題目會存進題庫（智能出題頁看得到）。"""
     with guard.check(ctx):
@@ -207,8 +201,9 @@ def generate_questions(material_id: str, range: str, ctx: Context, count: int = 
             req = ExamGenerateReq(subject=subject or m.subject, grade=grade or m.grade, topic=range, questionCount=count,
                                   documentContext=m.content, materialRange=range, difficultyLevel=difficulty,
                                   questionTypes=[{"type": "single", "count": count}])
+            skipped: List[dict] = []
             try:
-                saved = _exam.generate_and_save(req, db)
+                saved = _exam.generate_and_save(req, db, skipped)  # 重複題在存之前就擋掉了（skipped）
             except Exception as e:
                 raise fail(AI_FAILED, f"AI 出題失敗：{e}", "稍後再試一次，或減少題數")
             out = []
@@ -218,10 +213,21 @@ def generate_questions(material_id: str, range: str, ctx: Context, count: int = 
                 q["validation"] = check_question(q["stem"] or "", q["options"], q["answer"] or "", q["explanation"] or "",
                                                  "single", scope)
                 out.append(q)
-    mark_duplicates(out)
-    failed = sum(not q["validation"]["valid"] for q in out)
-    return {"questions": out, "passed": len(out) - failed, "failed": failed,
-            **meta("questions", scope_chars=len(scope), model=_exam.ai.provider)}
+            mark_duplicates(out)
+            # 【System 2】檢查沒過（有 error）的題目不留在題庫：從資料庫刪掉，改列在 rejected 告訴老師原因
+            # （期中 Verification：System 1 標了「可能重複」還是存進去）
+            rejected = [q for q in out if not q["validation"]["valid"]]
+            for q in rejected:
+                row = next((e for e in saved if str(e.id) == q["id"]), None)
+                if row is not None:
+                    db.delete(row)
+                q["reasons"] = [c["detail"] or c["rule"] for c in q["validation"]["checks"] if c["level"] == "error"]
+                q["id"] = None
+            db.commit()
+    kept = [q for q in out if q["validation"]["valid"]]
+    rejected += [{"id": None, "stem": x["stem"], "reasons": [x["reason"]]} for x in skipped]
+    return {"questions": kept, "passed": len(kept), "failed": len(rejected), "rejected": rejected,
+            **meta("questions", scope_chars=len(scope), model=_exam.ai.provider, saved_only_valid=True)}
 
 
 def _weak_topics(db, student_id: str, subjects: Optional[List[str]]) -> List[str]:

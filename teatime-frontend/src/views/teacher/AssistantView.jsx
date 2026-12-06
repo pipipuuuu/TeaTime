@@ -7,28 +7,86 @@
 //   2. 工具清單（ToolCatalog）：即時用 tools/list、resources/list、prompts/list 問 5 個 server 有什麼能力
 //   3. 稽核紀錄（AuditLog）：server 端每一次工具呼叫的紀錄
 // 對應課程（PPT）：
-//   【第 11 週 P41】Orchestrator；【第 9 週 P52】攔截器；【第 5 週 P22】Elicitation（核准）
+//   【第 11 週 P41】Orchestrator：協調者把問題分給出題／報告／排課 Agent，執行過程會標出是哪個 Agent 在做；
+//   【第 11 週 P52】每個 Agent 只拿得到自己的工具（tool scoping）；【第 9 週 P52】攔截器；【第 5 週 P22】Elicitation（核准）
 //   【第 7 週 P7、第 12 週 P14】能力探索；【第 9 週 P36】稽核；【期末 System 2】驗證結果要讓使用者看得到
 // ======================================================================
 import { useRef, useState, useEffect, useCallback } from 'react';
-import { Send, Bot, Wrench, ScrollText, ListTree, CheckCircle2, XCircle, Zap, ShieldCheck, ShieldAlert, Brain, RefreshCw } from 'lucide-react';
+import { Send, Bot, Wrench, ScrollText, ListTree, CheckCircle2, XCircle, Zap, ShieldCheck, ShieldAlert, Brain, RefreshCw, GitBranch, UserCog, Pencil, Plus, X } from 'lucide-react';
 import { getActor, listCapabilities } from '../../mcp/client.js';
 import { MCP_SERVERS, PLANNED_TOOLS } from '../../mcp/catalog.js';
 import { useAuditLog } from '../../mcp/useTool.js';
 import { PageHeader, Btn, ApprovalDialog, ErrorBox } from './ui.jsx';
+import TodayBrief from './TodayPanel.jsx';
 
 // 老師的 AI 助理：MCP 整合的核心。真正的工作在後端（backend-py/agent/）：
 //   tools/list 探索 → LLM 決定呼叫哪些工具 → 攔截檢查 → tools/call（同一步的工具一起跑）
 //   → 會改資料或對外送出的工具停下來問老師（Elicitation）→ LLM 回答 → System 2 驗證數字和動作
 // 這一頁負責顯示每一步、跳核准視窗。
 
-const EXAMPLES = [
-    '誰最需要加強？',
-    '王大同最近的弱點是什麼？',
-    '這週有哪些課？',
-    '哪些家長還沒繳費？',
-    '幫林小明排明天晚上 6 點的數學補課',
+// 對話框上方的常用問題：老師可以自己改（存在這台電腦的瀏覽器，每位老師各一份）
+const DEFAULT_PROMPTS = [
+    '今日上課的學生要注意的地方？',
+    '誰的狀況最需要注意？',
+    '尚未繳費的學生？',
+    '這週有哪些課程？',
+    '幫我排這週六的課',
 ];
+const MAX_PROMPTS = 10;
+const promptKey = () => `teatime_quick_prompts_${getActor()?.id || 'guest'}`;
+function loadPrompts() {
+    try {
+        const list = JSON.parse(localStorage.getItem(promptKey()));
+        if (Array.isArray(list)) return list.filter(x => typeof x === 'string' && x.trim());
+    } catch { /* 沒存過或格式壞了就用預設 */ }
+    return DEFAULT_PROMPTS;
+}
+
+// 常用問題：點了直接問；按「編輯」可以改字、刪掉、新增、恢復預設
+function QuickPrompts({ disabled, onPick }) {
+    const [prompts, setPrompts] = useState(loadPrompts);
+    const [draft, setDraft] = useState(null); // 編輯中的清單；null = 沒在編輯
+    const save = () => {
+        const list = [...new Set(draft.map(x => x.trim()).filter(Boolean))].slice(0, MAX_PROMPTS);
+        setPrompts(list);
+        try { localStorage.setItem(promptKey(), JSON.stringify(list)); } catch { /* 無痕模式存不了，這次還是有效 */ }
+        setDraft(null);
+    };
+    if (draft) {
+        return (
+            <div className="mb-2 rounded-lg border border-[#E8E6E1] bg-[#FAFAF8] p-2.5 space-y-1.5">
+                <div className="text-xs font-sans text-[#8299A8]">編輯常用問題（最多 {MAX_PROMPTS} 個，點了會直接問 AI）</div>
+                {draft.map((t, i) => (
+                    <div key={i} className="flex gap-1.5">
+                        <input value={t} maxLength={60} autoFocus={i === draft.length - 1 && !t}
+                               onChange={e => setDraft(d => d.map((x, j) => (j === i ? e.target.value : x)))}
+                               className="flex-1 border border-[#B3B0A6] rounded-lg px-2.5 py-1 text-xs font-sans focus:outline-none focus:border-[#8299A8]" />
+                        <button onClick={() => setDraft(d => d.filter((_, j) => j !== i))} aria-label="刪掉這個問題"
+                                className="px-1.5 text-[#B3B0A6] hover:text-[#BA8781]"><X className="w-3.5 h-3.5" /></button>
+                    </div>
+                ))}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button onClick={() => setDraft(d => [...d, ''])} disabled={draft.length >= MAX_PROMPTS}
+                            className="flex items-center gap-1 text-xs font-sans text-[#8299A8] hover:underline disabled:opacity-40"><Plus className="w-3.5 h-3.5" />新增</button>
+                    <button onClick={() => setDraft(DEFAULT_PROMPTS)} className="text-xs font-sans text-[#B3B0A6] hover:underline">恢復預設</button>
+                    <span className="flex-1" />
+                    <Btn variant="ghost" className="!py-1 !px-2.5 text-xs" onClick={() => setDraft(null)}>取消</Btn>
+                    <Btn className="!py-1 !px-2.5 text-xs" onClick={save}>完成</Btn>
+                </div>
+            </div>
+        );
+    }
+    return (
+        <div className="flex flex-wrap items-center gap-1.5 mb-2">
+            {prompts.map(e => (
+                <button key={e} onClick={() => onPick(e)} disabled={disabled}
+                        className="text-xs font-sans border border-[#B3B0A6] rounded-full px-2.5 py-1 text-[#5D5963] hover:bg-[#F4F4F1] disabled:opacity-50">{e}</button>
+            ))}
+            <button onClick={() => setDraft(prompts.length ? prompts : [''])} title="編輯常用問題"
+                    className="flex items-center gap-1 text-xs font-sans text-[#B3B0A6] hover:text-[#5D5963] px-1.5 py-1"><Pencil className="w-3 h-3" />編輯</button>
+        </div>
+    );
+}
 
 async function postJson(url, body) {
     let res;
@@ -42,11 +100,11 @@ async function postJson(url, body) {
     return data;
 }
 
-export default function AssistantView() {
+export default function AssistantView({ onStartClass, onNavigate }) {
     const [tab, setTab] = useState('chat');
     return (
         <div className="max-w-5xl mx-auto h-full flex flex-col">
-            <PageHeader title="AI 助理" desc="用說的請 AI 查學生、排課、通知家長；AI 透過 MCP 工具做事，你可以看到每一步">
+            <PageHeader title="AI 助理" desc="打開就告訴你今天要做什麼；也可以用說的請 AI 查學生、排課、通知家長，每一步都看得到">
                 <div className="flex gap-1 bg-white border border-[#B3B0A6] rounded-full p-1">
                     {[['chat', Bot, '對話'], ['tools', ListTree, '工具清單'], ['audit', ScrollText, '稽核紀錄']].map(([id, Icon, label]) => (
                         <button key={id} onClick={() => setTab(id)}
@@ -56,7 +114,7 @@ export default function AssistantView() {
                     ))}
                 </div>
             </PageHeader>
-            {tab === 'chat' && <Chat />}
+            {tab === 'chat' && <Chat onStartClass={onStartClass} onNavigate={onNavigate} />}
             {tab === 'tools' && <ToolCatalog />}
             {tab === 'audit' && <AuditLog />}
         </div>
@@ -76,9 +134,11 @@ function approvalRequest(p) {
 }
 
 // ---- 1. 對話 ----
-function Chat() {
+function Chat({ onStartClass, onNavigate }) {
+    // 第一則是助理主動傳的「今天」（規則查的，不經過 LLM）；第二則是打招呼
     const [messages, setMessages] = useState([
-        { role: 'assistant', text: '老師好！我可以幫你查學生成效、看課表、排課、整理繳費狀況。下面有幾個範例可以點。' },
+        { role: 'assistant', brief: true },
+        { role: 'assistant', text: '有其他想知道的，直接問我：查學生成效、看課表、排課、整理繳費、傳訊息給家長都可以。下面是常用問題，點了就會問，也可以按「編輯」改成你常問的。' },
     ]);
     const [input, setInput] = useState('');
     const [busy, setBusy] = useState(false);
@@ -119,7 +179,10 @@ function Chat() {
     return (
         <div className="flex-1 min-h-0 morandi-card flex flex-col">
             <div className="flex-1 overflow-auto p-4 space-y-4">
-                {messages.map((m, i) => (
+                {messages.map((m, i) => m.brief ? (
+                    // 「今天」訊息自己分成好幾個對話框
+                    <TodayBrief key={i} onStartClass={onStartClass} onNavigate={onNavigate} />
+                ) : (
                     <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                         <div className={`max-w-[85%] ${m.role === 'user' ? 'bg-[#8299A8] text-white' : 'bg-[#F4F4F1] text-[#5D5963]'} rounded-2xl px-4 py-2.5`}>
                             {m.steps?.length > 0 && <Trace steps={m.steps} />}
@@ -133,12 +196,7 @@ function Chat() {
                 <div ref={endRef} />
             </div>
             <div className="border-t border-[#E8E6E1] p-3">
-                <div className="flex flex-wrap gap-1.5 mb-2">
-                    {EXAMPLES.map(e => (
-                        <button key={e} onClick={() => send(e)} disabled={busy}
-                                className="text-xs font-sans border border-[#B3B0A6] rounded-full px-2.5 py-1 text-[#5D5963] hover:bg-[#F4F4F1] disabled:opacity-50">{e}</button>
-                    ))}
-                </div>
+                <QuickPrompts disabled={busy} onPick={send} />
                 <form className="flex gap-2" onSubmit={e => { e.preventDefault(); send(); }}>
                     <input value={input} onChange={e => setInput(e.target.value)} placeholder="例如：陳怡君最近表現怎麼樣？"
                            className="flex-1 border border-[#B3B0A6] rounded-lg px-3 py-2 text-sm font-sans focus:outline-none focus:border-[#8299A8]" />
@@ -164,7 +222,9 @@ function Trace({ steps }) {
     return (
         <div className="mb-2 space-y-1">
             {steps.map((s, i) => {
-                if (s.type === 'llm') return row(<Brain className={ic} />, s.calls.length ? `LLM 決定呼叫：${s.calls.join('、')}` : 'LLM 整理回答', i);
+                if (s.type === 'route') return row(<GitBranch className={`${ic} text-[#8299A8]`} />, s.agents.length ? `協調者（${s.by}）分派給：${s.agents.join(' → ')}` : '協調者直接回答', i);
+                if (s.type === 'agent') return row(<UserCog className={`${ic} text-[#5D5963]`} />, `${s.agent} 開始（只能用 ${s.servers.join('、')} 的工具）`, i);
+                if (s.type === 'llm') return row(<Brain className={ic} />, `${s.agent ? s.agent + '：' : ''}` + (s.calls.length ? `LLM 決定呼叫：${s.calls.join('、')}` : 'LLM 整理回答'), i);
                 if (s.type === 'tool') return row(s.ok ? <CheckCircle2 className={`${ic} text-[#9CB39E]`} /> : <XCircle className={`${ic} text-[#BA8781]`} />,
                     `tools/call ${s.server}/${s.tool} ${JSON.stringify(s.args)}` +
                     (s.ok ? ` → ok ${s.cacheHit ? '(cache)' : `${s.ms}ms`}${s.approved ? ' ✔核准' : ''}` : ` → ${s.error?.code} ${s.error?.message}`), i);
