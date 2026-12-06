@@ -29,7 +29,8 @@
 // 每次呼叫都在 _meta 帶「我是誰」（學生帳號），server 只回這位學生自己的資料。
 // 帳號之後改接 Google 登入；現在先存在這台裝置的瀏覽器裡（示範用）。
 // 連不到 TeaTime 後端時（例如 APP 單獨部署），訪客會看到示範資料。
-// 作業和發問紀錄讀的是星星助教本身存的資料（tutor2.assignments／tutor2.submissions／tutor2.asks）。
+// 作業：records/list_assignments 從後端讀，存在這台手機（tutor2.assignments／tutor2.submissions）給 index.html 用；
+//   寫作業的紀錄用 records/save_submission 存回後端。發問紀錄（tutor2.asks）還是只存在這台手機。
 (function () {
   "use strict";
   if (new URLSearchParams(location.search).get("mode") === "teacher") return;
@@ -130,12 +131,13 @@
     const key = user.account;
     data = { ...data, key, loading: true };
     window.starStudentId = null; // 換帳號時先清掉，讀到成效後再設定（作業只顯示發給自己的）
-    const [cal, perf, inv, tea] = await Promise.allSettled([
+    const [cal, perf, inv, tea, hw] = await Promise.allSettled([
       mcp(user, "calendar", "list_classes", {
         date_from: new Date(Date.now() - 31 * 86400e3).toISOString(), date_to: new Date(Date.now() + 62 * 86400e3).toISOString() }),
       mcp(user, "records", "get_student_performance"),
       mcp(user, "records", "list_my_invites"),
       mcp(user, "records", "list_my_teachers"),
+      mcp(user, "records", "list_assignments"),
     ]);
     if (data.key !== key) return; // 等待中換了帳號
     // 老師發布作業時會記學生 ID；index.html 的作業畫面也用這個篩選
@@ -149,9 +151,35 @@
       invites: online ? inv.value.invites : [],
       teachers: tea.status === "fulfilled" ? tea.value.teachers : demo?.teachers || [],
     };
+    if (hw.status === "fulfilled") syncHomework(user, hw.value);
     render();
     notifyNewClasses();
   }
+
+  // 作業存在後端（老師在自己的電腦發布，學生在手機也收得到）。這裡把讀到的放進這台手機，index.html 的作業畫面直接讀；
+  // 交卷紀錄：這台手機上比較新的（例如剛剛沒網路、還沒存上去）留著並補存到後端
+  function syncHomework(user, { assignments, submissions }) {
+    const local = store.get("tutor2.submissions", []);
+    const ids = new Set(assignments.map((a) => a.id));
+    const merged = submissions.map((srv) => {
+      const mine = local.find((s) => s.assignmentId === srv.assignmentId);
+      return mine && (mine.savedAt || 0) > (srv.savedAt || 0) ? mine : srv;
+    });
+    local.filter((s) => ids.has(s.assignmentId) && !merged.some((m) => m.assignmentId === s.assignmentId)).forEach((s) => merged.push(s));
+    store.set("tutor2.assignments", assignments);
+    store.set("tutor2.submissions", merged);
+    merged.filter((m) => !submissions.some((srv) => srv.assignmentId === m.assignmentId && (srv.savedAt || 0) >= (m.savedAt || 0)))
+      .forEach((m) => pushSubmission(user, m));
+  }
+  async function pushSubmission(user, sub) {
+    try { await mcp(user, "records", "save_submission", { assignment_id: sub.assignmentId, submission: sub }); }
+    catch (err) { console.warn("[星星助教] 作業紀錄還沒存到後端，下次打開會再試：", err.message); }
+  }
+  // index.html 存交卷、錯題對話、完成時會發這個事件
+  window.addEventListener("star:subsaved", (e) => {
+    const user = store.get(K_USER, null);
+    if (user && data.online) pushSubmission(user, e.detail);
+  });
 
   // ---- 老師排了新的課：首頁出現通知卡片；有開通知權限的話也跳系統通知（每堂課只跳一次）----
   const newClasses = () => myClasses().filter((c) => c.isNew && endOf(c) > new Date());

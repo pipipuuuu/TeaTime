@@ -11,7 +11,7 @@
 # ======================================================================
 import uuid
 from datetime import datetime
-from sqlalchemy import Column, String, Integer, Boolean, DateTime, Text, JSON, Uuid
+from sqlalchemy import BigInteger, Column, String, Integer, Boolean, DateTime, Text, JSON, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
 from database import Base
 
@@ -238,3 +238,30 @@ class GoogleCalendarLinkEntity(Base):
     email = Column(String(200), nullable=False)
     refresh_token_enc = Column(Text, nullable=False)
     created_at = Column(DateTime, default=datetime.now)
+
+
+class AssignmentEntity(Base):
+    """老師發布給一位學生的課後作業。以前只存在老師瀏覽器的 localStorage，學生換一台裝置就收不到，現在存在這裡。
+    題目、教學方式等完整內容放在 data（JSON，和前端的作業物件同一個格式）；常用來篩選的欄位另外拉出來。"""
+    __tablename__ = "assignments"
+
+    id = Column(String(40), primary_key=True)  # 前端產生的 ID（a + 時間戳）
+    teacher_id = Column(String(20), nullable=False, index=True)
+    student_id = Column(String(40), nullable=False, index=True)
+    subject = Column(String(50), nullable=False)
+    title = Column(String(200), nullable=False)
+    start_ms = Column(BigInteger, nullable=False)  # 開放時間（毫秒時間戳，和前端一樣）
+    end_ms = Column(BigInteger, nullable=False)
+    data = Column(JSON, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class SubmissionEntity(Base):
+    """學生在星星助教寫這份作業的紀錄（答案、對錯、和助教的錯題對話）。一份作業一筆，寫的過程中會一直更新。"""
+    __tablename__ = "submissions"
+
+    assignment_id = Column(String(40), primary_key=True)
+    student_id = Column(String(40), nullable=False, index=True)
+    data = Column(JSON, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

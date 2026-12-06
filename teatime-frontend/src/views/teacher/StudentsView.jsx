@@ -18,7 +18,7 @@ import { STAR_TUTOR_URL } from '../LoginView.jsx';
 import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, ApprovalDialog, fmtDate, fmtTime, JoinButton, useNow } from './ui.jsx';
 import NewClassForm from './NewClassForm.jsx';
 import { HomeworkPublish, HomeworkHistory } from './HomeworkPanel.jsx';
-import { assignmentsOf, submissionOf, statusOf, STATUS } from '../../homework/store.js';
+import { useAssignments, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { draftsOf, deleteDraft, DRAFT_STATUS, DRAFTS_EVENT } from '../../homework/drafts.js';
 
 const TREND = {
@@ -336,7 +336,8 @@ function StudentDetail({ studentId, onStartClass, onDraftReport, onInviteCancell
                 </div>
             )}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <ProfileCard s={s} linked={linked} privacy={profile.data?._meta?.privacy_level} onDraftReport={() => onDraftReport(studentId)} />
+                <ProfileCard s={s} linked={linked} privacy={profile.data?._meta?.privacy_level} onDraftReport={() => onDraftReport(studentId)}
+                             onSaved={() => { refreshServer('records'); profile.reload(); }} />
                 <ScheduleCard s={s} linked={linked} onStartClass={onStartClass} />
             </div>
             {linked ? (
@@ -364,11 +365,13 @@ function CardTitle({ children, right }) {
 }
 
 // 卡片：基本資料、家長
-function ProfileCard({ s, linked, privacy, onDraftReport }) {
+function ProfileCard({ s, linked, privacy, onDraftReport, onSaved }) {
     const row = 'grid grid-cols-[4rem_1fr] gap-2 items-start text-sm font-sans';
+    const [edit, setEdit] = useState(false);
     return (
         <div className="morandi-card p-5">
-            <CardTitle>學生資料</CardTitle>
+            <CardTitle right={!edit && <Btn variant="ghost" className="!py-1 !px-2.5 text-xs" onClick={() => setEdit(true)}><NotebookPen className="w-3.5 h-3.5" />編輯</Btn>}>學生資料</CardTitle>
+            {edit && <EditStudent s={s} onCancel={() => setEdit(false)} onSaved={() => { setEdit(false); onSaved(); }} />}
             <div className="text-2xl font-bold text-[#5D5963] mb-3">{s.name}</div>
             <div className="space-y-2.5">
                 <div className={row}><span className="text-[#8299A8]">年級</span><span className="text-[#5D5963]">{s.grade || '—'}</span></div>
@@ -389,6 +392,49 @@ function ProfileCard({ s, linked, privacy, onDraftReport }) {
                     <Info className="w-3 h-3" />這份資料標記為 {privacy}，只給老師看（第 6 週 _meta 範例 3）
                 </div>
             )}
+        </div>
+    );
+}
+
+// 編輯：你教這位學生的科目、家長稱呼（records/update_student）。姓名、年級、學校是學生自己在星星助教填的，老師不能改
+function EditStudent({ s, onCancel, onSaved }) {
+    const [subjects, setSubjects] = useState(s.subjects);
+    const [parent, setParent] = useState(s.parent?.name === '家長' ? '' : s.parent?.name || '');
+    const [state, setState] = useState({ busy: false, error: null });
+    const toggle = (sub) => setSubjects(list => (list.includes(sub) ? list.filter(x => x !== sub) : [...list, sub]));
+    const removed = s.subjects.filter(x => !subjects.includes(x));
+    const save = async () => {
+        if (!subjects.length) return setState({ busy: false, error: { message: '至少要留一個科目' } });
+        if (removed.length && !window.confirm(`拿掉「${removed.join('、')}」後，你就看不到這${removed.length > 1 ? '些' : ''}科以前的成績（資料不會刪，加回來就看得到）。確定嗎？`)) return;
+        setState({ busy: true, error: null });
+        try {
+            await callTool('records', 'update_student', { student_id: s.id, subjects, parent_name: parent });
+            onSaved();
+        } catch (error) { setState({ busy: false, error }); }
+    };
+    return (
+        <div className="rounded-xl border border-[#E8E6E1] bg-[#F4F4F1]/50 p-3 mb-3 space-y-3 text-sm font-sans">
+            <div className="text-xs text-[#8299A8]">你教的科目
+                <div className="flex flex-wrap gap-1.5 mt-1">
+                    {SUBJECTS.map(sub => (
+                        <button type="button" key={sub} onClick={() => toggle(sub)}
+                                className={`px-3 py-1 rounded-full text-xs border ${subjects.includes(sub) ? 'bg-[#8299A8] border-[#8299A8] text-white' : 'border-[#B3B0A6] text-[#5D5963] bg-white'}`}>{sub}</button>
+                    ))}
+                </div>
+            </div>
+            <label className="block text-xs text-[#8299A8]">家長稱呼
+                <input value={parent} onChange={e => setParent(e.target.value)} placeholder="例如：吳媽媽"
+                       className="w-full border border-[#B3B0A6] rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:border-[#8299A8]" />
+            </label>
+            <p className="text-[11px] text-[#B3B0A6]">姓名、年級、學校是學生在星星助教自己填的，要改請學生到星星助教的個人檔案修改。</p>
+            <ErrorBox error={state.error} />
+            <div className="flex items-center justify-between">
+                <ToolBadge server="records" tool="update_student" />
+                <span className="flex gap-2">
+                    <Btn variant="ghost" className="!py-1.5 text-xs" onClick={onCancel}>取消</Btn>
+                    <Btn className="!py-1.5 text-xs" disabled={state.busy} onClick={save}>{state.busy ? '儲存中…' : '儲存'}</Btn>
+                </span>
+            </div>
         </div>
     );
 }
@@ -580,13 +626,13 @@ function AiAnalysisBlock({ s }) {
     );
 }
 
-// 課後作業：這位學生的作業（存在 tutor2.assignments，和星星助教同一個網址所以讀得到；每份作業記著發給哪位學生）
+// 課後作業：這位學生的作業（存在後端，records/list_assignments；學生在星星助教交卷後，切回這個視窗就會更新）
 // 卡片：課後作業
 function HomeworkCard({ s }) {
     const [open, setOpen] = useState(null); // { type: 'new' | 'history', draft? }
     const [notice, setNotice] = useState('');
     const [, refresh] = useState(0);
-    const close = () => { setOpen(null); refresh(n => n + 1); }; // 關掉時重新讀一次，剛發布的作業就會出現
+    const close = () => setOpen(null); // 剛發布的作業：saveAssignment 會通知 useAssignments 重畫
     // 下課後在背景出題的草稿：出好、失敗時都會發 DRAFTS_EVENT，收到就重畫
     useEffect(() => {
         const on = () => refresh(n => n + 1);
@@ -595,7 +641,8 @@ function HomeworkCard({ s }) {
         return () => { window.removeEventListener(DRAFTS_EVENT, on); window.removeEventListener('storage', on); };
     }, []);
     const now = Date.now();
-    const list = assignmentsOf(s.id).slice(0, 5).map(a => ({ a, sub: submissionOf(a.id), status: statusOf(a, now) }));
+    const hw = useAssignments(s.id);
+    const list = hw.list.slice(0, 5).map(a => ({ a, sub: submissionOf(a.id), status: statusOf(a, now) }));
     const drafts = draftsOf(s.id);
     return (
         <div className="morandi-card p-5">
@@ -628,8 +675,9 @@ function HomeworkCard({ s }) {
                     ))}
                 </div>
             )}
+            <ErrorBox error={hw.error} />
             {list.length === 0 ? (
-                <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">還沒有發布過作業給 {s.name}</div>
+                <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">{hw.loading ? '讀取作業…' : `還沒有發布過作業給 ${s.name}`}</div>
             ) : (
                 <ul className="space-y-2">
                     {list.map(({ a, sub, status }) => (

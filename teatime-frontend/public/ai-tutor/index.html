@@ -489,7 +489,12 @@ const K_ASSIGN = "tutor2.assignments", K_SUB = "tutor2.submissions", K_ASK = "tu
 const assignments = () => store.get(K_ASSIGN, []);
 const submissions = () => store.get(K_SUB, []);
 const subFor = id => submissions().find(s => s.assignmentId === id) || null;
-function saveSub(sub) { const all = submissions().filter(s => s.assignmentId !== sub.assignmentId); all.push(sub); store.set(K_SUB, all); }
+// 存在這台手機，同時通知 home.js 用 records/save_submission 存到後端（老師端才看得到）；savedAt 用來判斷哪一份比較新
+function saveSub(sub) {
+  sub.savedAt = Date.now();
+  const all = submissions().filter(s => s.assignmentId !== sub.assignmentId); all.push(sub); store.set(K_SUB, all);
+  window.dispatchEvent(new CustomEvent("star:subsaved", { detail: sub }));
+}
 const statusOf = a => Date.now() < a.start ? "upcoming" : Date.now() <= a.end ? "active" : "ended";
 // 學生只看發給自己的作業：老師發布時記了 studentId（home.js 讀到學生資料後設定 window.starStudentId）；舊的作業沒有記，所有人都看得到
 const myAssignments = () => assignments().filter(a => !a.studentId || a.studentId === window.starStudentId);
@@ -839,8 +844,15 @@ function grade(a, given) {
 <!-- 【System 1】讓 AI 批改（sys1 模式才用，用來對照 AI 會犯的錯） -->
 async function gradeByAI(a, given) {
   const { results } = grade(a, given);
-  const res = await askAI({ system: GRADE_SYSTEM, effort: "low", schema: GRADE_SCHEMA, maxTokens: 1024,
-    messages: [{ role: "user", content: a.questions.map((q, i) => `第 ${i + 1} 題：${q.q}\n${q.type === "choice" ? q.options.map((o, j) => `${"ABCD"[j]}. ${o}`).join("\n") + "\n" : ""}正確答案：${answerText(q)}\n學生的答案：${results[i].given || "（沒寫）"}`).join("\n\n") }] });
+  let res;
+  try {
+    res = await askAI({ system: GRADE_SYSTEM, effort: "low", schema: GRADE_SCHEMA, maxTokens: 1024,
+      messages: [{ role: "user", content: a.questions.map((q, i) => `第 ${i + 1} 題：${q.q}\n${q.type === "choice" ? q.options.map((o, j) => `${"ABCD"[j]}. ${o}`).join("\n") + "\n" : ""}正確答案：${answerText(q)}\n學生的答案：${results[i].given || "（沒寫）"}`).join("\n\n") }] });
+  } catch (err) {
+    // AI 連不上（例如今天的免費額度用完）：改用程式對答案，學生不會卡在交不了卷
+    console.warn("[星星助教] AI 批改失敗，改用程式對答案：", err.message || err);
+    return grade(a, given);
+  }
   const marks = arr(res && res.results);
   results.forEach((r, i) => { r.correct = !!(marks[i] && marks[i].correct); });
   return { results, score: results.filter(r => r.correct).length };
@@ -1679,8 +1691,8 @@ function showTutoring() {
   HW.composer = makeComposer(foot, { lang: "zh-TW", onSend: text => tutorTurn(text) });
   HW.list = list; HW.finishRow = finishRow;
   leave.addEventListener("click", () => {
-    const all = submissions(), s = all.find(x => x.assignmentId === a.id);
-    s.done = true; s.finishedAt = Date.now(); store.set(K_SUB, all);
+    const s = subFor(a.id);
+    s.done = true; s.finishedAt = Date.now(); saveSub(s);
     go("home");
   });
   more.addEventListener("click", () => { finishRow.hidden = true; HW.composer.set(true); });

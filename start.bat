@@ -5,6 +5,7 @@ rem   1. Opens a window for the backend  (FastAPI, http://localhost:8000)
 rem   2. Opens a window for the frontend (Vite,    http://localhost:5173)
 rem   3. Opens the browser
 rem To stop: close the two black windows.
+rem The backend uses --reload: after editing backend code it restarts by itself (no need to rerun this file).
 rem (Keep this file ASCII-only: cmd.exe misreads UTF-8 Chinese in .bat files.)
 rem ======================================================================
 cd /d "%~dp0"
@@ -21,7 +22,7 @@ if not exist "teatime-frontend\node_modules" (
     popd
 )
 
-start "TeaTime backend (8000)" /d "%~dp0backend-py" cmd /k ".venv\Scripts\python.exe -m uvicorn main:app --port 8000"
+start "TeaTime backend (8000)" /d "%~dp0backend-py" cmd /k ".venv\Scripts\python.exe -m uvicorn main:app --port 8000 --reload --reload-exclude .venv"
 start "TeaTime frontend (5173)" /d "%~dp0teatime-frontend" cmd /k "npm run dev -- --port 5173 --strictPort"
 
 echo Waiting for servers to start...

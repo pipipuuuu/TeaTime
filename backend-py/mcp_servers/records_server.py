@@ -26,17 +26,19 @@
   - 學生（星星助教）：只看得到自己的；也在這裡收邀請、看自己有哪些老師
   - 家長：只看得到自己孩子的成效
 """
+import json
 import threading
+import time
 import uuid
 from datetime import timedelta
 from typing import List, Optional
 
 from mcp.server.mcpserver import Context, MCPServer
 
-from models import (AttemptEntity, ClassEntity, ClassSessionEntity, EnrollmentEntity, InviteEntity, MaterialEntity, StudentEntity,
-                    StudentQuestionEntity, TeacherEntity)
+from models import (AssignmentEntity, AttemptEntity, ClassEntity, ClassSessionEntity, EnrollmentEntity, InviteEntity, MaterialEntity, StudentEntity,
+                    StudentQuestionEntity, SubmissionEntity, TeacherEntity)
 
-from .common import DUPLICATE_INVITE, INVALID_PARAMS, NOT_FOUND, db_session, fail, iso, meta, utcnow
+from .common import DUPLICATE_INVITE, FORBIDDEN, INVALID_PARAMS, NOT_FOUND, db_session, fail, iso, meta, utcnow
 from .performance import attempts_of, summarize
 from .security import (PARENT, STUDENT, TEACHER, ToolGuard, my_student_ids, student_of, teacher_subjects,
                        visible_subjects)
@@ -151,6 +153,57 @@ def invite_student(student_account: str, ctx: Context, subjects: List[str] = [],
         db.add(inv)
         db.commit()
         return {"invite": _invite_out(inv, _teacher_name(db, actor.id)), **meta("records")}
+
+
+# 寫入型 Tool：改「你教這位學生的科目」和家長稱呼。還沒接受的邀請（inv 開頭）也能改，學生接受時就用新的科目
+SUBJECT_CHOICES = ("數學", "國文", "英文", "社會", "自然")
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
+def update_student(student_id: str, ctx: Context, subjects: Optional[List[str]] = None,
+                   parent_name: Optional[str] = None) -> dict:
+    """修改你教這位學生的科目（整份換掉，至少一科）或家長稱呼；不填的欄位不改。
+    只會改「你」的科目，不影響其他老師。拿掉一科後，那一科以前的成績你就看不到了（資料不會刪）。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        if subjects is not None:
+            subjects = list(dict.fromkeys(s.strip() for s in subjects if s and s.strip()))
+            if not subjects:
+                raise fail(INVALID_PARAMS, "至少要留一個科目")
+            bad = [s for s in subjects if s not in SUBJECT_CHOICES]
+            if bad:
+                raise fail(INVALID_PARAMS, f"不支援的科目：{'、'.join(bad)}", "可以選：" + "、".join(SUBJECT_CHOICES))
+        if parent_name is not None:
+            parent_name = parent_name.strip()[:50]
+        name = _teacher_name(db, actor.id)
+
+        if student_id.startswith("inv"):  # 還沒接受的邀請
+            inv = db.get(InviteEntity, student_id)
+            if not inv or inv.teacher_id != actor.id:
+                raise fail(NOT_FOUND, f"找不到邀請 {student_id}")
+            if inv.status == "accepted":
+                raise fail(INVALID_PARAMS, "學生已經接受邀請了，請改用學生 ID", f"學生 ID：{inv.student_id}")
+            if subjects is not None:
+                inv.subjects = subjects
+            if parent_name is not None:
+                inv.parent_name = parent_name
+            db.commit()
+            return {"student": _pending_out(inv, name), **meta("records", **PII)}
+
+        if student_id not in my_student_ids(db, actor.id):
+            raise fail(NOT_FOUND, f"{student_id} 不是你的學生", "先用 list_students 查學生 ID")
+        s = db.get(StudentEntity, student_id)
+        if subjects is not None:
+            have = {e.subject: e for e in db.query(EnrollmentEntity).filter(
+                EnrollmentEntity.teacher_id == actor.id, EnrollmentEntity.student_id == student_id)}
+            for sub, e in have.items():
+                if sub not in subjects:
+                    db.delete(e)
+            db.add_all(EnrollmentEntity(teacher_id=actor.id, student_id=student_id, subject=sub)
+                       for sub in subjects if sub not in have)
+        if parent_name is not None:
+            s.parent_name = parent_name or None
+        db.commit()
+        return {"student": _student_out(s, teacher_subjects(db, actor.id, student_id), full=True), **meta("records", **PII)}
 
 
 # 寫入型 Tool：寄錯（Gmail 打錯、選錯科目）時收回邀請。只能收回自己寄的、學生還沒接受的
@@ -517,6 +570,127 @@ def list_class_history(student_id: str, ctx: Context, limit: int = 30) -> dict:
 
 
 # ---------- Prompt（第 5 週：可重複使用的提示範本） ----------
+
+# ---------- 課後作業：老師發布、星星助教接收和交卷 ----------
+# 以前作業只存在老師瀏覽器的 localStorage，學生用自己的手機就收不到；現在存在資料庫，三端都從這裡拿
+
+MAX_ASSIGNMENT_BYTES = 2_000_000  # 一份作業（含教材全文）的大小上限，避免塞爆資料庫
+
+
+def _now_ms() -> int:
+    # 不用 utcnow().timestamp()：utcnow 沒有時區，timestamp() 會把它當台灣時間，差 8 小時
+    return int(time.time() * 1000)
+
+
+def _assignment_out(a: AssignmentEntity) -> dict:
+    # 以資料表的欄位為準（id、學生、時間），其他內容照前端存的格式還回去
+    return {**(a.data or {}), "id": a.id, "studentId": a.student_id, "teacherId": a.teacher_id,
+            "subject": a.subject, "title": a.title, "start": a.start_ms, "end": a.end_ms}
+
+
+def _submission_out(s: SubmissionEntity) -> dict:
+    return {**(s.data or {}), "assignmentId": s.assignment_id}
+
+
+# 寫入型 Tool：老師發布（或修改還沒開始的）作業。題目和教學方式老師都看過、改過才會呼叫（human-in-the-loop）
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
+def publish_assignment(assignment: dict, ctx: Context) -> dict:
+    """發布作業給一位學生（自己的學生）。assignment 要有 id、studentId、subject、title、start、end（毫秒時間戳）、
+    questions、plans。同一個 id 再呼叫一次＝修改，但作業開始後就不能改。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        aid = str(assignment.get("id") or "").strip()
+        sid = str(assignment.get("studentId") or "").strip()
+        if not aid or not sid:
+            raise fail(INVALID_PARAMS, "作業缺少 id 或 studentId")
+        if sid not in my_student_ids(db, actor.id):
+            raise fail(FORBIDDEN, f"{sid} 不是你的學生", "先用 list_students 查學生 ID")
+        try:
+            start, end = int(assignment.get("start")), int(assignment.get("end"))
+        except (TypeError, ValueError):
+            raise fail(INVALID_PARAMS, "start、end 要是毫秒時間戳")
+        if end <= start:
+            raise fail(INVALID_PARAMS, "結束時間要晚於開始時間")
+        if not assignment.get("questions"):
+            raise fail(INVALID_PARAMS, "作業還沒有題目")
+        mine = teacher_subjects(db, actor.id, sid)
+        if assignment.get("subject") not in mine:  # 陳老師只教林小明英文，就不能發數學作業給他
+            raise fail(FORBIDDEN, f"你沒有教這位學生「{assignment.get('subject')}」", "你教這位學生的科目：" + "、".join(mine))
+        if len(json.dumps(assignment, ensure_ascii=False).encode()) > MAX_ASSIGNMENT_BYTES:
+            raise fail(INVALID_PARAMS, "作業太大了（教材太長），請縮短教材再發布")
+        row = db.get(AssignmentEntity, aid)
+        if row:
+            if row.teacher_id != actor.id:
+                raise fail(FORBIDDEN, f"作業 {aid} 不是你發布的")
+            if row.start_ms <= _now_ms():
+                raise fail(INVALID_PARAMS, "這份作業已經開始，不能再修改")
+        else:
+            row = AssignmentEntity(id=aid, teacher_id=actor.id)
+            db.add(row)
+        row.student_id, row.start_ms, row.end_ms = sid, start, end
+        row.subject = str(assignment.get("subject") or "")[:50]
+        row.title = str(assignment.get("title") or f"{row.subject} 課後練習")[:200]
+        row.data = assignment
+        db.commit()
+        return {"assignment": _assignment_out(row), **meta("records")}
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False, destructive=True)
+def delete_assignment(assignment_id: str, ctx: Context) -> dict:
+    """刪除還沒開始的作業（學生還看不到題目）。已經開始的不能刪。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        row = db.get(AssignmentEntity, assignment_id)
+        if not row or row.teacher_id != actor.id:
+            raise fail(NOT_FOUND, f"找不到作業 {assignment_id}", "先用 list_assignments 查")
+        if row.start_ms <= _now_ms():
+            raise fail(INVALID_PARAMS, "這份作業已經開始，不能刪除")
+        db.delete(row)
+        db.commit()
+        return {"deleted": assignment_id, **meta("records")}
+
+
+# 老師看自己發的作業；學生（星星助教）看發給自己的。交卷紀錄一起回傳
+@guard.tool(mcp, roles=TEACHER + STUDENT)
+def list_assignments(ctx: Context, student_id: Optional[str] = None) -> dict:
+    """老師：自己發布的作業（可以只看一位學生）；學生：發給自己的作業。submissions 是學生寫作業的紀錄。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        q = db.query(AssignmentEntity)
+        if actor.role == "teacher":
+            q = q.filter(AssignmentEntity.teacher_id == actor.id)
+            if student_id:
+                q = q.filter(AssignmentEntity.student_id == student_id)
+        else:
+            me = student_of(db, actor)
+            if not me:
+                return {"assignments": [], "submissions": [], **meta("records")}
+            q = q.filter(AssignmentEntity.student_id == me.id)
+        rows = q.order_by(AssignmentEntity.start_ms.desc()).all()
+        ids = [r.id for r in rows]
+        subs = db.query(SubmissionEntity).filter(SubmissionEntity.assignment_id.in_(ids)).all() if ids else []
+        return {"assignments": [_assignment_out(r) for r in rows], "submissions": [_submission_out(s) for s in subs],
+                **meta("records", total=len(rows), **PII)}
+
+
+# 寫入型 Tool：星星助教存寫作業的進度（交卷、錯題對話、完成）。分數是 APP 用程式對答案算的
+@guard.tool(mcp, roles=STUDENT, read_only=False, idempotent=True)
+def save_submission(assignment_id: str, submission: dict, ctx: Context) -> dict:
+    """存學生寫這份作業的紀錄（整份覆蓋）。只能存發給自己、已經開始的作業。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        me = student_of(db, actor)
+        row = db.get(AssignmentEntity, assignment_id)
+        if not me or not row or row.student_id != me.id:
+            raise fail(NOT_FOUND, f"找不到作業 {assignment_id}", "先用 list_assignments 查")
+        if row.start_ms > _now_ms():
+            raise fail(INVALID_PARAMS, "這份作業還沒開始")
+        if len(json.dumps(submission, ensure_ascii=False).encode()) > MAX_ASSIGNMENT_BYTES:
+            raise fail(INVALID_PARAMS, "紀錄太大了")
+        sub = db.get(SubmissionEntity, assignment_id)
+        if not sub:
+            sub = SubmissionEntity(assignment_id=assignment_id, student_id=me.id)
+            db.add(sub)
+        sub.data = {**submission, "assignmentId": assignment_id}
+        db.commit()
+        return {"submission": _submission_out(sub), **meta("records")}
+
 
 # 【第 5 週 P14–P17 Prompt Provider】可重複使用的提示範本（prompts/list、prompts/get 拿得到）。
 # 範本裡就寫好「只能用資料裡的數字」，從源頭減少幻覺

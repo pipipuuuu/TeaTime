@@ -12,7 +12,7 @@ import { MaterialService } from '../../../services/api.js';
 import { Btn, ErrorBox, fmtDate, fmtTime } from './ui.jsx';
 import { generateQuestions, generatePlans, MismatchError, strictChecks } from '../../homework/ai.js';
 import { checkQuestions, answerText, SIMPLIFIED } from '../../homework/prompts.js';
-import { assignmentsOf, saveAssignment, deleteAssignment, submissionOf, statusOf, STATUS } from '../../homework/store.js';
+import { useAssignments, saveAssignment, deleteAssignment, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { deleteDraft } from '../../homework/drafts.js';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -145,7 +145,8 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
     const setQ = (i, patch) => { setQs(list => list.map((q, k) => (k === i ? { ...q, ...patch } : q))); setPlans([]); };
     const setPlan = (i, patch) => setPlans(list => list.map((p, k) => (k === i ? { ...p, ...patch } : p)));
 
-    const publish = () => {
+    const [publishing, setPublishing] = useState(false);
+    const publish = async () => {
         setError(null);
         const problems = [];
         if (!(end > start)) problems.push('結束時間要晚於開始時間。');
@@ -162,7 +163,11 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
             start, end, subject: c.subject, material: c.material, fileName: mat.name, materialId: mat.materialId,
             focus: c.focus, title: title.trim() || `${c.subject} 課後練習`, questions: qs, plans, publishedAt: Date.now(),
         };
-        try { saveAssignment(a); } catch { return setError({ message: '瀏覽器沒辦法儲存（可能是無痕模式），請換一般視窗再試' }); }
+        // 存到後端（records/publish_assignment），學生用自己的手機打開星星助教也收得到
+        setPublishing(true);
+        try { await saveAssignment(a); }
+        catch (e) { return setError({ message: `發布失敗：${e.message}` }); }
+        finally { setPublishing(false); }
         if (draft) deleteDraft(draft.id); // 發布了，草稿就不用留
         onPublished(a);
     };
@@ -272,7 +277,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                 </label>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-sans text-[#B3B0A6]">只會發給 {student.name}，在 {fmtMs(start)} 出現在他的星星助教</span>
-                    <Btn onClick={publish} disabled={!!busy}><Send className="w-4 h-4" />發布給 {student.name}</Btn>
+                    <Btn onClick={publish} disabled={!!busy || publishing}>{publishing ? <Loader className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}發布給 {student.name}</Btn>
                 </div>
             </Section>
 
@@ -325,13 +330,22 @@ function QuestionEditor({ q, i, onChange, onDelete }) {
 // ---------------- 這位學生的發布紀錄 ----------------
 // ---- 發布紀錄＋學生交卷狀況 ----
 export function HomeworkHistory({ student }) {
-    const [list, setList] = useState(() => assignmentsOf(student.id));
+    const { list, loading, error } = useAssignments(student.id);
     const [open, setOpen] = useState(null);
+    const [delError, setDelError] = useState(null);
     const now = Date.now();
+    const remove = async (a) => {
+        if (!window.confirm(`刪除「${a.title}」？還沒開始，學生不會看到。`)) return;
+        setDelError(null);
+        try { await deleteAssignment(a.id); } catch (e) { setDelError(e); }
+    };
 
+    if (loading && !list.length) return <div className="flex items-center justify-center gap-2 text-sm font-sans text-[#8299A8] py-10"><Loader className="w-4 h-4 animate-spin" />讀取發布紀錄…</div>;
+    if (error && !list.length) return <ErrorBox error={error} />;
     if (!list.length) return <div className="text-sm font-sans text-[#B3B0A6] py-10 text-center">還沒有發布過作業給 {student.name}</div>;
     return (
         <div className="space-y-2">
+            <ErrorBox error={delError} />
             {list.map(a => {
                 const st = statusOf(a, now), sub = submissionOf(a.id), expanded = open === a.id;
                 return (
@@ -366,7 +380,7 @@ export function HomeworkHistory({ student }) {
                                 </ol>
                                 {st === 'upcoming' && (
                                     <div className="flex justify-end">
-                                        <button onClick={() => { if (window.confirm(`刪除「${a.title}」？還沒開始，學生不會看到。`)) { deleteAssignment(a.id); setList(assignmentsOf(student.id)); } }}
+                                        <button onClick={() => remove(a)}
                                                 className="flex items-center gap-1 text-xs text-[#BA8781] hover:underline"><Trash2 className="w-3.5 h-3.5" />刪除這份作業</button>
                                     </div>
                                 )}
