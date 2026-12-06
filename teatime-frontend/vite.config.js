@@ -7,7 +7,8 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8000',
+        // 後端位置：預設 8000（start.bat）；同時開第二套測試用後端時可以設 TEATIME_API 指到別的 port
+        target: process.env.TEATIME_API || 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
     },

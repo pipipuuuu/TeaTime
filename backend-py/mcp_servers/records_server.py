@@ -153,6 +153,23 @@ def invite_student(student_account: str, ctx: Context, subjects: List[str] = [],
         return {"invite": _invite_out(inv, _teacher_name(db, actor.id)), **meta("records")}
 
 
+# 寫入型 Tool：寄錯（Gmail 打錯、選錯科目）時收回邀請。只能收回自己寄的、學生還沒接受的
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False, destructive=True)
+def cancel_invite(invite_id: str, ctx: Context) -> dict:
+    """收回還沒被接受的邀請（寄錯 Gmail、選錯科目時用）。收回後學生的星星助教信箱也看不到這封邀請。
+    學生已經接受的邀請不能收回。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        inv = db.get(InviteEntity, invite_id)
+        if not inv or inv.teacher_id != actor.id:
+            raise fail(NOT_FOUND, f"找不到邀請 {invite_id}", "先用 list_students 看還在等回覆的邀請")
+        if inv.status == "accepted":
+            raise fail(INVALID_PARAMS, f"{inv.student_account} 已經接受邀請了，不能收回")
+        out = _invite_out(inv, _teacher_name(db, actor.id))
+        db.delete(inv)
+        db.commit()
+        return {"cancelled": out, **meta("records")}
+
+
 # ---------- 學生（星星助教）：信箱、我的老師 ----------
 
 @guard.tool(mcp, roles=STUDENT)

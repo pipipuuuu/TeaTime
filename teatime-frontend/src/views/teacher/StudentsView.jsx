@@ -135,7 +135,8 @@ export default function StudentsView({ initialSelected = null, onStartClass, onD
                 <button onClick={() => setSelected(null)} className="flex items-center gap-1 text-sm font-sans text-[#8299A8] hover:text-[#5D5963] mb-4">
                     <ArrowLeft className="w-4 h-4" />回到學生列表
                 </button>
-                <StudentDetail key={selected} studentId={selected} onStartClass={onStartClass} onDraftReport={onDraftReport} />
+                <StudentDetail key={selected} studentId={selected} onStartClass={onStartClass} onDraftReport={onDraftReport}
+                               onInviteCancelled={() => { setSelected(null); refreshServer('records'); reload(); }} />
             </div>
         );
     }
@@ -291,11 +292,25 @@ function GuideBox({ invite }) {
 
 // 學生資料：第一排個人資料、排課；第二排 AI 分析、課後作業；最下面學習進度
 // 一位學生的所有卡片
-function StudentDetail({ studentId, onStartClass, onDraftReport }) {
+function StudentDetail({ studentId, onStartClass, onDraftReport, onInviteCancelled }) {
     // 還沒接受邀請的學生只有邀請 ID（inv 開頭），還沒有成績和課表
     const linked = !studentId.startsWith('inv');
     const profile = useTool('records', 'get_student_profile', { student_id: studentId });
     const s = profile.data?.student;
+    const [cancel, setCancel] = useState({ busy: false, error: null });
+
+    // 寄錯了：收回邀請（records/cancel_invite），學生的信箱也會看不到
+    const cancelInvite = async () => {
+        const what = s.link === 'declined' ? '把這筆婉拒的邀請從名單移除' : `收回寄給「${s.invite.to}」的邀請`;
+        if (!window.confirm(`確定要${what}嗎？之後想再邀請，重新按「新增學生」就可以。`)) return;
+        setCancel({ busy: true, error: null });
+        try {
+            await callTool('records', 'cancel_invite', { invite_id: s.invite.id });
+            onInviteCancelled?.();
+        } catch (e) {
+            setCancel({ busy: false, error: e });
+        }
+    };
 
     if (profile.loading && !s) return <div className="morandi-card p-6"><Loading /></div>;
     if (profile.error) return <div className="morandi-card p-6"><ErrorBox error={profile.error} /></div>;
@@ -311,6 +326,13 @@ function StudentDetail({ studentId, onStartClass, onDraftReport }) {
                         {s.link === 'declined' ? '可以先和家長確認，再重新新增一次。' : '還沒收到的話，把這段傳給家長，請他們幫孩子下載星星助教並接受邀請：'}
                     </p>
                     {s.link !== 'declined' && <GuideBox invite={s.invite} />}
+                    <ErrorBox error={cancel.error} />
+                    <div className="flex items-center justify-between mt-3">
+                        <ToolBadge server="records" tool="cancel_invite" />
+                        <Btn variant="ghost" className="!py-1.5 text-xs" disabled={cancel.busy} onClick={cancelInvite}>
+                            <X className="w-3.5 h-3.5" />{s.link === 'declined' ? '從名單移除' : '寄錯了，收回邀請'}
+                        </Btn>
+                    </div>
                 </div>
             )}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

@@ -17,6 +17,7 @@
      用 OpenAI SDK 的 chat.completions + tools（原生 function calling），模型預設 Llama 3.3 70B（Cloudflare Workers AI）。
   2. 都沒設定：用和星星助教共用的 Cloudflare Worker（不需要金鑰）。Worker 沒有原生 function calling，
      所以請模型照 JSON Schema 回「要呼叫的工具」，效果一樣。
+  備用：上面的失敗（例如 Workers AI 今天的免費額度用完）就自動改用 Gemini（有 GEMINI_API_KEY 才會用）。
 """
 import asyncio
 import json
@@ -50,6 +51,9 @@ class LlmError(Exception):
     pass
 
 
+GEMINI_OPENAI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+
 def _openai_settings():
     if os.getenv("AGENT_LLM_BASE_URL") and os.getenv("AGENT_LLM_API_KEY"):
         return os.getenv("AGENT_LLM_BASE_URL"), os.getenv("AGENT_LLM_API_KEY"), os.getenv("AGENT_LLM_MODEL", CF_MODEL)
@@ -59,32 +63,75 @@ def _openai_settings():
     return None
 
 
-def provider() -> str:
+# 【第 6 週 韌性】備用 AI：依序試下去，前一個失敗（額度用完、連不上、回壞掉的 JSON）就換下一個
+#   1. .env 有設定的 OpenAI 相容服務（CF_ACCOUNT_ID / AGENT_LLM_*）
+#   2. 星星助教共用的 Cloudflare Worker（不需要金鑰）
+#   3. Gemini（有 GEMINI_API_KEY 才會用；走 Gemini 的 OpenAI 相容網址，所以也是原生 function calling）
+# AGENT_LLM_FALLBACK=0 可以關掉備用（只用第一個）
+def _providers() -> list[tuple[str, callable]]:
+    chain = []
     s = _openai_settings()
-    return f"openai-compatible（{s[2]}）" if s else "cloudflare-worker（JSON 模式）"
+    if s:
+        chain.append((f"openai-compatible（{s[2]}）", lambda m, t, s=s: _chat_openai(s, m, t)))
+    chain.append(("cloudflare-worker（JSON 模式）", _chat_worker))
+    key = os.getenv("GEMINI_API_KEY", "").strip()
+    if key:
+        g = (GEMINI_OPENAI_URL, key, os.getenv("GEMINI_MODEL", "gemini-2.5-flash"))
+        chain.append((f"gemini 備用（{g[2]}）", lambda m, t, g=g: _chat_openai(g, m, t)))
+    if os.getenv("AGENT_LLM_FALLBACK", "1").strip() == "0":
+        chain = chain[:1]
+    return chain
+
+
+_last_provider: str | None = None  # 最近一次真的回答的是哪一個（AI 助理的步驟紀錄會顯示）
+
+
+def provider() -> str:
+    return _last_provider or _providers()[0][0]
 
 
 # 對外只有這一個函式：給 messages 和 tools，回 LlmReply（content 或 tool_calls）
 async def chat(messages: list[dict], tools: list[dict]) -> LlmReply:
-    """messages 用 OpenAI 格式；tools 是 OpenAI function 格式。"""
-    settings = _openai_settings()
-    try:
-        if settings:
-            return await asyncio.to_thread(_chat_openai, settings, messages, tools)
-        return await asyncio.to_thread(_chat_worker, messages, tools)
-    except LlmError:
-        raise
-    except Exception as e:
-        log.warning("LLM 呼叫失敗：%s", e)
-        raise LlmError("AI 暫時連不上語言模型，請確認網路，或 .env 裡的 LLM 設定（見 .env.example）") from e
+    """messages 用 OpenAI 格式；tools 是 OpenAI function 格式。主要的失敗就自動換備用。"""
+    global _last_provider
+    errors = []
+    for name, fn in _providers():
+        try:
+            reply = await asyncio.to_thread(fn, messages, tools)
+            if errors:
+                log.warning("LLM 改用備用 %s（前面失敗：%s）", name, "；".join(errors))
+            _last_provider = name
+            return reply
+        except Exception as e:
+            log.warning("LLM %s 失敗：%s", name, e)
+            errors.append(f"{name}：{e}")
+    if len(errors) == 1 and errors[0].startswith("cloudflare-worker"):
+        # 只有 Worker 一個可以用（沒設 GEMINI_API_KEY）：直接把 Worker 的原因（例如額度用完）告訴老師
+        raise LlmError(errors[0].split("：", 1)[1] + "（在 .env 設定 GEMINI_API_KEY 就會自動改用 Gemini 備用）")
+    raise LlmError("AI 暫時連不上語言模型（主要和備用都失敗），請確認網路或 .env 裡的 LLM 設定："
+                   + "；".join(errors))
+
+
+def _with_signature(m: dict) -> dict:
+    if m.get("role") != "assistant" or not m.get("tool_calls"):
+        return m
+    calls = [{**c, "extra_content": c.get("extra_content") or
+              {"google": {"thought_signature": "skip_thought_signature_validator"}}} for c in m["tool_calls"]]
+    return {**m, "tool_calls": calls}
 
 
 # 【第 12 週 P38】接法 1：原生 function calling（tools=…, tool_choice="auto"）
 def _chat_openai(settings, messages, tools) -> LlmReply:
     from openai import OpenAI
     base_url, api_key, model = settings
-    client = OpenAI(base_url=base_url, api_key=api_key, timeout=90)
-    resp = client.chat.completions.create(model=model, messages=messages, tools=tools or None, temperature=0.2)
+    client = OpenAI(base_url=base_url, api_key=api_key, timeout=90, max_retries=1)  # 失敗就快點換備用
+    extra = {}
+    if base_url == GEMINI_OPENAI_URL:
+        # Gemini 要求之前的工具呼叫附 thought_signature；前面幾步可能是 Worker 做的（沒有簽章），
+        # 用 Google 文件給的「跳過驗證」值補上，兩邊的對話紀錄才能接得起來
+        messages = [_with_signature(m) for m in messages]
+        extra["reasoning_effort"] = "none"
+    resp = client.chat.completions.create(model=model, messages=messages, tools=tools or None, temperature=0.2, **extra)
     msg = resp.choices[0].message
     calls = []
     for c in msg.tool_calls or []:
