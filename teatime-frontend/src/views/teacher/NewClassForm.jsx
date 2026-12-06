@@ -15,7 +15,9 @@ const toDateInput = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSta
 // 「不用教材」的選項：送出時變成 no_material=true，首頁就不會一直提醒選教材
 const NO_MATERIAL = '__none__';
 
-export default function NewClassForm({ student, onCancel, onSubmit }) {
+// existing：這位學生接下來的課（排課卡片已經讀好的），用來提醒「這天已經有課」
+// error：送出後 server 回的錯誤，顯示在表單裡（不要藏在表單後面）
+export default function NewClassForm({ student, onCancel, onSubmit, existing = [], error = null }) {
     const subjects = student.subjects?.length ? student.subjects : ['數學', '國文', '社會', '英文'];
     // 實體課的地點：預設帶上次幫這位學生填的地點
     const placeKey = `teatime_class_location_${student.id}`;
@@ -61,14 +63,19 @@ export default function NewClassForm({ student, onCancel, onSubmit }) {
         return () => { alive = false; };
     }, [f.date, f.time, f.minutes, calReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // 這位學生同一天已經有的課（台灣時間同一天）：先在表單上提醒，老師看過還按「下一步」就代表確定要再加一堂
+    const sameDay = existing.filter(c => toDateInput(new Date(c.start)) === f.date);
+    const isPast = !Number.isNaN(startOf().getTime()) && startOf().getTime() < Date.now() - 5 * 60000;
+
     const submit = (e) => {
         e.preventDefault();
         const start = startOf();
         const end = endOf();
+        if (isPast) return;
         const location = f.mode === 'offline' ? f.location.trim() : '';
         if (location) localStorage.setItem(placeKey, location);
         onSubmit({ student_id: student.id, subject: f.subject, title: f.title || f.subject, start: start.toISOString(), end: end.toISOString(), mode: f.mode,
-                   ...(location && { location }),
+                   ...(location && { location }), ...(sameDay.length && { allow_same_day: true }),
                    ...(materialId === NO_MATERIAL ? { no_material: true } : materialId && { material_id: materialId }) },
                  materials.find(m => String(m.id) === materialId));
     };
@@ -129,6 +136,23 @@ export default function NewClassForm({ student, onCancel, onSubmit }) {
                     {upload.error && <div className="text-[#BA8781] mt-1">{upload.error}</div>}
                     {sameSubject.length === 0 && !upload.error && <div className="text-[#B3B0A6] mt-1 flex items-center gap-1"><BookOpen className="w-3 h-3" />教材庫還沒有{f.subject}的教材，可以按「從雲端選」加一份</div>}
                 </div>
+                {isPast && (
+                    <div className="flex items-start gap-1.5 text-xs font-sans text-[#BA8781] bg-[#BA8781]/10 rounded-lg px-3 py-2">
+                        <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-px" />
+                        這個時間已經過了（{f.date} {f.time}），請確認日期和上午／下午有沒有選錯。
+                    </div>
+                )}
+                {sameDay.length > 0 && !isPast && (
+                    <div className="flex items-start gap-1.5 text-xs font-sans text-[#9A6B2F] bg-[#E5D298]/30 rounded-lg px-3 py-2">
+                        <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-px" />
+                        {student.name} 這天已經有課：{sameDay.map(c => `${fmtTime(c.start)}–${fmtTime(c.end)} ${c.subject}`).join('、')}。按「下一步」就是確定同一天再加一堂。
+                    </div>
+                )}
+                {error && (
+                    <div className="text-xs font-sans text-[#BA8781] bg-[#BA8781]/10 rounded-lg px-3 py-2">
+                        {error.message}{error.data?.hint && <div className="text-[#8299A8] mt-0.5">{error.data.hint}</div>}
+                    </div>
+                )}
                 {clash.length > 0 ? (
                     <div className="flex items-start gap-1.5 text-xs font-sans text-[#9A6B2F] bg-[#E5D298]/30 rounded-lg px-3 py-2">
                         <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-px" />
@@ -139,7 +163,7 @@ export default function NewClassForm({ student, onCancel, onSubmit }) {
                 )}
                 <div className="flex justify-end gap-2 pt-1">
                     <Btn type="button" variant="ghost" onClick={onCancel}>取消</Btn>
-                    <Btn type="submit">下一步</Btn>
+                    <Btn type="submit" disabled={isPast}>下一步</Btn>
                 </div>
             </form>
         </div>

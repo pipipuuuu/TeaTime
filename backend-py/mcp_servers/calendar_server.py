@@ -177,6 +177,8 @@ def create_class(student_id: str, subject: str, start: str, end: str, ctx: Conte
             raise fail(INVALID_PARAMS, "結束時間要晚於開始時間")
         if e - s > timedelta(hours=6):
             raise fail(INVALID_PARAMS, "一堂課不能超過 6 小時", "確認 start、end 的日期有沒有填錯")
+        if s < utcnow() - timedelta(minutes=5):  # 例如把晚上 7 點選成凌晨 1 點、日期選到今天以前
+            raise fail(INVALID_PARAMS, f"開始時間 {to_taipei(s):%m/%d %H:%M} 已經過了", "確認日期和時間（上午／下午）有沒有選錯")
         subjects = visible_subjects(db, actor, student_id)
         if subject not in subjects:
             raise fail(INVALID_PARAMS, f"你沒有教這位學生{subject}", "你教的科目：" + "、".join(subjects))
@@ -198,7 +200,7 @@ def create_class(student_id: str, subject: str, start: str, end: str, ctx: Conte
                 when = f"{day.month}/{day.day}（{'一二三四五六日'[day.weekday()]}）"
                 raise fail(SAME_DAY_CLASS,
                            f"{names.get(student_id)} {when}已經有排課了：{to_taipei(c.start_at):%H:%M}–{to_taipei(c.end_at):%H:%M} {c.subject}・{c.title or c.subject}",
-                           "不要再排：告訴老師那天已經有課；老師真的要同一天再加一堂，請老師到「管理學生」的學生頁面按「新增課程」")
+                           "不要再排：告訴老師那天已經有課。老師真的要同一天再加一堂，TeaTime 的排課視窗會再問一次，按確認就能加")
         # 老師的 Google 日曆這段時間忙碌（私人行程）：AI 排課時擋下；頁面上老師看過提醒才會帶 allow_google_busy
         if not allow_google_busy:
             busy = _google_busy(actor.id, s, e)
