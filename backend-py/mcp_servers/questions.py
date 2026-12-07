@@ -366,20 +366,33 @@ AUDITOR_SCHEMA = {"type": "object", "required": ["results"], "properties": {"res
     "properties": {"work": {"type": "string"}, "answer": {"type": "string"}, "issue": {"type": "string"}}}}}}
 
 
-def audit_with_agent(subject: str, items: List[dict]) -> Optional[List[dict]]:
-    """請驗證代理獨立解出每一題。items 是 {stem, options}；回傳每題的 {work, answer, issue}，AI 沒回應時回傳 None。"""
+def audit_with_agent(subject: str, items: List[dict]) -> tuple:
+    """請驗證代理獨立解出每一題。items 是 {stem, options}。
+    回傳 (每題的 {work, answer, issue}, "")；AI 沒回應時回傳 (None, 原因)，原因會顯示給老師看。"""
     import json
-    from services.ai_service import AIService
+    import logging
+    from services.ai_service import AIService, friendly_ai_error
     lines = []
     for k, it in enumerate(items, 1):
         lines.append(f"第 {k} 題：{it['stem']}" + ("\n" + "\n".join(it["options"]) if it["options"] else "（填充題）"))
     user = f"請解出並審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n" + "\n\n".join(lines)
-    raw = AIService().solve(AUDITOR_SYSTEM.format(subject=subject or ""), user, AUDITOR_SCHEMA)
+    ai = AIService()
     try:
-        res = json.loads(AIService._pick_json(raw or ""))["results"]
+        raw = ai._complete(AUDITOR_SYSTEM.format(subject=subject or ""), user, AUDITOR_SCHEMA,
+                           max_tokens=2048, temperature=0.1, timeout=120)
+    except Exception as e:  # 連不上、逾時
+        raw, ai.last_error = None, str(e)
+    if not raw:
+        reason = friendly_ai_error(ai.last_error)
+        logging.getLogger(__name__).warning("驗證代理沒有回應：%s", ai.last_error)
+        return None, reason
+    try:
+        res = json.loads(AIService._pick_json(raw))["results"]
     except (ValueError, KeyError, TypeError):
-        return None
-    return res if isinstance(res, list) and len(res) == len(items) else None
+        return None, "驗證代理回傳的格式不對"
+    if not isinstance(res, list) or len(res) != len(items):
+        return None, f"驗證代理回了 {len(res) if isinstance(res, list) else '?'} 題，題目有 {len(items)} 題"
+    return res, ""
 
 
 def _same_fill(got: str, accept: List[str]) -> bool:
@@ -416,7 +429,7 @@ def review_questions(questions: List[dict], ctx: Context, subject: str = "", mat
                           "accept": [str(a) for a in (q.get("accept") or [])], "validation": v})
         mark_duplicates(items)
 
-        verdicts = audit_with_agent(subject, items) if use_agent else None
+        verdicts, agent_error = audit_with_agent(subject, items) if use_agent else (None, "")
         for it, r in zip(items, verdicts or [None] * len(items)):
             if r is None:
                 continue
@@ -447,7 +460,7 @@ def review_questions(questions: List[dict], ctx: Context, subject: str = "", mat
                 "agent": it.get("agent")} for i, it in enumerate(items)]
     failed = sum(not r["valid"] for r in results)
     return {"results": results, "passed": len(results) - failed, "failed": failed,
-            "agent": {"ran": verdicts is not None, "requested": use_agent},
+            "agent": {"ran": verdicts is not None, "requested": use_agent, "error": agent_error},
             **meta("questions", checked_by="program+agent" if verdicts is not None else "program")}
 
 

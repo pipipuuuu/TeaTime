@@ -5,7 +5,7 @@
 // 對應課程（PPT）：【期末 System 1 / System 2】AI 出的題目和教法，老師都可以先看、先改，才發布給學生（human-in-the-loop）
 // 下課自動產生的草稿（homework/drafts.js）也從這裡打開：題目、教法都先填好，老師只要檢查、設定開放時間再發布。
 // ======================================================================
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Upload, Loader, Sparkles, Plus, Trash2, CheckCircle2, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Send, Cloud } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { MaterialService } from '../../../services/api.js';
@@ -151,6 +151,14 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
         setReview(rv);
         return combine(qs, rv);
     };
+
+    // 打開還沒驗證過的草稿（例如 sys1 時出的）：先自動驗證一次，讓老師在修改前就看到 AI 原本的錯
+    const autoChecked = useRef(false);
+    useEffect(() => {
+        if (!strict || autoChecked.current || !qs.length || review) return;
+        autoChecked.current = true;
+        ensureChecked().catch(e => setError({ message: `驗證失敗：${friendlyError(e)}` })).finally(() => setBusy(''));
+    }, [strict]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const ctx = () => ({ subject: mat?.subject || subject, focus: focus.trim(), material: mat?.text || '' });
     const retry = (n) => setBusy(b => b.replace(/（.*）$/, '') + `（AI 格式不對，重試第 ${n} 次）`);
@@ -304,7 +312,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                         {strict && review && (
                             <div className="text-xs font-sans text-[#8299A8]">
                                 MCP 驗證：{review.passed}／{review.results.length} 題通過
-                                {review.agent?.ran ? '（程式規則＋驗證代理）' : '（只跑了程式規則，驗證代理這次沒有回應）'}
+                                {review.agent?.ran ? '（程式規則＋驗證代理）' : `（只跑了程式規則；驗證代理沒有執行：${review.agent?.error || 'AI 沒有回應'}）`}
                                 {draft?.reviewLog?.length > 1 && `・下課出題時退回重出 ${draft.reviewLog.length - 1} 輪`}
                             </div>
                         )}
