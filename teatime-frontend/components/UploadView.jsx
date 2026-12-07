@@ -75,6 +75,10 @@ const SUBJECT_SECTIONS = {
 
 const CN_NUM = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
 const DEFAULT_GROUP_SIZE = 3;
+// 後端單次最多出 30 題（backend-py/services/exam_service.py 的 MAX_QUESTIONS），超過的會被略過，所以前端先擋
+const MAX_TOTAL = 30;
+// 教材平均每題少於這麼多字，考點容易不夠分、題目容易重複（只提醒，不擋）
+const CHARS_PER_QUESTION = 100;
 
 const rowCount = (r) => (r.mode === 'group' ? r.sizes.reduce((a, n) => a + n, 0) : r.count);
 const defaultSections = (subject) =>
@@ -212,6 +216,7 @@ export default function UploadView({ setCurrentView }) {
     const [error, setError]                 = useState('');
     const [progress, setProgress]           = useState({ current: 0, total: 0 });
     const [savedCount, setSavedCount]       = useState(0);
+    const [skippedList, setSkippedList]     = useState([]);   // 後端沒存的題目和原因（例如重複題）
     const [formData, setFormData]           = useState({
         subject:          '數學',
         grade:            '國二',
@@ -248,6 +253,12 @@ export default function UploadView({ setCurrentView }) {
     // ── 工具 ─────────────────────────────────────────────────────────────
     const totalCount = typeCfg.reduce((s, r) => s + rowCount(r), 0);
     const totalScore = typeCfg.reduce((s, r) => s + rowCount(r) * r.points, 0);
+    // AI 實際看得到的教材字數：有出題範圍就是範圍那段（最多 8,000 字），沒有就是濃縮後的約 4,000 字
+    const usableChars = !scanResult ? 0
+        : (formData.materialRange.trim() && rangeCheck && rangeCheck.chars > 0) ? Math.min(rangeCheck.chars, 8000)
+        : Math.min(scanResult.replace(/\s+/g, '').length, 4000);
+    const thinMaterial = usableChars > 0 && totalCount > 0 && totalCount <= MAX_TOTAL
+        && usableChars / totalCount < CHARS_PER_QUESTION;
 
     // 換科目時，試卷結構換成該科的段考範本
     const handleSubjectChange = (subject) => {
@@ -379,10 +390,12 @@ export default function UploadView({ setCurrentView }) {
             setError('出題範圍在教材裡找不到，請修改或清空「出題範圍」'); return;
         }
         if (totalCount === 0)       { setError('請至少設定一種題型的題數'); return; }
+        if (totalCount > MAX_TOTAL) { setError(`單次最多出 ${MAX_TOTAL} 題（目前 ${totalCount} 題），請減少題數，或分兩次出題`); return; }
 
         setStatus('generating');
         setProgress({ current: 0, total: totalCount });
         setError('');
+        setSkippedList([]);
 
         // #14 請求通知權限
         requestNotificationPermission();
@@ -412,9 +425,10 @@ export default function UploadView({ setCurrentView }) {
             let _savedCount = 0;
             await ExamService.generateExamStream(req,
                 ({ current, total }) => setProgress({ current, total }),
-                ({ saved }) => {
+                ({ saved, skipped }) => {
                     _savedCount = saved;
                     setSavedCount(saved);
+                    setSkippedList(Array.isArray(skipped) ? skipped : []);
                     // #14 傳送瀏覽器通知
                     if (notifyEnabled) {
                         sendNotification(
@@ -467,6 +481,8 @@ export default function UploadView({ setCurrentView }) {
         const noneSaved = savedCount === 0;
         const partial   = !allSaved && savedCount > 0;
         const failCount = totalCount - savedCount;
+        const dupCount  = Math.min(skippedList.length, failCount);   // 重複題被擋掉的
+        const aiFail    = failCount - dupCount;                       // AI 沒出成功的
 
         return (
             <div className="max-w-xl mx-auto mt-16 text-center px-4">
@@ -491,12 +507,25 @@ export default function UploadView({ setCurrentView }) {
                             <AlertTriangle className="w-4 h-4 flex-shrink-0" />
                             {noneSaved
                                 ? '所有題目均未能儲存'
-                                : `${failCount} 道題目因 AI 驗證失敗而略過`}
+                                : `${failCount} 道題目沒有存進題庫`}
                         </p>
-                        <p className="text-amber-600 text-xs leading-relaxed">
-                            常見原因：AI 回應格式不符合規範、網路逾時、AI 今日免費額度用完（台灣時間早上 8 點重置）。
-                            建議減少單次出題數量（10 題以下）後重試，或稍後再試。
-                        </p>
+                        {dupCount > 0 && (
+                            <div className="text-amber-700 text-xs leading-relaxed">
+                                <p>{dupCount} 題和前面的題目重複，系統自動擋下來：</p>
+                                <ul className="list-disc pl-5 mt-1 space-y-0.5">
+                                    {skippedList.slice(0, 5).map((s, i) => (
+                                        <li key={i}>第 {s.order} 題{s.stem ? `「${s.stem.length > 24 ? s.stem.slice(0, 24) + '…' : s.stem}」` : ''}：{s.reason}</li>
+                                    ))}
+                                    {skippedList.length > 5 && <li>還有 {skippedList.length - 5} 題</li>}
+                                </ul>
+                            </div>
+                        )}
+                        {aiFail > 0 && (
+                            <p className="text-amber-600 text-xs leading-relaxed">
+                                {dupCount > 0 ? `另外 ${aiFail} 題` : `${aiFail} 題`}是 AI 沒有出成功。常見原因：AI 回應格式不符合規範、網路逾時、AI 今日免費額度用完（台灣時間早上 8 點重置）。
+                                建議減少單次出題數量（10 題以下）後重試，或稍後再試。
+                            </p>
+                        )}
                         {savedCount > 0 && (
                             <p className="text-[#9CB39E] text-xs">
                                 ✓ 已成功儲存的 {savedCount} 題可在題庫中查看並使用。
@@ -661,11 +690,18 @@ export default function UploadView({ setCurrentView }) {
                                 <span className="text-xs text-[#B3B0A6] ml-2">依段考卷大題順序，題數設 0 即不出</span>
                             </label>
                             <span className={`text-xs font-sans font-medium px-2 py-0.5 rounded-full ${
-                                totalCount > 0 ? 'bg-[#8299A8] text-white' : 'bg-[#E8E6E1] text-[#B3B0A6]'
+                                totalCount > MAX_TOTAL ? 'bg-[#BA8781] text-white'
+                                : totalCount > 0 ? 'bg-[#8299A8] text-white' : 'bg-[#E8E6E1] text-[#B3B0A6]'
                             }`}>
-                                合計 {totalCount} 題
+                                合計 {totalCount} 題{totalCount > MAX_TOTAL && `（上限 ${MAX_TOTAL}）`}
                             </span>
                         </div>
+                        {thinMaterial && (
+                            <p className="text-xs font-sans text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                                教材內容約 {usableChars.toLocaleString()} 字，要出 {totalCount} 題，平均每題不到 {CHARS_PER_QUESTION} 字，考點容易不夠分、題目容易重複。
+                                建議減少題數，或在「出題範圍」多填幾課。
+                            </p>
+                        )}
 
                         <div className="border border-[#E8E6E1] rounded-lg overflow-hidden">
                             <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-4 py-2 bg-[#F4F4F1] text-xs text-[#8299A8] font-sans tracking-wider">
@@ -802,7 +838,7 @@ export default function UploadView({ setCurrentView }) {
                             className="px-5 py-2.5 rounded-lg font-sans text-sm text-[#8299A8] border border-[#B3B0A6] hover:bg-[#F4F4F1] transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
                             重新上傳
                         </button>
-                        <button type="submit" disabled={status === 'generating' || totalCount === 0}
+                        <button type="submit" disabled={status === 'generating' || totalCount === 0 || totalCount > MAX_TOTAL}
                             className="flex-1 glow-btn-green px-6 py-2.5 rounded-lg font-sans font-medium inline-flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed">
                             {status === 'generating' ? (
                                 <><Loader className="w-5 h-5 animate-spin" />

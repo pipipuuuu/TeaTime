@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 CN_NUM = "一二三四五六七八九十"
 MAX_RETRIES = 2
+DUP_RETRIES = 2   # 重複題最多重出幾次（每次都把已出過的題目告訴 AI）
 MAX_QUESTIONS = 30
 BATCH_SIZE = 10
 
@@ -163,7 +164,8 @@ class ExamService:
                     return
                 batch_count = min(remaining, min(self.ai.batch_size, MAX_QUESTIONS - global_idx))
 
-                batch_responses = self._batch_with_retry(req, q_type, batch_start, batch_count, global_idx + 1)
+                batch_responses = self._batch_with_retry(req, q_type, batch_start, batch_count, global_idx + 1,
+                                                         avoid_stems=[r.stem_text for r in results if r.stem_text])
 
                 for ai_response in batch_responses:
                     global_idx += 1
@@ -201,7 +203,7 @@ class ExamService:
 
     def _batch_with_retry(
         self, req: ExamGenerateReq, q_type: str, batch_start: int, count: int, global_start: int,
-        sub_type: Optional[str] = None,
+        sub_type: Optional[str] = None, avoid_stems: Optional[List[str]] = None,
     ) -> List[str]:
         system_prompt = self.prompt.build_system_prompt(req.subject or "", req.grade or "", q_type)
         batch_schema = self.prompt.get_batch_schema(q_type)
@@ -210,6 +212,7 @@ class ExamService:
             user_prompt = self.prompt.build_batch_user_prompt(
                 req.subject or "", req.grade or "", req.topic or "",
                 count, req.documentContext, q_type, req.difficultyLevel, req.bloomTarget, sub_type,
+                avoid_stems,
             )
             raw = self.ai.generate_batch(
                 system_prompt, user_prompt,
@@ -223,24 +226,28 @@ class ExamService:
                     # AI 回傳的題數不夠：逐題補出缺的題目（原本是複製最後一題，會產生重複題）
                     have = len(parsed)
                     logger.warning("批次只回傳 %d/%d 題，逐題補足", have, count)
-                    parsed += self._fallback_single(req, q_type, batch_start + have, count - have, global_start + have, sub_type)
+                    got = [self._stem_of(q) for q in parsed]
+                    parsed += self._fallback_single(req, q_type, batch_start + have, count - have, global_start + have,
+                                                    sub_type, (avoid_stems or []) + got)
                 return parsed[:count]
             logger.warning("批次解析失敗（%d/%d）", attempt + 1, MAX_RETRIES + 1)
 
         logger.warning("批次全數失敗，改用逐題模式補救")
-        return self._fallback_single(req, q_type, batch_start, count, global_start, sub_type)
+        return self._fallback_single(req, q_type, batch_start, count, global_start, sub_type, avoid_stems)
 
     def _fallback_single(
         self, req: ExamGenerateReq, q_type: str, batch_start: int, count: int, global_start: int,
-        sub_type: Optional[str] = None,
+        sub_type: Optional[str] = None, avoid_stems: Optional[List[str]] = None, context: Optional[str] = None,
     ) -> List[str]:
+        """逐題出題。avoid_stems：已經出過的題幹（補重複題用）；context：改用這段材料出題（題組的共用題材）。"""
         system_prompt = self.prompt.build_system_prompt(req.subject or "", req.grade or "", q_type)
         schema = self.prompt.get_response_schema(q_type)
         results = []
         for i in range(count):
             user_prompt = self.prompt.build_user_prompt(
                 req.subject or "", req.grade or "", req.topic or "",
-                batch_start + i, req.documentContext, q_type, req.difficultyLevel, req.bloomTarget, sub_type,
+                batch_start + i, context if context else req.documentContext, q_type,
+                req.difficultyLevel, req.bloomTarget, sub_type, avoid_stems,
             )
             raw = self.ai.generate_question(
                 system_prompt, user_prompt,
@@ -267,13 +274,28 @@ class ExamService:
         batch_id = uuid.uuid4()
         idx = 0
 
-        def save(ai_response, q_type, points, extra):
+        def save(ai_response, q_type, points, extra, sub_type=None, context=None):
             exam = self._build_exam(req, ai_response, self.validator.run_pipeline(ai_response, q_type),
                                     q_type, points, idx, total, batch_id)
             exam.content = {**(exam.content or {}), **extra}
             dup = self._duplicate_of(exam, results)
-            if dup:  # 【System 2】重複題不存（題組有共用題材，不重出，直接略過）
-                skipped.append({"order": idx, "stem": exam.stem_text, "reason": f"和第 {dup} 題重複，沒有存"})
+            # 【System 2】重複題不存，改重出一題補上，讓題數符合老師的設定。
+            # 重出時把已經出過的題幹告訴 AI；題組的小題用該組的共用題材重出，題目才會接得上題材。
+            tries = 0
+            while dup and tries < DUP_RETRIES:
+                tries += 1
+                logger.warning("第 %d 題和第 %d 題重複，第 %d 次重出", idx, dup, tries)
+                avoid = [r.stem_text for r in results if r.stem_text] + ([exam.stem_text] if exam.stem_text else [])
+                again = self._fallback_single(req, q_type, idx, 1, idx, sub_type, avoid, context)[0]
+                if self._is_mock(again):
+                    break
+                exam = self._build_exam(req, again, self.validator.run_pipeline(again, q_type),
+                                        q_type, points, idx, total, batch_id)
+                exam.content = {**(exam.content or {}), **extra}
+                dup = self._duplicate_of(exam, results)
+            if dup:
+                skipped.append({"order": idx, "stem": exam.stem_text,
+                                "reason": f"和第 {dup} 題重複，重出 {tries} 次還是重複，沒有存"})
                 return
             db.add(exam)
             db.commit()
@@ -293,7 +315,8 @@ class ExamService:
                     size = min(size, MAX_QUESTIONS - idx)
                     if size <= 0:
                         return
-                    gr = self._group_with_retry(req, sec, [q_type] * size, idx + 1)
+                    gr = self._group_with_retry(req, sec, [q_type] * size, idx + 1,
+                                                [r.stem_text for r in results if r.stem_text])
                     group_id = str(uuid.uuid4())
                     for i in range(size):
                         idx += 1
@@ -304,29 +327,33 @@ class ExamService:
                             continue
                         save(q, q_type, sec.points, {**base, "group_id": group_id, "group_label": label,
                                                      "group_index": g + 1, "group_order": i + 1,
-                                                     "group_size": size, "group_context": gr[0]})
+                                                     "group_size": size, "group_context": gr[0]},
+                             context=gr[0])
                         callback(idx, total)
             else:
                 remaining, batch_start = sec.count, 1
                 while remaining > 0 and idx < MAX_QUESTIONS:
                     n = min(remaining, self.ai.batch_size, MAX_QUESTIONS - idx)
-                    for q in self._batch_with_retry(req, q_type, batch_start, n, idx + 1, sec.subType):
+                    for q in self._batch_with_retry(req, q_type, batch_start, n, idx + 1, sec.subType,
+                                                    [r.stem_text for r in results if r.stem_text]):
                         idx += 1
                         if self._is_mock(q):
                             callback(idx, total)
                             continue
-                        save(q, q_type, sec.points, base)
+                        save(q, q_type, sec.points, base, sub_type=sec.subType)
                         callback(idx, total)
                     remaining -= n
                     batch_start += n
             logger.info("大題完成：%s", sec_title)
 
-    def _group_with_retry(self, req: ExamGenerateReq, sec, item_types: List[str], global_start: int):
+    def _group_with_retry(self, req: ExamGenerateReq, sec, item_types: List[str], global_start: int,
+                          avoid_stems: Optional[List[str]] = None):
         """出一組題組：回傳 (共用題材, [小題 JSON...])，失敗回傳 None"""
         system_prompt = self.prompt.build_group_system_prompt(req.subject or "", req.grade or "")
         user_prompt = self.prompt.build_group_user_prompt(
             req.subject or "", req.grade or "", req.topic or "", sec.groupType, sec.subType, sec.title,
             item_types, req.documentContext, req.bloomTarget, concise=self.ai.provider == "cloudflare",
+            avoid_stems=avoid_stems,
         )
         schema = self.prompt.get_group_schema()
         for attempt in range(MAX_RETRIES + 1):
@@ -341,6 +368,12 @@ class ExamService:
             except Exception as e:
                 logger.warning("題組第 %d 次解析失敗：%s", attempt + 1, e)
         return None
+
+    def _stem_of(self, raw: str) -> str:
+        try:
+            return (json.loads(self._extract_json(raw)).get("stem") or "").strip()
+        except Exception:
+            return ""
 
     def _parse_batch(self, raw: str) -> List[str]:
         try:

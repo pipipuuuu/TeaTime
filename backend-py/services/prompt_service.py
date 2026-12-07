@@ -3,7 +3,7 @@
 # 這是什麼：組出題用的 system prompt／user prompt，以及要求 AI 回傳的 JSON Schema（結構化輸出）。
 # 對應課程（PPT）：【第 5 週 P14–P17】提示設計原則；【第 6 週 P26】提示是 AI 推理的橋樑
 # ======================================================================
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 
 from services.prompt_catalog import SUB_TYPES, GROUP_TYPES
 
@@ -81,8 +81,21 @@ class PromptService:
                 + "題組由一段共用題材（context）與數個小題（questions）組成，所有小題都必須依據題材作答，彼此考點不重複。\n"
                 + "只輸出符合指定 JSON 格式的內容，不要附加任何說明文字。")
 
+    @staticmethod
+    def avoid_block(avoid_stems: Optional[List[str]]) -> str:
+        """這份考卷前面已經出過的題目。出題是分很多次叫 AI 的（Cloudflare 一次只出 3 題），
+        每次 AI 都不記得前面出過什麼，所以把題幹帶進去，請它換別的考點，從源頭減少重複題。
+        最多列最近 30 題、每題截短到 50 字，避免提示詞太長。"""
+        stems = [t.strip() for t in (avoid_stems or []) if t and t.strip()][-30:]
+        if not stems:
+            return ""
+        listed = "\n".join(f"- {t[:50]}" for t in stems)
+        return ("\n【這份考卷已經出過以下題目】\n" + listed + "\n"
+                "請出考點和問法都不同的新題目，不要換句話說重複出；優先從教材裡還沒考過的段落、字詞或觀念出題。\n")
+
     def build_group_user_prompt(self, subject, grade, topic, group_type, sub_type, title,
-                                item_types, document_context, bloom_target, concise=False) -> str:
+                                item_types, document_context, bloom_target, concise=False,
+                                avoid_stems: Optional[List[str]] = None) -> str:
         parts = [f"請為{grade}{subject}學生出一個「{self.group_label(group_type, title)}」，主題為「{topic}」。\n"]
         if group_type in GROUP_TYPES:
             parts.append(GROUP_TYPES[group_type][1] + "\n")
@@ -107,6 +120,7 @@ class PromptService:
                      "‧ 小題的 stem 不要重複貼上題材全文，直接針對題材發問（可引用段落、句子或數據）\n")
         if concise:
             parts.append("‧ 回覆長度有限：context 控制在 250 字以內，每個 explanation 控制在 60 字以內\n")
+        parts.append(self.avoid_block(avoid_stems))
         if document_context:
             trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
             parts.append(f"\n【講義內容節錄，請依此設計題材與題目】\n{trimmed}\n")
@@ -150,6 +164,7 @@ class PromptService:
         difficulty_level: int,
         bloom_target: Optional[str],
         sub_type: Optional[str] = None,
+        avoid_stems: Optional[List[str]] = None,
     ) -> str:
         diff_desc = self.DIFF_DESC.get(difficulty_level, "中等（理解與應用）")
         parts = [
@@ -160,6 +175,7 @@ class PromptService:
             parts.append(f"目標認知層次：{bloom_target}\n")
         parts.append(self.TYPE_SUFFIX.get(q_type, self.TYPE_SUFFIX["single"]))
         parts.append(self.sub_type_instruction(sub_type))
+        parts.append(self.avoid_block(avoid_stems))
         if document_context:
             trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
             parts.append(f"\n【講義內容節錄，請依此設計題目與選項】\n{trimmed}\n")
@@ -176,6 +192,7 @@ class PromptService:
         difficulty_level: int,
         bloom_target: Optional[str],
         sub_type: Optional[str] = None,
+        avoid_stems: Optional[List[str]] = None,
     ) -> str:
         diff_desc = self.DIFF_DESC.get(difficulty_level, "中等（理解與應用）")
         batch_suffix = {
@@ -195,6 +212,7 @@ class PromptService:
         parts.append(batch_suffix.get(q_type, batch_suffix["single"]))
         parts.append(self.sub_type_instruction(sub_type))
         parts.append("各題目之間題幹與選項須有明顯差異，避免重複。\n")
+        parts.append(self.avoid_block(avoid_stems))
         if document_context:
             trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
             parts.append(f"\n【講義內容節錄，請依此設計題目與選項】\n{trimmed}\n")
