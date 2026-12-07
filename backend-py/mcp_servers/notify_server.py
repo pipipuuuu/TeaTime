@@ -41,7 +41,8 @@ TREND_TEXT = {"up": "持續進步", "down": "最近有點退步，需要多練�
 
 
 def _message_out(m: MessageEntity) -> dict:
-    return {"at": iso(m.sent_at), "studentId": m.student_id, "kind": m.kind, "text": m.text, "channel": m.channel}
+    return {"id": m.id, "at": iso(m.sent_at), "studentId": m.student_id, "kind": m.kind, "text": m.text, "channel": m.channel,
+            "fromParent": bool(m.from_parent), "read": bool(m.read_at) if m.from_parent else True}
 
 
 def _payment_out(p: PaymentEntity, s: Optional[StudentEntity] = None) -> dict:
@@ -100,13 +101,47 @@ def list_parents(ctx: Context) -> dict:
 # 【第 9 週 P20–P22】老師看自己傳的；家長看所有老師傳給自己的
 @guard.tool(mcp, roles=TEACHER + PARENT)
 def list_messages(student_id: str, ctx: Context) -> dict:
-    """傳給這位學生家長的訊息（由舊到新）。老師看到自己傳的；家長看到所有老師傳給自己的。"""
+    """和這位學生家長的 LINE 訊息（由舊到新）：老師傳的，和家長傳來的（fromParent=true）。
+    老師看到自己傳的和家長傳給自己的；家長看到所有老師傳給自己的。"""
     with guard.check(ctx) as actor, db_session() as db:
         visible_subjects(db, actor, student_id)
         q = db.query(MessageEntity).filter(MessageEntity.student_id == student_id)
         if actor.role == "teacher":
             q = q.filter(MessageEntity.teacher_id == actor.id)
         return {"messages": [_message_out(m) for m in q.order_by(MessageEntity.sent_at)], **meta("notify")}
+
+
+# 家長從 LINE 傳來的訊息（webhook 存的，routers/line.py）：老師在 TeaTime 看；回覆用 send_line_message（會用掉推播則數）
+@guard.tool(mcp, roles=TEACHER)
+def list_parent_inbox(ctx: Context, unread_only: bool = True) -> dict:
+    """家長從 LINE 傳給你的訊息，依學生整理（unread_only=true 只列還沒看的）。回覆家長要用 send_line_message。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        q = db.query(MessageEntity).filter(MessageEntity.teacher_id == actor.id, MessageEntity.from_parent.is_(True))
+        if unread_only:
+            q = q.filter(MessageEntity.read_at.is_(None))
+        by_student: dict = {}
+        for m in q.order_by(MessageEntity.sent_at):
+            by_student.setdefault(m.student_id, []).append(m)
+        out = []
+        for sid, ms in by_student.items():
+            s = db.get(StudentEntity, sid)
+            out.append({"studentId": sid, "studentName": s.name if s else sid, "parentName": (s.parent_name if s else None) or "家長",
+                        "count": len(ms), "unread": sum(1 for m in ms if not m.read_at), "messages": [_message_out(m) for m in ms[-5:]]})
+        out.sort(key=lambda x: x["messages"][-1]["at"], reverse=True)
+        return {"inbox": out, "total": sum(x["count"] for x in out), **meta("notify")}
+
+
+# 老師打開這位學生的家長訊息，就標成已讀（只改自己的那一份）
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
+def mark_parent_messages_read(student_id: str, ctx: Context) -> dict:
+    """把這位學生家長傳來的訊息標成已讀。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        visible_subjects(db, actor, student_id)
+        n = (db.query(MessageEntity).filter(MessageEntity.teacher_id == actor.id, MessageEntity.student_id == student_id,
+                                            MessageEntity.from_parent.is_(True), MessageEntity.read_at.is_(None))
+             .update({MessageEntity.read_at: utcnow()}, synchronize_session=False))
+        db.commit()
+        return {"marked": n, **meta("notify")}
 
 
 # 【第 9 週 P33 資料最小化】草擬報告（不會送出）。數字和 records 用同一份計算（performance.py）
@@ -166,7 +201,7 @@ def send_payment_reminder(payment_id: str, ctx: Context) -> dict:
 # 【第 6 週 P9】寫入＋要核准：老師看過內容才送出
 @guard.tool(mcp, roles=TEACHER, approval=True, read_only=False, idempotent=False)
 def send_line_message(student_id: str, text: str, ctx: Context) -> dict:
-    """把老師核准過的訊息用 LINE 傳給家長。需要老師核准。"""
+    """把老師核准過的訊息用 LINE 傳給家長（也用來回覆家長傳來的訊息；每傳一則用掉 1 則推播額度）。需要老師核准。"""
     with guard.check(ctx) as actor, db_session() as db:
         visible_subjects(db, actor, student_id)
         if not text.strip():
