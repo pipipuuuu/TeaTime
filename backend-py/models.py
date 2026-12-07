@@ -300,3 +300,16 @@ class ExamScoreEntity(Base):
     full_score = Column(Integer, nullable=False, default=100)
     exam_date = Column(String(10), nullable=False)   # YYYY-MM-DD（考試那天，只到日期）
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class CurriculumFileEntity(Base):
+    """課本單元、出版社試卷轉成的文字（快取）。原始檔放在出版社公開的 Google 雲端資料夾，
+    第一次用到才下載、抽文字存在這裡，之後直接讀（curriculum/store.py）。內容不放進 git。"""
+    __tablename__ = "curriculum_files"
+
+    drive_id = Column(String(100), primary_key=True)  # Google 雲端檔案 ID
+    kind = Column(String(20), nullable=False)          # textbook 課本 / exam 試卷
+    name = Column(String(500), nullable=True)          # 原始檔名
+    text = Column(Text, nullable=True)
+    chars = Column(Integer, nullable=True)
+    fetched_at = Column(DateTime, default=datetime.utcnow)

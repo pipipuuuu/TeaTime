@@ -1,0 +1,8505 @@
+{
+ "publisher": "康軒",
+ "school_year": 115,
+ "source_folder": "1IlrkGKuNT24EQYGpH8DD1abzG8t85t6E",
+ "note": "康軒國中課本單元目錄（只有目錄和雲端檔案 ID；內容第一次用到時才下載）",
+ "units": [
+  {
+   "unit_id": "zh-1a-l01",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第1課",
+   "title": "夏夜",
+   "label": "第1課 夏夜",
+   "order": 1,
+   "textbook": {
+    "id": "1AxGQ5UKwzfzYiHum79RsQe1tiVLf-0O1",
+    "name": "01_115(1)國中國文1上課本_L01_夏夜S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ivXQx37qZKc3urr5BZlZy2rjFoPJKbWd",
+     "name": "01_114國中國文1上課次卷_L01_夏夜(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1I-E_EJoH6QN5WzRe5a4GzG6BND5BSVVt",
+     "name": "01_114國中國文1上漸進式隨堂熟練卷文意篇_L01_夏夜(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1a-l02",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第2課",
+   "title": "生之歌選",
+   "label": "第2課 生之歌選",
+   "order": 2,
+   "textbook": {
+    "id": "1F1s_jNWthszurPG8YdDP-BPqy6QWWuYE",
+    "name": "02_115(1)國中國文1上課本_L02_生之歌選S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1CKq3FHqS5MpmQPSEvRAKhS3yGiah8bov",
+     "name": "02_114國中國文1上課次卷_L02_生之歌選(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1FCqW3gDI7wsjCef7vqXHEB1xanFfbsmd",
+     "name": "02_114國中國文1上漸進式隨堂熟練卷文意篇_L02_生之歌選(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1a-l03",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第3課",
+   "title": "吃冰的滋味",
+   "label": "第3課 吃冰的滋味",
+   "order": 3,
+   "textbook": {
+    "id": "1HB9rOkGXBZ_yoSGZci3_mnFa0-3VvWBu",
+    "name": "03_115(1)國中國文1上課本_L03_吃冰的滋味S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1HGcPVs7ul_l4vhCoa_nyqaYFea9vle_A",
+     "name": "03_114國中國文1上課次卷_L03_吃冰的滋味(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1K40EZXhTFG-BcdPUSzGMDiCx9Qzj98d_",
+     "name": "03_114國中國文1上漸進式隨堂熟練卷文意篇_L03_吃冰的滋味(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1a-lang1",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "語文天地一",
+   "title": "標點符號使用法",
+   "label": "語文天地一 標點符號使用法",
+   "order": 4,
+   "textbook": {
+    "id": "1FgoW_lz-FEDKDmYrBz-Dx42fMpRMWYa_",
+    "name": "04_115(1)國中國文1上課本_語一_標點符號使用法S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1qBqqnqYU4niTEM0UlltVW8CG6RDQ96_c",
+     "name": "04_114國中國文1上課次卷_語一_標點符號使用法(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1a-l04",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第4課",
+   "title": "差不多先生",
+   "label": "第4課 差不多先生",
+   "order": 5,
+   "textbook": {
+    "id": "1MIKvTIUZpPohj1gD5caY3QWFgplEIwSs",
+    "name": "05_115(1)國中國文1上課本_L04_差不多先生S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1YF6MLQjVpjPy37qLbsPFQbCFWWKRWFMB",
+     "name": "05_114國中國文1上課次卷_L04_差不多先生傳(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1E-zmbkPch-5zkLe4XjQPyV8NmTaq3XzL",
+     "name": "04_114國中國文1上成語擂臺_L04_差不多先生傳(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1a-l05",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第5課",
+   "title": "論語選",
+   "label": "第5課 論語選",
+   "order": 6,
+   "textbook": {
+    "id": "10Ygzck_BX4zXtJt2y-3BPIm_b9QcrA_l",
+    "name": "06_115(1)國中國文1上課本_L05_論語選S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1NIJQuvLtgT3-Go1A7CrH5MgAz_qoiIMu",
+     "name": "06_114國中國文1上課次卷_L05_論語選(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1OMkQhrZ4fH8V65igMUFkxfDp62o1AcOb",
+     "name": "05_114國中國文1上成語擂臺_L05_論語選(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1a-l06",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第6課",
+   "title": "那默默的一群",
+   "label": "第6課 那默默的一群",
+   "order": 7,
+   "textbook": {
+    "id": "1oh_0oDKMaCYHs2nCH2W7Jy09MmtFmvFs",
+    "name": "07_115(1)國中國文1上課本_L06_那默默的一群S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1pt-sGnWp_OSRA41gqQ38FMwXljyN2Exd",
+     "name": "07_114國中國文1上課次卷_L06_那默默的一群(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "116rGZsCWBJt6jBMB00KKewdLmgGZAuv_",
+     "name": "06_114國中國文1上成語擂臺_L06_那默默的一群(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1a-lang2",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "語文天地二",
+   "title": "閱讀策略指導與資料檢索",
+   "label": "語文天地二 閱讀策略指導與資料檢索",
+   "order": 8,
+   "textbook": {
+    "id": "1KkmVAciBtIosWzaNK8MAiT1Wy51z-efy",
+    "name": "08_115(1)國中國文1上課本_語二_閱讀策略指導與資料檢索S.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "zh-1a-l07",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第7課",
+   "title": "兒時記趣",
+   "label": "第7課 兒時記趣",
+   "order": 9,
+   "textbook": {
+    "id": "1vKtynbfLP5g7flY2KO5QPTLhsT_lq_LJ",
+    "name": "09_115(1)國中國文1上課本_L07_兒時記趣S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1zxPn9RldEk0bT-2iHf9mhmxzV-4nVL5D",
+     "name": "09_114國中國文1上課次卷_L07_兒時記趣(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "11vxPatiSaEz8RvaKPLIxxniTdm_ZH0qJ",
+     "name": "07_114國中國文1上漸進式隨堂熟練卷文意篇_L07_兒時記趣(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1a-l08",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第8課",
+   "title": "紙船印象",
+   "label": "第8課 紙船印象",
+   "order": 10,
+   "textbook": {
+    "id": "1-GDAFbjfkz72r-Q-76IGgMVxcd_NMDbS",
+    "name": "10_115(1)國中國文1上課本_L08_紙船印象S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1oNJTWtOArmSSxSOKiXT3V8T2sISh0ycn",
+     "name": "10_114國中國文1上課次卷_L08_紙船印象(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1r-WPmVfM9OeLrFE_mPpjJpzoE6R0ba_H",
+     "name": "08_114國中國文1上漸進式隨堂熟練卷文意篇_L08_紙船印象(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1a-l09",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第9課",
+   "title": "下雨天真好",
+   "label": "第9課 下雨天真好",
+   "order": 11,
+   "textbook": {
+    "id": "123PggHHqtl8jh4j23ihK9NjD8Yhoq3Hc",
+    "name": "11_115(1)國中國文1上課本_L09_下雨天真好S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1RYQZ9nj_qLT7qWjCowqdcOA9Ima13yR0",
+     "name": "11_114國中國文1上課次卷_L09_下雨天，真好(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1JsKvjLLmG5M1UqwCtlVKZUVt7esNHLIB",
+     "name": "09_114國中國文1上漸進式隨堂熟練卷文意篇_L09_下雨天，真好(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1a-l10",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第10課",
+   "title": "鬧元宵",
+   "label": "第10課 鬧元宵",
+   "order": 12,
+   "textbook": {
+    "id": "1lLcFZ2n_cD7y7r-0wynxt0uMRwmsaIKY",
+    "name": "12_115(1)國中國文1上課本_L10_鬧元宵S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ejRTjGi_hp4RwW072t19SYJl_uVV8vp0",
+     "name": "12_114國中國文1上課次卷_L10_鬧元宵(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "14CDm2z1bMhGP8d-NUYHPxhFbxQW4F4Kk",
+     "name": "10_114國中國文1上漸進式隨堂熟練卷文意篇_L10_鬧元宵(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1a-self1",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "自學一",
+   "title": "善用時間的方法",
+   "label": "自學一 善用時間的方法",
+   "order": 13,
+   "textbook": {
+    "id": "1sFKvdcB8_X6niovET_ZGE6GW0aN_Hf2Z",
+    "name": "13_115(1)國中國文1上課本_自學1_善用時間的方法S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1SalFvJ6_0CPs4ZuAf2Ezx6vl1GG0P0c4",
+     "name": "13_114國中國文1上課次卷_自一_善用時間的方法(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "11VljRTfzTgWHKLgH-pUbbigbbpTJOUXU",
+     "name": "11_114國中國文1上漸進式隨堂熟練卷素養閱讀篇_自一_善用時間的方法(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1a-self2",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "自學二",
+   "title": "拄柺杖的小男孩",
+   "label": "自學二 拄柺杖的小男孩",
+   "order": 14,
+   "textbook": {
+    "id": "1DHYDJXRcwQIQ16n8rGG_FFAaG7QEyo9y",
+    "name": "14_115(1)國中國文1上課本_自學2_拄柺杖的小男孩S.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "zh-1a-self3",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "自學三",
+   "title": "曹操掉下去了",
+   "label": "自學三 曹操掉下去了",
+   "order": 15,
+   "textbook": {
+    "id": "1M_9XrBKEA1cQHs9IZOJYLYuDjPikucxG",
+    "name": "15_115(1)國中國文1上課本_自學3_曹操掉下去了S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1COYhhB8FO4CgVsbmZhK4tf5D5lUmv_g3",
+     "name": "15_114國中國文1上課次卷_自三_曹操掉下去了(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1Co2AwHUulC8f8BKXQXI3h2PJ7-Oj6Acy",
+     "name": "13_114國中國文1上漸進式隨堂熟練卷素養閱讀篇_自三_曹操掉下去了(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-l01",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第1課",
+   "title": "小詩選",
+   "label": "第1課 小詩選",
+   "order": 1,
+   "textbook": {
+    "id": "1kmjs8tD3BLpcK2M-UiB2Yn_RJ_CkIg11",
+    "name": "01_115(1)國中國文2上課本_L01_小詩選S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1qnwwiWpumOHMkvbJPUP8I9yJ_Mcu6ohL",
+     "name": "01_114國中國文2上課次卷_L01_小詩選(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-l02",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第2課",
+   "title": "古體詩選",
+   "label": "第2課 古體詩選",
+   "order": 2,
+   "textbook": {
+    "id": "13V7IaX4RNPPUg3AligFF-en7AWQKUGI6",
+    "name": "02_115(1)國中國文2上課本_L02_古體詩選S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1pdf0HYilukcXIyyob-dSrd5FbiDDen7e",
+     "name": "02_114國中國文2上課次卷_L02_古體詩選(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-l03",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第3課",
+   "title": "土芭樂的生存之道",
+   "label": "第3課 土芭樂的生存之道",
+   "order": 3,
+   "textbook": {
+    "id": "1NqWCiTVqtdFV9H6Mak73DNNJMVHkHUa0",
+    "name": "03_115(1)國中國文2上課本_L03_土芭樂的生存之道S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1A_3GJWnXt_I60eYJ93CX92ufAjCQVKZw",
+     "name": "03_114國中國文2上課次卷_L03_土芭樂的生存之道(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-lang1",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "語文天地一",
+   "title": "詞類介紹",
+   "label": "語文天地一 詞類介紹",
+   "order": 4,
+   "textbook": {
+    "id": "1Ma7WjmLbfoysJBGwmMeeXQs_wt4WlCl7",
+    "name": "04_115(1)國中國文2上課本_語一_詞類介紹S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1N9qW95raaYOSDSK5GKv40BybCv6GK9q8",
+     "name": "04_114國中國文2上課次卷_語一_語法(上)-詞類介紹(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-l04",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第4課",
+   "title": "五柳先生傳",
+   "label": "第4課 五柳先生傳",
+   "order": 5,
+   "textbook": {
+    "id": "1bxTSEx0P0CwkjNKs4DBmYKXivkRc4jsB",
+    "name": "05_115(1)國中國文2上課本_L04_五柳先生傳S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1j1d8X75fQQHdcZ297XmLbQOh4hxwtSJJ",
+     "name": "05_114國中國文2上課次卷_L04_五柳先生傳(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-l05",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第5課",
+   "title": "田園之秋選",
+   "label": "第5課 田園之秋選",
+   "order": 6,
+   "textbook": {
+    "id": "1pK72oCqvEuFUw-UJZDjrFdC41FUsZymo",
+    "name": "06_115(1)國中國文2上課本_L05_田園之秋選S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "18fXDh6jKBkvPWcjg-xC347PzTN3zxc3p",
+     "name": "06_114國中國文2上課次卷_L05_田園之秋選(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-l06",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第6課",
+   "title": "不要放棄你的夢想",
+   "label": "第6課 不要放棄你的夢想",
+   "order": 7,
+   "textbook": {
+    "id": "1XMdlau_R6h6WnBcglXjPVLlhUFvRldPQ",
+    "name": "07_115(1)國中國文2上課本_L06_不要放棄你的夢想S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "14zwW7I5w-5F6M3McqId6umrL7N8I5KUu",
+     "name": "07_114國中國文2上課次卷_L06_不要放棄你的夢想(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1Ux3tAsesIAw2dpmcaf5I-OHI6HnUFEhK",
+     "name": "06_114國中國文2上成語擂臺_L06_不要放棄你的夢想(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-lang2",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "語文天地二",
+   "title": "句型介紹",
+   "label": "語文天地二 句型介紹",
+   "order": 8,
+   "textbook": {
+    "id": "1LtSYmWMhwF2nfK6llBo-Q0O5EcU6AQl2",
+    "name": "08_115(1)國中國文2上課本_語二_句型介紹S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1xNyLObe54goSe380pmaH18mhtz-Ni3qb",
+     "name": "08_114國中國文2上課次卷_語二_語法(下)-句型介紹(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-l07",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第7課",
+   "title": "愛蓮說",
+   "label": "第7課 愛蓮說",
+   "order": 9,
+   "textbook": {
+    "id": "122NkAmqv78M5-MhF6vA34HqNLpeQfQ9Z",
+    "name": "09_115(1)國中國文2上課本_L07_愛蓮說S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1xHCCdjgippf_cd-P7K1D8tqEVInwoIvx",
+     "name": "09_114國中國文2上課次卷_L07_愛蓮說(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-l08",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第8課",
+   "title": "鳥",
+   "label": "第8課 鳥",
+   "order": 10,
+   "textbook": {
+    "id": "15-CtGGrXM3l9FeHoQ2WIyN8OBmsvXkS_",
+    "name": "10_115(1)國中國文2上課本_L08_鳥S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1WTQYQouUiApdtCGNV8Wc2B3q8yv-GwDM",
+     "name": "10_114國中國文2上課次卷_L08_鳥(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-l09",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第9課",
+   "title": "我在圖書館的一天",
+   "label": "第9課 我在圖書館的一天",
+   "order": 11,
+   "textbook": {
+    "id": "1fKqyBsH1z0Y2stZJW9aQYmryVppM-O5q",
+    "name": "11_115(1)國中國文2上課本_L09_我在圖書館的一天S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1WNkCAHp1dWGHRnuko9VEaV4JqMvztLm9",
+     "name": "11_114國中國文2上課次卷_L09_我在圖書館的一天(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-l10",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第10課",
+   "title": "拆牆",
+   "label": "第10課 拆牆",
+   "order": 12,
+   "textbook": {
+    "id": "1A2IEdwEFNLMkfVNyjAGSLo6437_ZPtyc",
+    "name": "12_115(1)國中國文2上課本_L10_拆牆S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1v4kY_4A6OPAwX8H-3ZBSGiWrXKaZFpDc",
+     "name": "12_114國中國文2上課次卷_L10_拆牆(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-self1",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "自學一",
+   "title": "世說新語選",
+   "label": "自學一 世說新語選",
+   "order": 13,
+   "textbook": {
+    "id": "1OhfnO6Nzy6Z-h5ZrO5w9_kJpLiIso6RB",
+    "name": "13_115(1)國中國文2上課本_自學1_世說新語選S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1SgT0cw0aA2yeQN616Vbdrv4GJ_7ahCeN",
+     "name": "13_114國中國文2上課次卷_自一_世說新語選(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-self2",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "自學二",
+   "title": "定伯賣鬼",
+   "label": "自學二 定伯賣鬼",
+   "order": 14,
+   "textbook": {
+    "id": "1r-ceaKaxS-zJnFGQ1JOoser9XBaW9E-E",
+    "name": "14_115(1)國中國文2上課本_自學2_定伯賣鬼S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1T37R7n7sfczPTVilzjjZ8HPOT8zyFYTu",
+     "name": "14_114國中國文2上課次卷_自二_定伯賣鬼(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2a-self3",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "自學三",
+   "title": "買春聯",
+   "label": "自學三 買春聯",
+   "order": 15,
+   "textbook": {
+    "id": "1dI43LtE92wL7skfsIYZXZuk16Ri5ebXy",
+    "name": "15_115(1)國中國文2上課本_自學3_買春聯S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1QWH5o5TRPY1h4x9GDGBUbsI9m6Pi_NBh",
+     "name": "15_114國中國文2上課次卷_自三_買春聯(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3a-l01",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第1課",
+   "title": "戲李白",
+   "label": "第1課 戲李白",
+   "order": 1,
+   "textbook": {
+    "id": "1kgYwIavJI-7j3UCSLZALYBphsCHKKuyZ",
+    "name": "01_115國中國文3上課本_L01_戲李白S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1gms9SK5pSlFxutIO6xJMuec9jjc_kejB",
+     "name": "01_114國中國文3上課次卷_L01_戲李白(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3a-l02",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第2課",
+   "title": "詞選",
+   "label": "第2課 詞選",
+   "order": 2,
+   "textbook": {
+    "id": "10kH5EnvKPS7HQvOUJgJ8mNmYuPD_EniJ",
+    "name": "02_115國中國文3上課本_L02_詞選S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1yfd9yR7_5JfRAPhfczsD0jxjqtTBVkDQ",
+     "name": "02_114國中國文3上課次卷_L02_詞選(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3a-l03",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第3課",
+   "title": "人間好時節",
+   "label": "第3課 人間好時節",
+   "order": 3,
+   "textbook": {
+    "id": "1-xlLgkuC4LzTRI7yO9u2l9Zl89osgDU7",
+    "name": "03_115國中國文3上課本_L03_人間好時節S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ZT3ZyBcjadG0ec6lEGJCHl7HktQX3GCN",
+     "name": "03_114國中國文3上課次卷_L03_人間好時節(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3a-l04",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第4課",
+   "title": "生於憂患死於安樂",
+   "label": "第4課 生於憂患死於安樂",
+   "order": 4,
+   "textbook": {
+    "id": "1DFbmtpKGHnbDe6uwlMXVJtz1X-DIaKR2",
+    "name": "04_115國中國文3上課本_L04_生於憂患死於安樂S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "147DbhxQisNCUnHHO5GdbIb1So3IN2nJe",
+     "name": "04_114國中國文3上課次卷_L04_生於憂患死於安樂(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3a-l05",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第5課",
+   "title": "以粥養生",
+   "label": "第5課 以粥養生",
+   "order": 5,
+   "textbook": {
+    "id": "1apQcCru_c3vTeuEPnDg0cwGuJLXcZEcw",
+    "name": "05_115國中國文3上課本_L05_以粥養生S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1LDX9Mmdsy3nROqlem-AEj-AXVhRs__rO",
+     "name": "05_114國中國文3上課次卷_L05_清心苦味(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3a-l06",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第6課",
+   "title": "獵人",
+   "label": "第6課 獵人",
+   "order": 6,
+   "textbook": {
+    "id": "15Cpchz1SwmDiuDv-ahsmIRNHehycMOMK",
+    "name": "06_115國中國文3上課本_L06_獵人S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1TyiPpkilAluPS2lcz3dn7wPk2HvMXRGc",
+     "name": "06_114國中國文3上課次卷_L06_獵人(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3a-lang1",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "語文天地",
+   "title": "對聯",
+   "label": "語文天地 對聯",
+   "order": 7,
+   "textbook": {
+    "id": "1e43UjEUrxPKRDW_ULG1S_yVJp3awmzZC",
+    "name": "07_115國中國文3上課本_語文天地_對聯S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1xm7aHBglorzd9fOLakSj7994f4JSsYRi",
+     "name": "07_114國中國文3上課次卷_語文天地_對聯(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3a-l07",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第7課",
+   "title": "與宋元思書",
+   "label": "第7課 與宋元思書",
+   "order": 8,
+   "textbook": {
+    "id": "1tq5HB3pWxex4LctYWFzh6_pCUElyQ6kE",
+    "name": "08_115國中國文3上課本_L07_與宋元思書S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1br9xkabHy5ucRNPB9Gbtvdm4hRfksYGJ",
+     "name": "08_114國中國文3上課次卷_L07_與宋元思書(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3a-l08",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第8課",
+   "title": "畫說湖心亭看雪",
+   "label": "第8課 畫說湖心亭看雪",
+   "order": 9,
+   "textbook": {
+    "id": "1uetr6pD7Gfe13A2voZunV2JXgJBJzak0",
+    "name": "09_115國中國文3上課本_L08_畫說湖心亭看雪S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "19yFmqpBolwgC_D1pSgbi3aiSRFAYoHgC",
+     "name": "09_114國中國文3上課次卷_L08_畫說湖心亭看雪(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3a-l09",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第9課",
+   "title": "喂-出來！",
+   "label": "第9課 喂-出來！",
+   "order": 10,
+   "textbook": {
+    "id": "117qpyOCwFg_zFFoay_rUdaJSfckSv437",
+    "name": "10_115國中國文3上課本_L09_喂-出來！S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1MUwGLiLwjy6B5AedTJCn3fNuR9sc7y0C",
+     "name": "10_114國中國文3上課次卷_L09_喂-出來!(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3a-self1",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "自學一",
+   "title": "養成新聞判讀力",
+   "label": "自學一 養成新聞判讀力",
+   "order": 11,
+   "textbook": {
+    "id": "1uGERKp8EcN__BepNt69Ld3hSKnR4BFki",
+    "name": "11_115國中國文3上課本_自1_養成新聞判讀力S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "13A7U-48WSPqC39dEMOIIsfvcEGhsbLPl",
+     "name": "11_114國中國文3上課次卷_自一_養成新聞判讀力，迎向更美好的生活(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3a-self2",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "自學二",
+   "title": "大明湖",
+   "label": "自學二 大明湖",
+   "order": 12,
+   "textbook": {
+    "id": "17v8cNj2IqiU933RFE1BZw_v6vgv1xMZi",
+    "name": "12-115國中國文3上課本_自2_大明湖S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1zm3aNs0hpsRdgt9_Q5rWEuaV9O5hnSqF",
+     "name": "12_114國中國文3上課次卷_自二_大明湖(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3a-self3",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "自學三",
+   "title": "無關歲月",
+   "label": "自學三 無關歲月",
+   "order": 13,
+   "textbook": {
+    "id": "1zWDZ5e7hT8o8jHZIp9BQOH6S5aChwmoC",
+    "name": "13-115國中國文3上課本_自3_無關歲月S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1bpRXopoikUItZTxPp0oQYbCSEDPQzpuP",
+     "name": "13_114國中國文3上課次卷_自三_無關歲月(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-l01",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第1課",
+   "title": "傘",
+   "label": "第1課 傘",
+   "order": 1,
+   "textbook": {
+    "id": "1BCbpi8RppgqWuSzKCcstepECSzsTM8vu",
+    "name": "01_115國中國文1下課本_第1課_傘.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1QSMNBd_M7a2FySw6MLglFk7dEd87X8Vm",
+     "name": "01_114國中國文1下課次卷_L01_傘(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1R_CHxPyMz07wiG5ufNRxqTeEW-TB9xBR",
+     "name": "01_114國中國文1下漸進式隨堂熟練卷文意篇_L01_傘(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-l02",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第2課",
+   "title": "近體詩選",
+   "label": "第2課 近體詩選",
+   "order": 2,
+   "textbook": {
+    "id": "18fFslcFu_D-Dj0Z7lbALPTQqSjNwVmzS",
+    "name": "02_115國中國文1下課本_第2課_近體詩選.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "10IXWEFRaXW4E__kNUDMpBLYedLmuKaP3",
+     "name": "02_114國中國文1下課次卷_L02_近體詩選(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1zUYIlr_ncDaD9qSu1BHseo9JWJGLDRyd",
+     "name": "02_114國中國文1下漸進式隨堂熟練卷文意篇_L02_近體詩選(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-l03",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第3課",
+   "title": "四種讀書的方法",
+   "label": "第3課 四種讀書的方法",
+   "order": 3,
+   "textbook": {
+    "id": "1-DDbcRjalxCnwGJOu8W-6fkxGHq1RdWD",
+    "name": "03_115國中國文1下課本_第3課_四種讀書的方法.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1-E-qIqGuFXuiKQdVO5JXEmskKrFPxlfS",
+     "name": "03_114國中國文1下課次卷_L03_四種讀書的方法(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1cVROirCcGoDoosVXmTn3q2LIUxYIiji4",
+     "name": "03_114國中國文1下漸進式隨堂熟練卷文意篇_L03_四種讀書的方法(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-lang1",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "語文天地一",
+   "title": "文字構造介紹",
+   "label": "語文天地一 文字構造介紹",
+   "order": 4,
+   "textbook": {
+    "id": "1gcGSQabFi8253AUyY4do1wlJ5Top6L8w",
+    "name": "04_115國中國文1下課本_語一_文字構造介紹.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1mdYyPYRoWN8zMwnVCOf8DEV0k7X5SJRw",
+     "name": "04_114國中國文1下課次卷_語一_文字構造介紹(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-l04",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第4課",
+   "title": "背影",
+   "label": "第4課 背影",
+   "order": 5,
+   "textbook": {
+    "id": "1QSbBsQ67X1hDAXnlQhv1jA5Ojf7B-lXk",
+    "name": "05_115國中國文1下課本_第4課_背影.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1JmNYtomdwpn7xEGsaJxS3v5h9I4IgN7r",
+     "name": "05_114國中國文1下課次卷_L04_背影(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1lr3EA3ix-_dUal5v5sNIJlENAepPL8F5",
+     "name": "04_114國中國文1下漸進式隨堂熟練卷文意篇_L04_背影(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-l05",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第5課",
+   "title": "聲音鐘",
+   "label": "第5課 聲音鐘",
+   "order": 6,
+   "textbook": {
+    "id": "1LIPU_v9XAW2DU2bLahmurr3aLdimF5HI",
+    "name": "06_115國中國文1下課本_第5課_聲音鐘.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "13acVGsBKRT6HCF7rHl4dW1KSd7sQAslh",
+     "name": "06_114國中國文1下課次卷_L05_聲音鐘(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "15-tuxXQQNiWqYfOAt-ixyOnEyGQEscuW",
+     "name": "05_114國中國文1下漸進式隨堂熟練卷文意篇_L05_聲音鐘(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-l06",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第6課",
+   "title": "今夜看螢去",
+   "label": "第6課 今夜看螢去",
+   "order": 7,
+   "textbook": {
+    "id": "1MKH8ZquBzduMTqAWb0LbUQHILoWTs00t",
+    "name": "07_115國中國文1下課本_第6課_今夜看螢去.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1YHbJ9WMb3UWqw1EJ91nbl6yu0YJAUbkG",
+     "name": "07_114國中國文1下課次卷_L06_今夜看螢去(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "15Cbf2d-e-nb7kSB3DqJDY3ts2G9GDwT2",
+     "name": "06_114國中國文1下漸進式隨堂熟練卷文意篇_L06_今夜看螢去(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-lang2",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "語文天地二",
+   "title": "文字演變與書法欣賞",
+   "label": "語文天地二 文字演變與書法欣賞",
+   "order": 8,
+   "textbook": {
+    "id": "1F2cEnnVdHOVkh5s7gj5UZMfT56PftzVR",
+    "name": "08_115國中國文1下課本_語二_文字演變與書法欣賞.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "zh-1b-l07",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第7課",
+   "title": "記承天夜遊",
+   "label": "第7課 記承天夜遊",
+   "order": 9,
+   "textbook": {
+    "id": "1iFmc0_RRS6khvKFeOGrhWsHzSorMsmlR",
+    "name": "09_115國中國文1下課本_第7課_記承天夜遊.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1UEbqsS6jCCQmieL2CCwUoTqt2u9bwNuE",
+     "name": "09_114國中國文1下課次卷_L07_記承天夜遊(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "121yLVg7biI7wcwOibdHMUrcQrwop71Pb",
+     "name": "07_114國中國文1下漸進式隨堂熟練卷文意篇_L07_記承天夜遊(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-l08",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第8課",
+   "title": "音樂家與職籃巨星",
+   "label": "第8課 音樂家與職籃巨星",
+   "order": 10,
+   "textbook": {
+    "id": "1tJHsOCz6ju_mcOeroMIFpOHN6EnWJ-od",
+    "name": "10_115國中國文1下課本_第8課_音樂家與職籃巨星.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1E4qrjeP9wpBEytS-Xe8dqXXCfNPM8HEa",
+     "name": "10_114國中國文1下課次卷_L08_音樂家與職籃巨星(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1PB4cdkxmpFWJy_km4uA8MhNmZ6UDLrYe",
+     "name": "08_114國中國文1下漸進式隨堂熟練卷文意篇_L08_音樂家與職籃巨星(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-l09",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第9課",
+   "title": "謝天",
+   "label": "第9課 謝天",
+   "order": 11,
+   "textbook": {
+    "id": "1fduPJH45pMw4E09JnBkZsrapKQ3kpy9e",
+    "name": "11_115國中國文1下課本_第9課_謝天.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1kuDzAkHyqweSvbGE4e54FfAparZvWo6T",
+     "name": "11_114國中國文1下課次卷_L09_謝天(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1vqrhIpdFiotHbrxm2EtQsMRk8uvzg6tN",
+     "name": "09_114國中國文1下漸進式隨堂熟練卷文意篇_L09_謝天(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-l10",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第10課",
+   "title": "另一個春天",
+   "label": "第10課 另一個春天",
+   "order": 12,
+   "textbook": {
+    "id": "1pCrL2HNh0lbNLRXCIIXjM2vQLsBKaQVj",
+    "name": "12_115國中國文1下課本_第10課_另一個春天.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1PmTpIdKvwaZ1g_jS-9fhRDBpeE5pHtE6",
+     "name": "12_114國中國文1下課次卷_L10_另一個春天(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "15oi5hoM3DuNN_GrreffhGQJiKcNi0HsV",
+     "name": "10_114國中國文1下漸進式隨堂熟練卷文意篇_L10_另一個春天(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-self1",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "自學一",
+   "title": "東風吹馬耳",
+   "label": "自學一 東風吹馬耳",
+   "order": 13,
+   "textbook": {
+    "id": "1RPiSB1FKBvvpulJCvg9mr69TyCn1YE7p",
+    "name": "13_115國中國文1下課本_自一_東風吹馬耳.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ewzr31uNQz-IM_aivjApbp1-ECAmSxqi",
+     "name": "13_114國中國文1下課次卷_自一_東風吹馬耳(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "11jHi-yEY9GgLS5q9tZXnfQZwVjvvOSja",
+     "name": "11_114國中國文1下漸進式隨堂熟練卷素養閱讀篇_自學一_東風吹馬耳(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-self2",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "自學二",
+   "title": "賣油翁",
+   "label": "自學二 賣油翁",
+   "order": 14,
+   "textbook": {
+    "id": "1FW_6y2tuA4wImjewjkgCykksvc4YPCm7",
+    "name": "14_115國中國文1下課本_自二_賣油翁.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1Kk5C90BGbdxT0s2C2qIGBbsMuGahmkA4",
+     "name": "14_114國中國文1下課次卷_自二_賣油翁(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "19KVKiMn5ShJyLoE_ifLgNu2DtVQ3AKxV",
+     "name": "12_114國中國文1下漸進式隨堂熟練卷素養閱讀篇_自學二_賣油翁(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-1b-self3",
+   "subject": "國文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "自學三",
+   "title": "再見，西莎",
+   "label": "自學三 再見，西莎",
+   "order": 15,
+   "textbook": {
+    "id": "1OpmwWoQfEa2COMn-kfjqaksULTSIf_Ak",
+    "name": "15_115國中國文1下課本_自三_再見，西莎.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "16ueVip9560UQlyA0DdF1b4u0KycU6w_O",
+     "name": "15_114國中國文1下課次卷_自三_再見，西莎(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    },
+    {
+     "id": "1zIZ7qSIGfNV6PnZKUIXYz2wrR6zX8QiK",
+     "name": "13_114國中國文1下漸進式隨堂熟練卷素養閱讀篇_自學三_再見，西莎(教).docx",
+     "series": "即時測驗",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2b-l01",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第1課",
+   "title": "一棵開花的樹_p6-17",
+   "label": "第1課 一棵開花的樹_p6-17",
+   "order": 1,
+   "textbook": {
+    "id": "1T9jmbzmRQMSyYqTpg6njXPHQS3zSkbsc",
+    "name": "01-115國中國文2下課本_L01_一棵開花的樹_p6-17.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "150bc8G9xIz0ZkQaOB_xZkoLnyfxLCUc-",
+     "name": "01_114國中國文2下課次卷_L01_一棵開花的樹(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2b-l02",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第2課",
+   "title": "木蘭詩_p18-31",
+   "label": "第2課 木蘭詩_p18-31",
+   "order": 2,
+   "textbook": {
+    "id": "1NUUXbe9-gGVIV8OywLGMiS4euiyAHwnc",
+    "name": "02-115國中國文2下課本_L02_木蘭詩_p18-31.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1TeYeNhit2wSJXucNyGMvbeK2uCAF2Z1Z",
+     "name": "02_114國中國文2下課次卷_L02_樂府詩選-木蘭詩(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2b-l03",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第3課",
+   "title": "情緒是生命的指引_p32-47",
+   "label": "第3課 情緒是生命的指引_p32-47",
+   "order": 3,
+   "textbook": {
+    "id": "1-oafsRySw7Dj0vbAzNbNgp9Xn-EN-Rsu",
+    "name": "03-115國中國文2下課本_L03_情緒是生命的指引_p32-47.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "13CPQ5bexJqTh-IEhmw8GrsiSeAy3b5Oo",
+     "name": "03_114國中國文2下課次卷_L03_情緒是生命的指引(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2b-lang1",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "語文天地一",
+   "title": "書信便條_p48-63",
+   "label": "語文天地一 書信便條_p48-63",
+   "order": 4,
+   "textbook": {
+    "id": "1Tb0KVJ8-vcxCyE9cKFaa506_Co3rALK1",
+    "name": "04-115國中國文2下課本_語一_書信便條_p48-63.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "zh-2b-l04",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第4課",
+   "title": "張釋之執法_p64-77",
+   "label": "第4課 張釋之執法_p64-77",
+   "order": 5,
+   "textbook": {
+    "id": "1VSJWPGwVmbV-7K2Sh-fXAEn9lSfjQiiF",
+    "name": "05-115國中國文2下課本_L04_張釋之執法_p64-77.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1eWo1Rn61K_6WAJa5Ea8yXbdHv66IIkqO",
+     "name": "05_114國中國文2下課次卷_L04_張釋之執法(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2b-l05",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第5課",
+   "title": "我所知道的康橋_p78-91",
+   "label": "第5課 我所知道的康橋_p78-91",
+   "order": 6,
+   "textbook": {
+    "id": "1L37KQBREzmX3kIecWqevCc3u5YIwZg4l",
+    "name": "06-115國中國文2下課本_L05_我所知道的康橋_p78-91.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ciT6UwslmF-VKHFyZFH3U2YGDlYXMMG8",
+     "name": "06_114國中國文2下課次卷_L05_我所知道的康橋(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2b-l06",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第6課",
+   "title": "迷途羔羊─弗氏海豚_p92-105",
+   "label": "第6課 迷途羔羊─弗氏海豚_p92-105",
+   "order": 7,
+   "textbook": {
+    "id": "1VcClDXs7EUgHiWTVIhCGawn8r7B2-K6d",
+    "name": "07-115國中國文2下課本_L06_迷途羔羊─弗氏海豚_p92-105.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ZJBkMMoaWvfHyKtFxe8FN0eUouz4G0Ba",
+     "name": "07_114國中國文2下課次卷_L06_迷途羔羊-弗氏海豚(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2b-lang2",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "語文天地二",
+   "title": "題辭柬帖_p106-117",
+   "label": "語文天地二 題辭柬帖_p106-117",
+   "order": 8,
+   "textbook": {
+    "id": "1TtFHuzlemFuS3Ut_jBViKVtEqroaZ1FZ",
+    "name": "08-115國中國文2下課本_語二_題辭柬帖_p106-117.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "zh-2b-l07",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第7課",
+   "title": "陋室銘_p118-129",
+   "label": "第7課 陋室銘_p118-129",
+   "order": 9,
+   "textbook": {
+    "id": "1hOzMfpBmrqRdBMAtYOMuCrSTVjsiTkz8",
+    "name": "09_115國中國文2下課本_L07_陋室銘_p118-129.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1_9hCgpyEQdv8FiLJBXrEhGKk5Zvy6Mmp",
+     "name": "09_114國中國文2下課次卷_L07_陋室銘(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2b-l08",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第8課",
+   "title": "成功是失敗之母_p130-145",
+   "label": "第8課 成功是失敗之母_p130-145",
+   "order": 10,
+   "textbook": {
+    "id": "1zqdSc255gF59FyGVXOdWVXju877ZOOBg",
+    "name": "10_115國中國文2下課本_L08_成功是失敗之母_p130-145.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "17_TeZJdpWuc6XRLuiCfcuI2JurwFa2Kb",
+     "name": "10_114國中國文2下課次卷_L08_成功是失敗之母(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2b-l09",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第9課",
+   "title": "罐頭由來_p146-163",
+   "label": "第9課 罐頭由來_p146-163",
+   "order": 11,
+   "textbook": {
+    "id": "1XC0v0YPuNVvd3Gji8Ea01aQa3JpEIm0u",
+    "name": "11-115國中國文2下課本_L09_罐頭由來_p146-163.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1beCBp1Hr8nyOqTdzo6ZKXEOjl2nwZVWA",
+     "name": "11_114國中國文2下課次卷_L09_罐頭由來(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2b-l10",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第10課",
+   "title": "項鍊_p164-181",
+   "label": "第10課 項鍊_p164-181",
+   "order": 12,
+   "textbook": {
+    "id": "1IukJeiS5xxrsDPY0oQMdQfLPdIYAFYq8",
+    "name": "12_115國中國文2下課本_L10_項鍊_p164-181.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1Z-ru7wVeUL1jJuYY7iI0dP-QPtWJvuYi",
+     "name": "12_114國中國文2下課次卷_L10_項鍊(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-2b-self1",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "自學一",
+   "title": "運動家的風度_p182-197",
+   "label": "自學一 運動家的風度_p182-197",
+   "order": 13,
+   "textbook": {
+    "id": "19--8wlInPRE65q80Tg3Kn7sgOIUusudE",
+    "name": "13_115國中國文2下課本_自一_運動家的風度_p182-197.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "zh-2b-self2",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "自學二",
+   "title": "拍痰_p198-213",
+   "label": "自學二 拍痰_p198-213",
+   "order": 14,
+   "textbook": {
+    "id": "1EoNZv2_HQqlkTRuh8VpTAy3STV3mSIak",
+    "name": "14_115國中國文2下課本_自二_拍痰_p198-213.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "zh-2b-self3",
+   "subject": "國文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "自學三",
+   "title": "空城計_p214-225",
+   "label": "自學三 空城計_p214-225",
+   "order": 15,
+   "textbook": {
+    "id": "1Auk1z9UsUQEksELL2vRhl-vdq2520A2H",
+    "name": "15_115國中國文2下課本_自三_空城計_p214-225.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "zh-3b-l01",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "第1課",
+   "title": "鹿耳門詩文選",
+   "label": "第1課 鹿耳門詩文選",
+   "order": 1,
+   "textbook": {
+    "id": "13R-h1i1RplHuTZF5iXjbtCx4L3yXgTOo",
+    "name": "01_115國中國文3下課本_L01_鹿耳門詩文選.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1A8E5T_7nG8LXYWLOdqnRzwtlg_FWRx0i",
+     "name": "01_114國中國文3下課次卷_L01_臺灣竹枝詞選(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3b-l02",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "第2課",
+   "title": "曲選",
+   "label": "第2課 曲選",
+   "order": 2,
+   "textbook": {
+    "id": "1JEkKCM6pKe4DjQjV5USgKJH554uL6SIH",
+    "name": "02_115國中國文3下課本_L02_曲選.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1VBvqjvLeATZ07TI1cEBkHeVWMCo3nTMP",
+     "name": "02_114國中國文3下課次卷_L02_曲選(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3b-l03",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "第3課",
+   "title": "二十年後",
+   "label": "第3課 二十年後",
+   "order": 3,
+   "textbook": {
+    "id": "1oy6Z-E6skeJY3JLO6ljU99Q6bFADi7wY",
+    "name": "03_115國中國文3下課本_L03_二十年後.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "15OqkzkspGhMWMb_xXz8LPYoIRr5A-KNX",
+     "name": "03_114國中國文3下課次卷_L03_二十年後(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3b-l04",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "第4課",
+   "title": "火車與熱氣球",
+   "label": "第4課 火車與熱氣球",
+   "order": 4,
+   "textbook": {
+    "id": "1xPOd_67j9gJvDmtHjtLlbC0f0YBajoXk",
+    "name": "04_115國中國文3下課本_L04_火車與熱氣球.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "10uMn6mm6mi8w9q13PAP3mQjPCZSxJPp1",
+     "name": "04_114國中國文3下課次卷_L04_火車與熱氣球(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3b-l05",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "第5課",
+   "title": "一隻魚的潮流世界",
+   "label": "第5課 一隻魚的潮流世界",
+   "order": 5,
+   "textbook": {
+    "id": "1OUjZMTaKp2mRRo1fyFDN9ZZWxpmv2kCr",
+    "name": "05_115國中國文3下課本_L05_一隻魚的潮流世界S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1L77q1yoNWyMndIT1rbQ_XVNzQmi3EJ9X",
+     "name": "05_114國中國文3下課次卷_L05_螢火蟲之墓(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3b-l06",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "第6課",
+   "title": "后羿射月",
+   "label": "第6課 后羿射月",
+   "order": 6,
+   "textbook": {
+    "id": "1UBs467leSV6vKhbHPjr8C8LGLq1aKwNK",
+    "name": "06_115國中國文3下課本_L06_后羿射月.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1wG5mOTFfkP96sqItAKx96jO3bAJPjpD9",
+     "name": "06_114國中國文3下課次卷_L06_后羿射月(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "zh-3b-self1",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "自學一",
+   "title": "聊齋志異選——種梨",
+   "label": "自學一 聊齋志異選——種梨",
+   "order": 7,
+   "textbook": {
+    "id": "186pf-7Q1DnHyApZyeTqR9E53JyOR-KCc",
+    "name": "07_115國中國文3下課本_自1_聊齋志異選——種梨.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "zh-3b-self2",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "自學二",
+   "title": "不食嗟來食",
+   "label": "自學二 不食嗟來食",
+   "order": 8,
+   "textbook": {
+    "id": "1bNiecFK4FRpdPq7E70mOELR-rx2VQMW3",
+    "name": "08-115國中國文3下課本_自2_不食嗟來食.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "zh-3b-self3",
+   "subject": "國文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "自學三",
+   "title": "賀伯吹來的教導",
+   "label": "自學三 賀伯吹來的教導",
+   "order": 9,
+   "textbook": {
+    "id": "1LH9TBDNmCZS4R9C5JaymSOpCjMttpmsm",
+    "name": "09_115國中國文3下課本_自3_賀伯吹來的教導S.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1oaOOSVoTn2Dld39PFpZUywH663p0y9Ee",
+     "name": "09_114國中國文3下課次卷_自三_賀伯吹來的教導(教).pdf",
+     "series": "課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1a-gr",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "Get Ready",
+   "title": "",
+   "label": "Get Ready",
+   "order": 1,
+   "textbook": {
+    "id": "13PwgGjXgtxb3-qNi045wZulBRuBGRAMJ",
+    "name": "01-1上-GRp01-08_學用.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "en-1a-l1",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "Lesson 1",
+   "title": "",
+   "label": "Lesson 1",
+   "order": 2,
+   "textbook": {
+    "id": "1oXb4HwlmFsfke-Ei53LWqrtTpjzaycCe",
+    "name": "02-1上-L1-P09-22-學用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1g265eSUOJg0dC3SetPav5zBQn3jSIyO-",
+     "name": "01_115國中英語1上課次段考卷第1回_L1_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1NI8ji0bQHRa09gkEnPqfZ7lsnkPEWNMV",
+     "name": "01_115國中英語1上主題式測驗卷_L1_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1a-l2",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "Lesson 2",
+   "title": "",
+   "label": "Lesson 2",
+   "order": 3,
+   "textbook": {
+    "id": "1a91DoMKAK-J6kUe7lZ5R0eOtFe_1My0K",
+    "name": "03-1上-L2p23-36_學用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1-QHU0oCOV_ExoUBHLNUeojYDSCaPGJdq",
+     "name": "03_115國中英語1上課次段考卷第3回_L2_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1YvUzF8K4ZQMNBvmTGZSDBx_l0hXbCdTR",
+     "name": "02_115國中英語1上主題式測驗卷_L2_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1a-r1",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "Review 1",
+   "title": "",
+   "label": "Review 1",
+   "order": 4,
+   "textbook": {
+    "id": "1eYf8eaPXzX-0H_HHxetyF6QZW_otfMZ2",
+    "name": "04-1上-R1p37-40-學用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1HdHi0ZpbRMxJxrs6Ig1rJG9pa89oT7kK",
+     "name": "05_115國中英語1上課次段考卷第5回_R1_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1a-l3",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "Lesson 3",
+   "title": "",
+   "label": "Lesson 3",
+   "order": 5,
+   "textbook": {
+    "id": "141gdLULrv9Yh2OPn0DJXPurj_i_1dNrM",
+    "name": "05-1上-L3p41-54_學用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1XDDjvatOj7PWsYLt2BzzyMlfNTPYavzY",
+     "name": "07_115國中英語1上課次段考卷第7回_L3_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1HB0Rv6holva5eRrjsFEt_8RR5ZtXL7Ks",
+     "name": "03_115國中英語1上主題式測驗卷_L3_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1a-l4",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "Lesson 4",
+   "title": "",
+   "label": "Lesson 4",
+   "order": 6,
+   "textbook": {
+    "id": "1P0I_JrGqG7rY75-HtNq5GpD4r6L-y71q",
+    "name": "06-1上-L4p55-66_學用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1puK0W8KiH3PNUaM--KkPCUtBzYNweJoh",
+     "name": "09_115國中英語1上課次段考卷第9回_L4_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1EiXpYq6xyRUEQHtME9QdPmeoPKpOoJw2",
+     "name": "04_115國中英語1上主題式測驗卷_L4_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1a-r2",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "Review 2",
+   "title": "",
+   "label": "Review 2",
+   "order": 7,
+   "textbook": {
+    "id": "1bq837X80GTUbyL-q00o1Id75RigY3XXG",
+    "name": "07-1上-R2p67-70_學用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1yKlbAGnNzupFBOv6syaWXsOItKVvvU14",
+     "name": "11_115國中英語1上課次段考卷第11回_R2_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1a-l5",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "Lesson 5",
+   "title": "",
+   "label": "Lesson 5",
+   "order": 8,
+   "textbook": {
+    "id": "1D4G4Whnt5AJWPOHVZ3wLicXXnDraEA_k",
+    "name": "08-1上-L5-P71-84-學用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1JtDbNTv8TCcNQx4SWBm6WUD9nKkktqW9",
+     "name": "13_115國中英語1上課次段考卷第13回_L5_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1cP92ifXEGrDgvpKF1whpBBtWrp_L_NvL",
+     "name": "05_115國中英語1上主題式測驗卷_L5_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1a-l6",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "Lesson 6",
+   "title": "",
+   "label": "Lesson 6",
+   "order": 9,
+   "textbook": {
+    "id": "1__60sVytFgSFBU6sLs0oaakUJufHowai",
+    "name": "09-1上-L6-P85-100_學用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "16-CCrRDu0qE6TCrNpQhKFgz7YuVh7cUv",
+     "name": "15_115國中英語1上課次段考卷第15回_L6_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1naW6ZVx4w6J0YVY_MtpkEIZz_KFXpizA",
+     "name": "06_115國中英語1上主題式測驗卷_L6_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1a-r3",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "Review 3",
+   "title": "",
+   "label": "Review 3",
+   "order": 10,
+   "textbook": {
+    "id": "15GoMdO_kmBtS49dV57lze1IFv-BFHSuK",
+    "name": "10-1上-R3p101-104_學用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1KGE3t054PRy-jkOm84qI4-VPEiRCc6TW",
+     "name": "17_115國中英語1上課次段考卷第17回_R3_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2a-l1",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "Lesson 1",
+   "title": "",
+   "label": "Lesson 1",
+   "order": 1,
+   "textbook": {
+    "id": "1aTYNbrk7raPKeEl5MTaopWYECsWohDCP",
+    "name": "01-2上-L1p01-16-學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1cWFaC-puivIFaSZvzr4KAqfwNXtYaaqN",
+     "name": "01_115國中英語2上課次段考卷第1回_L1_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1qV4wlrJlazDXuhbxvw93Uz65_mde3jfP",
+     "name": "01_115國中英語2上主題式測驗卷_L1_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2a-l2",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "Lesson 2",
+   "title": "",
+   "label": "Lesson 2",
+   "order": 2,
+   "textbook": {
+    "id": "19sdBxfORppGeFFHVGPNouYlaXrF7_Agu",
+    "name": "02-2上-L2p17-32-學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1aDrXKRA7bvvB-QEzH-CBISwaT8pMq0yH",
+     "name": "03_115國中英語2上課次段考卷第3回_L2_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1UBgxY5SD8FrZyohUgKrDB0hA9tq_lzF-",
+     "name": "02_115國中英語2上主題式測驗卷_L2_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2a-r1",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "Review 1",
+   "title": "",
+   "label": "Review 1",
+   "order": 3,
+   "textbook": {
+    "id": "1rt-tcyWfMQ5Bezq9ZX3lB7gJKyb-KfYz",
+    "name": "03-2上-R1p33-36-學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1jpOsxLJvmiRiZB3YeMO_t1X5aSIuQYHq",
+     "name": "05_115國中英語2上課次段考卷第5回_R1_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2a-l3",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "Lesson 3",
+   "title": "",
+   "label": "Lesson 3",
+   "order": 4,
+   "textbook": {
+    "id": "1cC6bwZEr47eVv8CS7K-LTdYe1RHt9tsX",
+    "name": "04-2上-L3p37-58_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "12rLoclBFbXHEx2I5QuaUP7SRAS3ixS3s",
+     "name": "07_115國中英語2上課次段考卷第7回_L3_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1GezH3s5_IzwhZiCWL7dRe2ToGmtHA686",
+     "name": "03_115國中英語2上主題式測驗卷_L3_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2a-l4",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "Lesson 4",
+   "title": "",
+   "label": "Lesson 4",
+   "order": 5,
+   "textbook": {
+    "id": "142g8plXimwWRR0QVTd0Qg95rxKQfYEBy",
+    "name": "05-2上-L4p59-74_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ZJYd2afjLISIHVjACMMcokDluWTDCR7X",
+     "name": "09_115國中英語2上課次段考卷第9回_L4_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1EB2MgD0dS4h5K4-IqWQUwENMw6J_p_1O",
+     "name": "04_115國中英語2上主題式測驗卷_L4_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2a-r2",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "Review 2",
+   "title": "",
+   "label": "Review 2",
+   "order": 6,
+   "textbook": {
+    "id": "1oWdPh8pWz26XsqZvcivuhLszzH129qiq",
+    "name": "06-2上-R2p75-78_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1yduZaOLfofrSbWCbYXFtbktvPKdmsTRU",
+     "name": "11_115國中英語2上課次段考卷第11回_R2_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2a-l5",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "Lesson 5",
+   "title": "",
+   "label": "Lesson 5",
+   "order": 7,
+   "textbook": {
+    "id": "1Hd4uc_fsHEglCJpx5vECygyt2A05c3pj",
+    "name": "07-2上-L5-P79-94_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1So11KESKT_dbBGoyHKI3jdMLnKdG7-aL",
+     "name": "13_115國中英語2上課次段考卷第13回_L5_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1o69yD4hrbGw8yCKVnKXFr9rPIY8HXTZj",
+     "name": "05_115國中英語2上主題式測驗卷_L5_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2a-l6",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "Lesson 6",
+   "title": "",
+   "label": "Lesson 6",
+   "order": 8,
+   "textbook": {
+    "id": "1IjYzExz2WaBoyc1MzgS5bwJH00TNd969",
+    "name": "08-2上-L6-P95-110_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1AqM9x0yc-gtASHSBZMVRxpI8I6sLcBMF",
+     "name": "15_115國中英語2上課次段考卷第15回_L6_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1gKCdd8hPHdKpGQqlNevzws4yKQAjazUF",
+     "name": "06_115國中英語2上主題式測驗卷_L6_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2a-r3",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "Review 3",
+   "title": "",
+   "label": "Review 3",
+   "order": 9,
+   "textbook": {
+    "id": "1W2ywZMpwOb2halX5uG0dFHQvns8LrxMp",
+    "name": "09-2上-R3p111-114_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1zr6QOYm8uS_0Q_r0qMca9zBQ-lGzDXZy",
+     "name": "17_115國中英語2上課次段考卷第17回_R3_(教).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3a-l1",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "Lesson 1",
+   "title": "",
+   "label": "Lesson 1",
+   "order": 1,
+   "textbook": {
+    "id": "1o9F_L8aeqsvi-_6ZqpIeZ-WFsu-RWg4L",
+    "name": "01-3上-L1p01-18-學用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1gI6cCUCuLgiIpv_DvQxVOCYTU1hI-e8x",
+     "name": "01_115國中英語3上課次段考卷第1回_L1_(教用).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "12YoExpQz9ZfHSvecFlYOYIbONZF5Dp3v",
+     "name": "01_115國中英語3上主題式測驗卷_L1_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3a-l2",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "Lesson 2",
+   "title": "",
+   "label": "Lesson 2",
+   "order": 2,
+   "textbook": {
+    "id": "18l6ZwnfO0scq3u32Zu4Jy6hUIwiBONM2",
+    "name": "02-3上-L2p19-36-學用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1BB3SudmizgCKB7_vP01M9FUuGVVbERRo",
+     "name": "03_115國中英語3上課次段考卷第3回_L2_(教用).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1PTWTWd6KVIxdUlRJRszHveWZ9d-J05Cb",
+     "name": "02_115國中英語3上主題式測驗卷_L2_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3a-r1",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "Review 1",
+   "title": "",
+   "label": "Review 1",
+   "order": 3,
+   "textbook": {
+    "id": "17JI1TMJQzNnTg7YZ6OJMlFcoLDFmSTSQ",
+    "name": "03-3上-R1p37-44-學用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1UCmKtmvIFKSlRxqwV4_VkwiA-ZvZ0PqO",
+     "name": "05_115國中英語3上課次段考卷第5回_R1_(教用).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3a-l3",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "Lesson 3",
+   "title": "",
+   "label": "Lesson 3",
+   "order": 4,
+   "textbook": {
+    "id": "1bUoDmsyB2MxxdxvryHomfxiiKDFOLSn4",
+    "name": "04-3上-L3p45-62_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1KxCYSCKHd9lNehmqEvI_NmchiBqoZzlv",
+     "name": "07_115國中英語3上課次段考卷第7回_L3_(教用).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1aVudmHUsOyDILDOMYbNqcHLP95VKN4vm",
+     "name": "03_115國中英語3上主題式測驗卷_L3_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3a-l4",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "Lesson 4",
+   "title": "",
+   "label": "Lesson 4",
+   "order": 5,
+   "textbook": {
+    "id": "1mHbVZpD4yZYsZLpPCt9A7nUQS0ImF7SE",
+    "name": "05-3上-L4p63-80_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1rZ_v-6LBCUlwAdgV_BmVcamLN3A2S3Ak",
+     "name": "09_115國中英語3上課次段考卷第9回_L4_(教用).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1yWhAoFJ2qSR1MavNTYTbJoUSTjob9nyj",
+     "name": "04_115國中英語3上主題式測驗卷_L4_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3a-r2",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "Review 2",
+   "title": "",
+   "label": "Review 2",
+   "order": 6,
+   "textbook": {
+    "id": "1KpOIteQdrN2sPUwWyBAALxlo4axuDGqc",
+    "name": "06-3上-R2p81-88_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1TDl77Iln9B7hS4o6aZo0idW-Va0tShB2",
+     "name": "11_115國中英語3上課次段考卷第11回_R2_(教用).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3a-l5",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "Lesson 5",
+   "title": "",
+   "label": "Lesson 5",
+   "order": 7,
+   "textbook": {
+    "id": "13qi81_kk0LpbJ3F3LEHUJyg7tncGRsut",
+    "name": "07-3上-L5_p89-104_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ZTbisxRTsYtK5_GOYILOMNWL6zp0QhpN",
+     "name": "13_115國中英語3上課次段考卷第13回_L5_(教用).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1b3GB23E6W_NkQ4M4Qz3-rEKo2Uuj7i14",
+     "name": "05_115國中英語3上主題式測驗卷_L5_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3a-l6",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "Lesson 6",
+   "title": "",
+   "label": "Lesson 6",
+   "order": 8,
+   "textbook": {
+    "id": "1rAHe3qFZJP5T_zBn2Y9GBhPAHraW5vN3",
+    "name": "08-3上-L6_p105-122_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1qG7qIwf0nvvEGms4ZKgr-u1RLoKauQTF",
+     "name": "15_115國中英語3上課次段考卷第15回_L6_(教用).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    },
+    {
+     "id": "1nKeVJtcdlTABj5L4lPfPmppdno3ht4Xm",
+     "name": "06_115國中英語3上主題式測驗卷_L6_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3a-r3",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "Review 3",
+   "title": "",
+   "label": "Review 3",
+   "order": 9,
+   "textbook": {
+    "id": "1rG72fpXJqP_5GRke2shWp_27OXwcx0AL",
+    "name": "09-3上-R3-p123-134_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1khBUNPA78mVLnp4MWHrdmNPH9EjKRphz",
+     "name": "17_115國中英語3上課次段考卷第17回_R3_(教用).pdf",
+     "series": "課次段考卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1b-gr",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "Get Ready",
+   "title": "",
+   "label": "Get Ready",
+   "order": 1,
+   "textbook": {
+    "id": "15gmvpI4g8XJ9D9owVquSOPoU8fDcqAfN",
+    "name": "01_115國中英語1下課本_GR_(學).pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "en-1b-l1",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "Lesson 1",
+   "title": "",
+   "label": "Lesson 1",
+   "order": 2,
+   "textbook": {
+    "id": "1oxOxDbd8g8tr7o3axLgTKIQ7o7QWVSn1",
+    "name": "02_115國中英語1下課本_L1_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1w0hIyALxR-MznHD6KaT17oA8H9H6H4JC",
+     "name": "01_114國中英語1下課次段考卷第1回_L1_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "1BS_-AbJB3kA7YgegMK31ebLIJ_WDq1YL",
+     "name": "01_114國中英語1下主題式測驗卷_L1_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1b-l2",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "Lesson 2",
+   "title": "",
+   "label": "Lesson 2",
+   "order": 3,
+   "textbook": {
+    "id": "1pmqwNwXJ7Hm5JIu2O0fWmoHZSTHRsnBn",
+    "name": "03_115國中英語1下課本_L2_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1pDMsCrI7119oCvOex_WAe5i2V_uRDKfH",
+     "name": "03_114國中英語1下課次段考卷第3回_L2_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "11AZ72AbSjp4K560OUoMQw313penu79Iq",
+     "name": "02_114國中英語1下主題式測驗卷_L2_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1b-r1",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "Review 1",
+   "title": "",
+   "label": "Review 1",
+   "order": 4,
+   "textbook": {
+    "id": "1mSX1GjnUhETWEl4dJxx3Od3JM8tk2ufC",
+    "name": "04_115國中英語1下課本_R1_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1kwN_WTV7FrqRBwd0F2cm0fzurSh-LLsH",
+     "name": "05_114國中英語1下課次段考卷第5回_R1_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1b-l3",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "Lesson 3",
+   "title": "",
+   "label": "Lesson 3",
+   "order": 5,
+   "textbook": {
+    "id": "135cYnImc6h0tZNaoL4tHX36CXFcYFqfk",
+    "name": "05_115國中英語1下課本_L3_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "10dM2KVIJVOWTm7fg212x0Z8uRuqbjrE2",
+     "name": "07_114國中英語1下課次段考卷第7回_L3_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "1Kn6MoaG3GV18ce7oWGxFZ6fbA6XGxATP",
+     "name": "03_114國中英語1下主題式測驗卷_L3_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1b-l4",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "Lesson 4",
+   "title": "",
+   "label": "Lesson 4",
+   "order": 6,
+   "textbook": {
+    "id": "1IiWdK3EYdBgL5_nu4VZqoccdUAyfWYcH",
+    "name": "06_115國中英語1下課本_L4_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1lRn1_WIsOwjVDf5SyURTfM2o4azvrxg2",
+     "name": "09_114國中英語1下課次段考卷第9回_L4_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "1auci8s_VV7-yutu_v_U5EAGBw56cQcWD",
+     "name": "04_114國中英語1下主題式測驗卷_L4_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1b-r2",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "Review 2",
+   "title": "",
+   "label": "Review 2",
+   "order": 7,
+   "textbook": {
+    "id": "1OPqYiV542SFtD9cckl0FvBMDtdZ4bpIx",
+    "name": "07_115國中英語1下課本_R2_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1SEqCyGPIZ0x7hR8XjWwm6O4IHOalttId",
+     "name": "11_114國中英語1下課次段考卷第11回_R2_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1b-l5",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "Lesson 5",
+   "title": "",
+   "label": "Lesson 5",
+   "order": 8,
+   "textbook": {
+    "id": "1paXS8Qi_fhk63VNzDG0FkUmW9AUp9qpX",
+    "name": "08_115國中英語1下課本_L5_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1D9727rTz6SrwIYP77kq87jANbXuqTtwx",
+     "name": "13_114國中英語1下課次段考卷第13回_L5_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "1o5AJPMiMuZTwjOr9LOBfYApEOHOYaoUB",
+     "name": "05_114國中英語1下主題式測驗卷_L5_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1b-l6",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "Lesson 6",
+   "title": "",
+   "label": "Lesson 6",
+   "order": 9,
+   "textbook": {
+    "id": "1LA2xd8DCM3d-qYjm7jUd81vK3fEI2G1V",
+    "name": "09_115國中英語1下課本_L6_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1RnCjTT9RFbGH619gGsufTg0lwR0lSL8K",
+     "name": "15_114國中英語1下課次段考卷第15回_L6_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "1S-6CpoeBtCpPN4iSmR8ZUPgl_IDKrBOZ",
+     "name": "06_114國中英語1下主題式測驗卷_L6_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-1b-r3",
+   "subject": "英文",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "Review 3",
+   "title": "",
+   "label": "Review 3",
+   "order": 10,
+   "textbook": {
+    "id": "1m5zjhpTTJ-sntavTElfJ6Bud8Vwi63P6",
+    "name": "10_115國中英語1下課本_R3_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1Qpd99Vc0ZfmAoPhbwyD20JUvq9VAViZI",
+     "name": "17_114國中英語1下課次段考卷第17回_R3_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2b-l1",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "Lesson 1",
+   "title": "",
+   "label": "Lesson 1",
+   "order": 1,
+   "textbook": {
+    "id": "1-l13ZFosFIj1UiIckuz2JS6u8hBEBEVD",
+    "name": "01_115國中英語2下課本_L1_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "11NGlM0uU8_qhYOKxNYq6zwz_R91NUM-A",
+     "name": "01_114國中英語2下課次段考卷第1回_L1_(教).docx",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "17-1TpMhp0mP6j3IvJ5qvVLfNA_42pI-B",
+     "name": "01_114國中英語2下主題式測驗卷_L1_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2b-l2",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "Lesson 2",
+   "title": "",
+   "label": "Lesson 2",
+   "order": 2,
+   "textbook": {
+    "id": "1mMhliL47M-nSgocqLC_OwoTbQW9lG3XC",
+    "name": "02_115國中英語2下課本_L2_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1njItRuV3SECRaAHxwMAtnlH_ovjMJKzW",
+     "name": "03_114國中英語2下課次段考卷第3回_L2_(教).docx",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "1-0EyHB3POd4LHIQPSsKnlFe6LyDlSbxU",
+     "name": "02_114國中英語2下主題式測驗卷_L2_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2b-r1",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "Review 1",
+   "title": "",
+   "label": "Review 1",
+   "order": 3,
+   "textbook": {
+    "id": "1z6RBd-K4yocvnofsVTzlvKxXqwJKe_N9",
+    "name": "03_115國中英語2下課本_R1_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1SfvP23XWztuz1oDJ6tt0eYkRaeVh-pU1",
+     "name": "05_114國中英語2下課次段考卷第5回_R1_(教).docx",
+     "series": "課次段考卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2b-l3",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "Lesson 3",
+   "title": "",
+   "label": "Lesson 3",
+   "order": 4,
+   "textbook": {
+    "id": "1kOi4Uoaaw4B84HVkJcvHWQHUO111N6pF",
+    "name": "04_115國中英語2下課本_L3_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1HlYhvmHejSmrJiRorNLfOkFXQygsBJjp",
+     "name": "07_114國中英語2下課次段考卷第7回_L3_(教).docx",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "1rFLOkxM9M2CP1Ki0bmvqt6Bv9H2lZm_i",
+     "name": "03_114國中英語2下主題式測驗卷_L3_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2b-l4",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "Lesson 4",
+   "title": "",
+   "label": "Lesson 4",
+   "order": 5,
+   "textbook": {
+    "id": "1G43XpK3Ay2Qsy7ZHFHACTS-Z1yfbbI6S",
+    "name": "05_115國中英語2下課本_L4_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ueRuzUL_W7U8oi6TyhKiFw9c-cWLI7U2",
+     "name": "09_114國中英語2下課次段考卷第9回_L4_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "1ujtnuyiNMIFmBUGgOVT-zatO1ulQAFt8",
+     "name": "04_114國中英語2下主題式測驗卷_L4_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2b-r2",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "Review 2",
+   "title": "",
+   "label": "Review 2",
+   "order": 6,
+   "textbook": {
+    "id": "17wpwg44bgiqcBvROeunylLyclgAZK1zc",
+    "name": "06_115國中英語2下課本_R2_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "15fqLJLnKRS1s-gf7iK2wmJPeOFaawb8o",
+     "name": "11_114國中英語2下課次段考卷第11回_R2_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2b-l5",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "Lesson 5",
+   "title": "",
+   "label": "Lesson 5",
+   "order": 7,
+   "textbook": {
+    "id": "1CiJaZ5IBowD89Ukpzhrb_entwNoOLvqz",
+    "name": "07_115國中英語2下課本_L5_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1tGH9ULb0hmPR97zzxohZCkDO_leo-xsT",
+     "name": "13_114國中英語2下課次段考卷第13回_L5_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "1fBab1QRA4aZ0pf6UVJrKjasi0d04X1zW",
+     "name": "05_114國中英語2下主題式測驗卷_L5_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2b-l6",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "Lesson 6",
+   "title": "",
+   "label": "Lesson 6",
+   "order": 8,
+   "textbook": {
+    "id": "1d-6D0CFQU4mWVZ0q0mkXEhenf42IfGE3",
+    "name": "08_115國中英語2下課本_L6_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1mI1qxi0Ifevk9E-vbAQTEtfv9cEfMbWr",
+     "name": "15_114國中英語2下課次段考卷第15回_L6_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "15jof7WfPrkrBui4kzWbtnaojg-gKqZI5",
+     "name": "06_114國中英語2下主題式測驗卷_L6_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-2b-r3",
+   "subject": "英文",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "Review 3",
+   "title": "",
+   "label": "Review 3",
+   "order": 9,
+   "textbook": {
+    "id": "1Gw5tieXJUeG4xFXU4yNOEylQDQwZfXlN",
+    "name": "09_115國中英語2下課本_R3_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "13M1kAEwfRna8iiI163bNnPdu9e36Y9Wu",
+     "name": "17_114國中英語2下課次段考卷第17回_R3_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3b-l1",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "Lesson 1",
+   "title": "",
+   "label": "Lesson 1",
+   "order": 1,
+   "textbook": {
+    "id": "1WjzmlOE3l-ODz7Er0q4jrzMAGCk8SVsr",
+    "name": "01-3下-L1p01-18_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1fLmisdr-r1M3M0XGkeONvFJzeAhiT_nh",
+     "name": "01_114國中英語3下課次段考卷第1回_L1_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "1ek7BWgtQYJne5j4Hblw4Ibb0WeJLccwJ",
+     "name": "01_114國中英語3下主題式測驗卷_L1_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3b-l2",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "Lesson 2",
+   "title": "",
+   "label": "Lesson 2",
+   "order": 2,
+   "textbook": {
+    "id": "1gHhLYW5Geo5lqmeKk_DgI9P_wZppoZAk",
+    "name": "02-3下-L2 p19-36_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1EZL_fH8z7fuYu3qgm1Ul5UXknp5OqOFn",
+     "name": "03_114國中英語3下課次段考卷第3回_L2_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "1sehNcnZVIzo4g-Gjm5oS2bV7se2ufVjA",
+     "name": "02_114國中英語3下主題式測驗卷_L2_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3b-l3",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "Lesson 3",
+   "title": "",
+   "label": "Lesson 3",
+   "order": 3,
+   "textbook": {
+    "id": "1DzGG8RYchcefywL35ZlX9I6-0bGHBzs2",
+    "name": "03-3下-L3p37-52_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1bDV9LWCZWS-N6GXc-zkCej2H7xDAm4-l",
+     "name": "07_114國中英語3下課次段考卷第7回_L3_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "1vaBQLSdKgaLNA3RDKYtRa6E4QKDY-qK8",
+     "name": "03_114國中英語3下主題式測驗卷_L3_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3b-l4",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "Lesson 4",
+   "title": "",
+   "label": "Lesson 4",
+   "order": 4,
+   "textbook": {
+    "id": "1Ea3aPfkv1obT-s3mzrqedUPCxng-KI-l",
+    "name": "04-3下-L4p53-66_學.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1e-XB0Em5Aozf6LKj0YJThEREiNOoIMwK",
+     "name": "09_114國中英語3下課次段考卷第9回_L4_(教).pdf",
+     "series": "課次段考卷",
+     "year": 114
+    },
+    {
+     "id": "1hjW1H5yJRdRnx0Y6pnhqoUkPMrZXwDgO",
+     "name": "04_114國中英語3下主題式測驗卷_L4_(教).pdf",
+     "series": "主題式測驗卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "en-3b-grammar",
+   "subject": "英文",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "Grammar Review",
+   "title": "",
+   "label": "Grammar Review",
+   "order": 5,
+   "textbook": {
+    "id": "13Tn1mgdM-kSU8nEAVFVs6JdQmn94Ij2K",
+    "name": "05-3下-Grammar Review-p67-80_學.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "ma-1a-u1-1",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "1-1",
+   "title": "負數與數線",
+   "label": "1-1 負數與數線",
+   "order": 1,
+   "textbook": {
+    "id": "1gsMvWSFd4BrDYhVfIk2pQxErneSaNFGE",
+    "name": "01_115國中數學1上課本_1-1_負數與數線(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1k7m9Wp5B_mlfegV6s1H_NCQxoHvKrLMy",
+     "name": "01_115國中數學1上實力評量_1-1_負數與數線(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1RXKnkFQSoL7VIm9coTAutdMQ1hfWJbNp",
+     "name": "01_115國中數學1上加強演練_1-1_負數與數線(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1a-u1-2",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "1-2",
+   "title": "整數的加減",
+   "label": "1-2 整數的加減",
+   "order": 2,
+   "textbook": {
+    "id": "1Glvy1DdcQZ91H2DP0fZycCIczdIK19e_",
+    "name": "02_115國中數學1上課本_1-2_整數的加減(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1LeAxPZQob3fWGBn0ehMw_avaFcnok8cS",
+     "name": "02_115國中數學1上實力評量_1-2_整數的加減(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1qIl3M30ePu_4d1rtIwv5lVWH_rcfKr09",
+     "name": "02_115國中數學1上加強演練_1-2_整數的加減(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1a-u1-3",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "1-3",
+   "title": "整數的整除與四則運算",
+   "label": "1-3 整數的整除與四則運算",
+   "order": 3,
+   "textbook": {
+    "id": "1R5dI6i1fx8c6TXeH_o_kD60w2T6tvqx2",
+    "name": "03_115國中數學1上課本_1-3_整數的整除與四則運算(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1-Me05Q0hXQ2Em-fciN3CIX2EJHyYig3I",
+     "name": "03_115國中數學1上實力評量_1-3_整數的乘除與四則運算(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1hSc2oQ5I_v-0mIHTmYE3jAkJzRmC7MyL",
+     "name": "03_115國中數學1上加強演練_1-3_整數的乘除與四則運算(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1a-u1-4",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "1-4",
+   "title": "指數記法與科學記號",
+   "label": "1-4 指數記法與科學記號",
+   "order": 4,
+   "textbook": {
+    "id": "1H5osY10iJ5cAb6kNOoCXGgKPrYqDNb1E",
+    "name": "04_115國中數學1上課本_1-4_指數記法與科學記號(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1EicJHFwjeNLuNh6KZgOrxqmaPZUx80bC",
+     "name": "04_115國中數學1上實力評量_1-4_指數記法與科學記號(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1qozi1ikAx3ucWguYIr5zRyTGcmBErsv_",
+     "name": "04_115國中數學1上加強演練_1-4_指數記法與科學記號(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1a-u2-1",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "2-1",
+   "title": "因數與倍數",
+   "label": "2-1 因數與倍數",
+   "order": 6,
+   "textbook": {
+    "id": "1QZZ1MaUlTZICFNQ_xJXalh3ncxYit0gt",
+    "name": "06_115國中數學1上課本_2-1_因數與倍數(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1Z3SsDE72VLVc2MxN5TrJWdI72gLLj84x",
+     "name": "05_115國中數學1上實力評量_2-1_因數與倍數(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "12zY667sUJrgV4IP37UEOPO_qQrlWTUh-",
+     "name": "05_115國中數學1上加強演練_2-1_因數與倍數(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1a-u2-2",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "2-2",
+   "title": "最大公因數與最小公倍數",
+   "label": "2-2 最大公因數與最小公倍數",
+   "order": 7,
+   "textbook": {
+    "id": "1VdAYj1-aeRjFLB0o5LyBwG0Y7LY10lV2",
+    "name": "07_115國中數學1上課本_2-2_最大公因數與最小公倍數(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1NX_VjWI8QVcTNQiRDua7fo3AlQWHzDNA",
+     "name": "06_115國中數學1上實力評量_2-2_最大公因數與最小公倍數(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "15CTNHdF341b_CxneXshhOgXWuaIp30uR",
+     "name": "06_115國中數學1上加強演練_2-2_最大公因數與最小公倍數(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1a-u2-3",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "2-3",
+   "title": "分數的四則運算",
+   "label": "2-3 分數的四則運算",
+   "order": 8,
+   "textbook": {
+    "id": "1o5wM8PABurzLTNL6-UtgGkPEFUYCtivt",
+    "name": "08_115國中數學1上課本_2-3_分數的四則運算(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1NMIDlbhsZD7PWaarqxEBt6SV779KFGWn",
+     "name": "07_115國中數學1上實力評量_2-3_分數的四則運算(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1mfJTLp7wK5BNU476g6_Etj1WMHeEyFmV",
+     "name": "07_115國中數學1上加強演練_2-3_分數的四則運算(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1a-u2-4",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "2-4",
+   "title": "指數律",
+   "label": "2-4 指數律",
+   "order": 9,
+   "textbook": {
+    "id": "1UPHRsfCbCnykbswN3IBGap6IVbfoZDla",
+    "name": "09_115國中數學1上課本_2-4_指數律(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1CunYMHys3N1uHQ5DKA2llMex8OrQIbvF",
+     "name": "08_115國中數學1上實力評量_2-4_指數律(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1dQEoz-R-nuvrxXmQtcGU3Rf3JZymfPD-",
+     "name": "08_115國中數學1上加強演練_2-4_指數律(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1a-u3-1",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "3-1",
+   "title": "代數式的化簡",
+   "label": "3-1 代數式的化簡",
+   "order": 11,
+   "textbook": {
+    "id": "1pYZGytS0hQ-_7lrV5OeruaD7ZcQaWs7L",
+    "name": "11_115國中數學1上課本_3-1_代數式的化簡(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1I8_g-Fn8_5idSP8rjyb-UHzM3Gtk3a-w",
+     "name": "09_115國中數學1上實力評量_3-1_代數式的化簡(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "18muqCCMfkkyltuGJYy8QF-D51EdMt9oA",
+     "name": "09_115國中數學1上加強演練_3-1_代數式的化簡(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1a-u3-2",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "3-2",
+   "title": "一元一次方程式",
+   "label": "3-2 一元一次方程式",
+   "order": 12,
+   "textbook": {
+    "id": "1YgwP-ZZxg9Xenc_GChbYrVshlPNG2bqw",
+    "name": "12_115國中數學1上課本_3-2_一元一次方程式(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "16xV5gmjnniv7frSxg2JXbJa_mJSD38RP",
+     "name": "10_115國中數學1上實力評量_3-2_一元一次方程式(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1u6h84tq8EdOQ-7IgKwTt1WW9vs6tx7k6",
+     "name": "10_115國中數學1上加強演練_3-2_一元一次方程式(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1a-u3-3",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "3-3",
+   "title": "應用問題",
+   "label": "3-3 應用問題",
+   "order": 13,
+   "textbook": {
+    "id": "1idMOw4shYxS-5BMVNZpmpX9484CjXtzn",
+    "name": "13_115國中數學1上課本_3-3_應用問題(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ZhVG5iJ4eshDwA0kQOofGDbpFBSpBkkQ",
+     "name": "11_115國中數學1上實力評量_3-3_應用問題(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1lbce78l4Z-RMv0dx0H0CElaZi2YcGRxu",
+     "name": "11_115國中數學1上加強演練_3-3_應用問題(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2a-u1-1",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "1-1",
+   "title": "乘法公式",
+   "label": "1-1 乘法公式",
+   "order": 1,
+   "textbook": {
+    "id": "10RA4Od4k4zajHY3NVSNVCH1kKRUlru9m",
+    "name": "01_115國中數學2上課本_1-1_乘法公式(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "122cHT3IIEgqhuZE2Qx7C4DlQ-Rp-yWZQ",
+     "name": "01_115國中數學2上實力評量_1-1_乘法公式(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1aSyUMQQY3E0k3RbRlPyHr6AmUqF7quVW",
+     "name": "01_115國中數學2上加強演練_1-1_乘法公式(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2a-u1-2",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "1-2",
+   "title": "多項式與其加減運算",
+   "label": "1-2 多項式與其加減運算",
+   "order": 2,
+   "textbook": {
+    "id": "1mH4H4ZoBkvVE-4NGlnMqhLmIpntq2VCF",
+    "name": "02_115國中數學2上課本_1-2_多項式與其加減運算(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1RE_L3jpK1DKFKH5qYTti-UW9nowH_mgM",
+     "name": "02_115國中數學2上實力評量_1-2_多項式與其加減運算(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1YCBS-XvnJQjcPR4CnSk15dGgiz8Yr4Lb",
+     "name": "02_115國中數學2上加強演練_1-2_多項式與其加減運算(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2a-u1-3",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "1-3",
+   "title": "多項式的乘除運算",
+   "label": "1-3 多項式的乘除運算",
+   "order": 3,
+   "textbook": {
+    "id": "1-6-oEreKOIDAlUpoUaQ4KEaCZFIuGZzl",
+    "name": "03_115國中數學2上課本_1-3_多項式的乘除運算(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1LrVzcczozqfaTqCl3T4EmPBRaAI5cyOM",
+     "name": "03_115國中數學2上實力評量_1-3_多項式的乘除運算(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1btGGQSzINbElyHiWcsDkeWMgdXkbiSgs",
+     "name": "03_115國中數學2上加強演練_1-3_多項式的乘除運算(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2a-u2-1",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "2-1",
+   "title": "平方根與近似值",
+   "label": "2-1 平方根與近似值",
+   "order": 5,
+   "textbook": {
+    "id": "1dwqn4LICWFLqozZFum2XDocymXdQU3jn",
+    "name": "05_115國中數學2上課本_2-1_平方根與近似值(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1JbqWUsvksy4JNalln8R1VO1PQ7hEtYz8",
+     "name": "04_115國中數學2上實力評量_2-1_平方根與近似值(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1RIFMZSLOXWeqqghzoBlARfz9VeCSkB8P",
+     "name": "04_115國中數學2上加強演練_2-1_平方根與近似值(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2a-u2-2",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "2-2",
+   "title": "根式的運算",
+   "label": "2-2 根式的運算",
+   "order": 6,
+   "textbook": {
+    "id": "1LcRIQ1DL4WRfmDMAfDqGrz7Vksgn7Zkr",
+    "name": "06_115國中數學2上課本_2-2_根式的運算(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1GLroW93s-WXMrMLD8mnrTx6v0c1nsc-6",
+     "name": "05_115國中數學2上實力評量_2-2_根式的運算(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1f4LEQYn_H5Czl_kZHjHSb41RmsbxhRMM",
+     "name": "05_115國中數學2上加強演練_2-2_根式的運算(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2a-u2-3",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "2-3",
+   "title": "畢氏定理",
+   "label": "2-3 畢氏定理",
+   "order": 7,
+   "textbook": {
+    "id": "1SdZYCwR5hbCxonn6MsByXjaAWvC_mtzc",
+    "name": "07_115國中數學2上課本_2-3_畢氏定理(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1FValsfAyJi1J6Tv-Evhp7QYcg_3DgSJ3",
+     "name": "06_115國中數學2上實力評量_2-3_畢氏定理(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1gFbL-KgxuB0JFBsdEbmY-kMkDkn6xSIa",
+     "name": "06_115國中數學2上加強演練_2-3_畢氏定理(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2a-u3-1",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "3-1",
+   "title": "利用提公因式與乘法公式做因式分解",
+   "label": "3-1 利用提公因式與乘法公式做因式分解",
+   "order": 9,
+   "textbook": {
+    "id": "1wPfRByBrHRB1agJ3iPHEi4ByMz8omL5H",
+    "name": "09_115國中數學2上課本_3-1_利用提公因式與乘法公式做因式分解(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1Aa7SVerY1jlsqoep_cxi7bVVb35yod5-",
+     "name": "07_115國中數學2上實力評量_3-1_利用提公因式與乘法公式做因式分解(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "18-OxWQaEgkXZwpZ4oVPY4u2Tsc96adPY",
+     "name": "07_115國中數學2上加強演練_3-1_利用提公因式與乘法公式做因式分解(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2a-u3-2",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "3-2",
+   "title": "利用十字交乘法做因式分解",
+   "label": "3-2 利用十字交乘法做因式分解",
+   "order": 10,
+   "textbook": {
+    "id": "1GJN_VOBYRY7Wy4b2dyyTR3frc7piVdbc",
+    "name": "10_115國中數學2上課本_3-2_利用十字交乘法做因式分解(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "13qaDWaZKq6P2W9Et3_hg78ZXP03LnOpx",
+     "name": "08_115國中數學2上實力評量_3-2_利用十字交乘法做因式分解(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "13OveEOlHmcE_kxyph4eK7aTTAJP6F1W_",
+     "name": "08_115國中數學2上加強演練_3-2_利用十字交乘法做因式分解(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2a-u4-1",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "4-1",
+   "title": "因式分解解一元二次方程式",
+   "label": "4-1 因式分解解一元二次方程式",
+   "order": 12,
+   "textbook": {
+    "id": "1DuSIcAme7DWPSd6YgOYalFjS8KZMz7n9",
+    "name": "12_115國中數學2上課本_4-1_因式分解解一元二次方程式(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1-1_w11JkE7sqMzy_VOs6gayd6-Dor7Rx",
+     "name": "09_115國中數學2上實力評量_4-1_因式分解解一元二次方程式(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1OF_FkbXmdGybaod7p8cfIt40FyT8oMTf",
+     "name": "09_115國中數學2上加強演練_4-1_因式分解解一元二次方程式(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2a-u4-2",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "4-2",
+   "title": "配方法與公式解",
+   "label": "4-2 配方法與公式解",
+   "order": 13,
+   "textbook": {
+    "id": "1g4ebQhE9UOhoHdq-XKR15zrf830kf_1v",
+    "name": "13_115國中數學2上課本_4-2_配方法與公式解(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1FfgI60wSSO6ih6L4u37ZImIy199M-bYr",
+     "name": "10_115國中數學2上實力評量_4-2_配方法與公式解(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1wYZI1hRV5LgiTCxzv1qVChWqc-OQcTNm",
+     "name": "10_115國中數學2上加強演練_4-2_配方法與公式解(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2a-u4-3",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "4-3",
+   "title": "應用問題",
+   "label": "4-3 應用問題",
+   "order": 14,
+   "textbook": {
+    "id": "1nZROJszmgh7kxt_87DbHyJdNu4T55RyA",
+    "name": "14_115國中數學2上課本_4-3_應用問題(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ZdnO6UZRhpm_FkO409tFca8kKgk4ApcC",
+     "name": "11_115國中數學2上實力評量_4-3_應用問題(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1kV75s9rhvc-AqPHnhiLgvVjJXV060gAm",
+     "name": "11_115國中數學2上加強演練_4-3_應用問題(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2a-u5-1",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "5-1",
+   "title": "資料整理與統計圖表",
+   "label": "5-1 資料整理與統計圖表",
+   "order": 16,
+   "textbook": {
+    "id": "1cki9CYQod1-M5b_n3ytytMFibpD1GDsB",
+    "name": "16_115國中數學2上課本_5-1_資料整理與統計圖表(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1fNqvAilFS238lQaBFo9ay6QsjaMZiDmG",
+     "name": "12_115國中數學2上實力評量_5-1_資料整理與統計圖表(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1nSYx_3GDjuogpcfDEzkJFiUoBrJTlLf2",
+     "name": "12_115國中數學2上加強演練_5-1_資料整理與統計圖表(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-3a-u1-1",
+   "subject": "數學",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "1-1",
+   "title": "連比例",
+   "label": "1-1 連比例",
+   "order": 1,
+   "textbook": {
+    "id": "1NC5Pzx_oRG5haLvNvezIroMCXJLbf5Tx",
+    "name": "01_115國中數學3上課本_1-1 連比例(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1HolHuNx-ZskDtQf8ldvcuFTmCgGXmel_",
+     "name": "01_115國中數學3上實力評量_1-1_連比例(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "12MvkoPtQezj8syFtWc2dsrnJqtlsdhtI",
+     "name": "01_115國中數學3上加強演練_1-1_連比例(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-3a-u1-2",
+   "subject": "數學",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "1-2",
+   "title": "比例線段",
+   "label": "1-2 比例線段",
+   "order": 2,
+   "textbook": {
+    "id": "1wK7PPpKwYjKVAWzOhX_96a3vIF6Ow8xg",
+    "name": "02_115國中數學3上課本_1-2 比例線段(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "18Rco_Xl0hlzCvahyeMSHwtbMhT8VfcdA",
+     "name": "02_115國中數學3上實力評量_1-2_比例線段(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1FBl3OeqeEHXjzqKPGYsi3mjeCygwCL5O",
+     "name": "02_115國中數學3上加強演練_1-2_比例線段(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-3a-u1-3",
+   "subject": "數學",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "1-3",
+   "title": "縮放與相似",
+   "label": "1-3 縮放與相似",
+   "order": 3,
+   "textbook": {
+    "id": "1KA_rXMwvAov7phx_ntbIP2KlXNmtDEJh",
+    "name": "03_115國中數學3上課本_1-3 縮放與相似(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1fOp6Yqvxwi3WrZYSYCs3BlmX9rt3L_d2",
+     "name": "03_115國中數學3上實力評量_1-3_縮放與相似(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1AO9zVmh-uBvg41vUrCEhcNIJSWGpmIEZ",
+     "name": "03_115國中數學3上加強演練_1-3_縮放與相似(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-3a-u1-4",
+   "subject": "數學",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "1-4",
+   "title": "相似三角形的應用",
+   "label": "1-4 相似三角形的應用",
+   "order": 4,
+   "textbook": {
+    "id": "1jUp1m_GVctxZ4EVa1m7dKPvqChYaoQSL",
+    "name": "04_115國中數學3上課本_1-4 相似三角形的應用(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1IBGQ9lqUXRKDhALHrN2d2yEpTrIknju5",
+     "name": "04_115國中數學3上實力評量_1-4_相似三角形的應用(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1haAKrOxH4xscnjgNXJZwD_OiW5NmdvDU",
+     "name": "04_115國中數學3上加強演練_1-4_相似三角形的應用(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-3a-u2-1",
+   "subject": "數學",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "2-1",
+   "title": "點、直線與圓之間的位置關係",
+   "label": "2-1 點、直線與圓之間的位置關係",
+   "order": 6,
+   "textbook": {
+    "id": "1Fw6_ji1ood4mE4xX2G4PIsb0MpilTnQj",
+    "name": "06_115國中數學3上課本_2-1 點、直線與圓之間的位置關係(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "11azyg3tckpZvN1ubvQdLe44B5SMDAkze",
+     "name": "05_115國中數學3上實力評量_2-1_點、直線與圓之間的位置關係(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1WAQO63tLnReqrRmrJ4kufQfPMeKqOA_Z",
+     "name": "05_115國中數學3上加強演練_2-1_點、直線與圓之間的位置關係(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-3a-u2-2",
+   "subject": "數學",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "2-2",
+   "title": "圓心角、圓周角與弧的關係",
+   "label": "2-2 圓心角、圓周角與弧的關係",
+   "order": 7,
+   "textbook": {
+    "id": "1iVuPvMT_VllMarJNSVIpwo9YGX20EnRs",
+    "name": "07_115國中數學3上課本_2-2 圓心角、圓周角與弧的關係(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1PTT7AjAT3X7i46knNQUTh0uH3ucoY4Po",
+     "name": "06_115國中數學3上實力評量_2-2_圓心角、圓周角與弧的關係(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "19_q8gKk7ClAiCbO1dwhiZPXeJl8DpGyz",
+     "name": "06_115國中數學3上加強演練_2-2_圓心角、圓周角與弧的關係(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-3a-u3-1",
+   "subject": "數學",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "3-1",
+   "title": "證明與推理",
+   "label": "3-1 證明與推理",
+   "order": 9,
+   "textbook": {
+    "id": "17AuNfg847AWrE5Jp8gl7YdEMAuxCdBln",
+    "name": "09_115國中數學3上課本_3-1 證明與推理_課本(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1LsrjvOSSfQcOzkNPT0_RwLF6mbPDB3R3",
+     "name": "07_115國中數學3上實力評量_3-1_證明與推理(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1toU20N-EmHLiKWAMVsCInvkd8WWevJrT",
+     "name": "07_115國中數學3上加強演練_3-1_證明與推理(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-3a-u3-2",
+   "subject": "數學",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "3-2",
+   "title": "三角形的外心、內心與重心",
+   "label": "3-2 三角形的外心、內心與重心",
+   "order": 10,
+   "textbook": {
+    "id": "1oA7ADTWimX6p_ZZye-GtdSK11xXY7F38",
+    "name": "10_115國中數學3上課本_3-2 三角形的外心、內心與重心(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1Ti_Sa3jzeF5ZOP-XwQPwI_VKoDilrK7m",
+     "name": "08_115國中數學3上實力評量_3-2_三角形的外心、內心與重心(教).pdf",
+     "series": "實力評量",
+     "year": 115
+    },
+    {
+     "id": "1VoOwWGoWFrgHN1THhDTGKXpMHh8tseLj",
+     "name": "08_115國中數學3上加強演練_3-2_三角形的外心、內心與重心(教).pdf",
+     "series": "加強演練",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1b-u1-1",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "1-1",
+   "title": "二元一次方程式",
+   "label": "1-1 二元一次方程式",
+   "order": 1,
+   "textbook": {
+    "id": "18oBXDwDxVtWaL4ZIkHOeFCoNWgtxIe8d",
+    "name": "01_115國中數學1下課本_1-1_二元一次方程式(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1Mu7YlNhoPhJJBk-PULRph1dffVD9G04N",
+     "name": "01_114國中數學1下實力評量_1-1_二元一次方程式(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1iZmLacIxbuBV8kgb0GHgDgmvNgrkBbvL",
+     "name": "01_114國中數學1下加強演練_1-1_二元一次方程式(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1b-u1-2",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "1-2",
+   "title": "解二元一次聯立方程式",
+   "label": "1-2 解二元一次聯立方程式",
+   "order": 2,
+   "textbook": {
+    "id": "1tzr7KieShkxPE9hl5Tb2tDtISSFJDAW1",
+    "name": "02_115國中數學1下課本_1-2_解二元一次聯立方程式(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1HiXy0vx3EypDCWs12obOnpKl9pAO20EF",
+     "name": "02_114國中數學1下實力評量_1-2_解二元一次聯立方程式(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1TzAq8oFfgfImVy_YeWkpXtcWn53mtZm1",
+     "name": "02_114國中數學1下加強演練_1-2_解二元一次聯立方程式(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1b-u1-3",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "1-3",
+   "title": "應用問題",
+   "label": "1-3 應用問題",
+   "order": 3,
+   "textbook": {
+    "id": "1cpm0MG2DxGSeBRrX7-TrMlnlYmTWd1Dj",
+    "name": "03_115國中數學1下課本_1-3_應用問題(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "13i4K5nHD5Vug1uwAmgzZRQd2I9CXOJq2",
+     "name": "03_114國中數學1下實力評量_1-3_應用問題(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1xGOg1tR4JRXVP1UO0g9Pe9TF303hUKRI",
+     "name": "03_114國中數學1下加強演練_1-3_應用問題(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1b-u2-1",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "2-1",
+   "title": "直角坐標平面",
+   "label": "2-1 直角坐標平面",
+   "order": 5,
+   "textbook": {
+    "id": "1-z2O-NapIB9hASu7hHH_6ia-j520X7X4",
+    "name": "05_115國中數學1下課本_2-1_直角坐標平面(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1PibDZTzqE3FyTfEwseDggup3gCAqrgwk",
+     "name": "04_114國中數學1下實力評量_2-1_直角坐標平面(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "13PYqLvyCokjvQhdvNgpJqgUbyvii8che",
+     "name": "04_114國中數學1下加強演練_2-1_直角坐標平面(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1b-u2-2",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "2-2",
+   "title": "二元一次方程式的圖形",
+   "label": "2-2 二元一次方程式的圖形",
+   "order": 6,
+   "textbook": {
+    "id": "1YEUwsXcmrXI27T-m6A2OnICleoFGYSGO",
+    "name": "06_115國中數學1下課本_2-2_二元一次方程式的圖形(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "18ZxRqpqpdPAAQfaV6v1YwB8StQ_X29Jj",
+     "name": "05_114國中數學1下實力評量_2-2_二元一次方程式的圖形(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "14R6TaQQFflLeSrqLMjqQKDWxB0ZTTCS_",
+     "name": "05_114國中數學1下加強演練_2-2_二元一次方程式的圖形(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1b-u3-1",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "3-1",
+   "title": "比例式",
+   "label": "3-1 比例式",
+   "order": 8,
+   "textbook": {
+    "id": "1UYno_S32Dpwk3E8BZZXh2z6erZS-GdnV",
+    "name": "08_115國中數學1下課本_3-1_比例式(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1IVLZAMYkRrKIg3Wpavke_c3fMDVXlXGt",
+     "name": "06_114國中數學1下實力評量_3-1_比例式(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1kRFsV_1Q_YDJUuHLq4-rfly71WPBwpoO",
+     "name": "06_114國中數學1下加強演練_3-1_比例式(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1b-u3-2",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "3-2",
+   "title": "正比與反比",
+   "label": "3-2 正比與反比",
+   "order": 9,
+   "textbook": {
+    "id": "1v8X34GUTfOgqYPelX7En8HuV8siXBPyh",
+    "name": "09_115國中數學1下課本_3-2_正比與反比(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1gn-bOubebog8leFTkKZ3X53VGGZHOW2o",
+     "name": "07_114國中數學1下實力評量_3-2_正比與反比(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1nU_hpf44N1rzbM8aqs9VH2sBHRKTjq-4",
+     "name": "07_114國中數學1下加強演練_3-2_正比與反比(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1b-u4-1",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "4-1",
+   "title": "認識一元一次不等式",
+   "label": "4-1 認識一元一次不等式",
+   "order": 11,
+   "textbook": {
+    "id": "1F1XH4z2W4Y6xK2pxtXu_xUXFI853-bG8",
+    "name": "11_115國中數學1下課本_4-1_認識一元一次不等式(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "19fruM7FsEJq6ONjh1QNukY8rdVuF3kCG",
+     "name": "08_114國中數學1下實力評量_4-1_認識一元一次不等式(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1mxo3YodEnRjjTTphWXtuRv4Qx_0H6j9l",
+     "name": "08_114國中數學1下加強演練_4-1_認識一元一次不等式(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1b-u4-2",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "4-2",
+   "title": "解一元一次不等式",
+   "label": "4-2 解一元一次不等式",
+   "order": 12,
+   "textbook": {
+    "id": "1zO2wz_bNdQ6q3_TQ7R-f0wiPhBWcYjwx",
+    "name": "12_115國中數學1下課本_4-2_解一元一次不等式(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1QT5FriSK5xMwdXd5zHOKZNfcsAwAddMV",
+     "name": "09_114國中數學1下實力評量_4-2_解一元一次不等式(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1KWrPA0Fvz-7gCJPpDRkAzyg86r-lJ5oQ",
+     "name": "09_114國中數學1下加強演練_4-2_解一元一次不等式(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1b-u5-1",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "5-1",
+   "title": "統計圖表與資料分析",
+   "label": "5-1 統計圖表與資料分析",
+   "order": 14,
+   "textbook": {
+    "id": "1p7pVj2_PhZx_kA75vamKMelYFyFBPHgu",
+    "name": "14_115國中數學1下課本_5-1_統計圖表與資料分析(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "15RYLfEW031LZTYdu8UJdTi3hWuPHC5r4",
+     "name": "10_114國中數學1下實力評量_5-1_統計圖表與資料分析(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1SLXS5OtsAric8uusKT4PirgFqHiSkoTk",
+     "name": "10_114國中數學1下加強演練_5-1_統計圖表與資料分析(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-1b-u6-1",
+   "subject": "數學",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "6-1",
+   "title": "垂直、線對稱與三視圖",
+   "label": "6-1 垂直、線對稱與三視圖",
+   "order": 16,
+   "textbook": {
+    "id": "1gJtNYajMiiuCFNLzHTkxYzU-IVsm8c0u",
+    "name": "16_115國中數學1下課本_6-1_垂直、線對稱與三視圖(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1CkCZIgpZTAWf8KNmekJpMH06VgXkNqdF",
+     "name": "11_114國中數學1下實力評量_6-1_垂直、線對稱與三視圖(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1ovZXRK1XuvTMuj-mnEzm2GMTrBGFvLyy",
+     "name": "11_114國中數學1下加強演練_6-1_垂直、平分與線對稱圖形(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2b-u1-1",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "1-1",
+   "title": "等差數列",
+   "label": "1-1 等差數列",
+   "order": 1,
+   "textbook": {
+    "id": "1d-WB76YI9tDECIKvKbg9os41aoBDiHuX",
+    "name": "01_115國中數學2下課本_1-1等差數列(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "17opvd_c2iGqr7Y9n43cuuU-I7rDzZqfY",
+     "name": "01_114國中數學2下實力評量_1-1_等差數列(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1cPpuSXjw0cd9RKZlU79GB4G_zDxzJTIQ",
+     "name": "01_114國中數學2下加強演練_1-1_等差數列(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2b-u1-2",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "1-2",
+   "title": "等差級數",
+   "label": "1-2 等差級數",
+   "order": 2,
+   "textbook": {
+    "id": "187hDs7kB0rApsKKb3jmcaQHi49f6YYFe",
+    "name": "02_115國中數學2下課本_1-2等差級數(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "14uN2cEgewATUTk1_AX2wDB3r7cD0NXAe",
+     "name": "02_114國中數學2下實力評量_1-2_等差級數(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1ULao8916Dgdf46tzp3ecBWXCvdCIcduh",
+     "name": "02_114國中數學2下加強演練_1-2_等差級數(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2b-u1-3",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "1-3",
+   "title": "等比數列",
+   "label": "1-3 等比數列",
+   "order": 3,
+   "textbook": {
+    "id": "10cSOWUVU7koJXHOBlu6u_yHjNV-DKC_1",
+    "name": "03_115國中數學2下課本_1-3等比數列(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "12LQBhmNwpgPGmgPvM9HB4uvtxrUNFdW3",
+     "name": "03_114國中數學2下實力評量_1-3_等比數列(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1jBCDY19EC6MSSn6A0MYIhgCbNo2gAlL_",
+     "name": "03_114國中數學2下加強演練_1-3_等比數列(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2b-u2-1",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "2-1",
+   "title": "函數與函數圖形",
+   "label": "2-1 函數與函數圖形",
+   "order": 5,
+   "textbook": {
+    "id": "1k9SU4X6qGg4iqJ_Hci8uD_b8DsvRFzYq",
+    "name": "05_115國中數學2下課本_2-1函數與函數圖形(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1CTbLHi-8_YUOBKe2nsKxtzZIupolzA39",
+     "name": "04_114國中數學2下實力評量_2-1_函數與函數圖形(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1awBNqW0rky110F1TWDgD_P0JnX2JlQrJ",
+     "name": "04_114國中數學2下加強演練_2-1_函數與函數圖形(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2b-u3-1",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "3-1",
+   "title": "三角形與多邊形的內角與外角",
+   "label": "3-1 三角形與多邊形的內角與外角",
+   "order": 7,
+   "textbook": {
+    "id": "1aIMcIYE8TIdbNEqarRY9ptQgJaYo1yAi",
+    "name": "07_115國中數學2下課本_3-1三角形與多邊形的內角與外角(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "15quxkcHwW3nVFCuxj3dbi3kvGBv731DF",
+     "name": "05_114國中數學2下實力評量_3-1_三角形與多邊形的內角與外角(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1CPbuJQD0RtI6Rbjv3V2Z6T4DUgAnZIEg",
+     "name": "05_114國中數學2下加強演練_3-1_三角形與多邊形的內角與外角(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2b-u3-2",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "3-2",
+   "title": "尺規作圖",
+   "label": "3-2 尺規作圖",
+   "order": 8,
+   "textbook": {
+    "id": "1z-yguwnn-L2LEfrvyYg0eRq99vaBqvXa",
+    "name": "08_115國中數學2下課本_3-2尺規作圖(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "196iASsM-qRi8SLid-u2Bi3VkDoIxTcbN",
+     "name": "06_114國中數學2下實力評量_3-2_尺規作圖(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1KKMySwbOEnnpD-SSSmsqQSNJMEOg57Y9",
+     "name": "06_114國中數學2下加強演練_3-2_尺規作圖(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2b-u3-3",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "3-3",
+   "title": "三角形的全等性質",
+   "label": "3-3 三角形的全等性質",
+   "order": 9,
+   "textbook": {
+    "id": "1ofBsVLrJeSpIHeps32E6sqwVrGM0w03F",
+    "name": "09_115國中數學2下課本_3-3三角形的全等性質(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "10l4NRQr927pewGm6Qq54DAQzzdbluKMi",
+     "name": "07_114國中數學2下實力評量_3-3_三角形的全等性質(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1aQnx6SnYwJT1S1CZOxawayzwxC_TaEVa",
+     "name": "07_114國中數學2下加強演練_3-3_三角形的全等性質(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2b-u3-4",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "3-4",
+   "title": "中垂線與角平分線的性質",
+   "label": "3-4 中垂線與角平分線的性質",
+   "order": 10,
+   "textbook": {
+    "id": "15fiOXGbo9Av8-gblobBSmwY4A5a9dlE4",
+    "name": "10_115國中數學2下課本_3-4中垂線與角平分線的性質(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "10ajLlBVcr_h2H9k7RpVwEziqUxifMvEJ",
+     "name": "08_114國中數學2下實力評量_3-4_中垂線與角平分線的性質(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1fqbak2Y-RaBIpA5Ko-ar3BiGtsde9Lyy",
+     "name": "08_114國中數學2下加強演練_3-4_中垂線與角平分線的性質(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2b-u3-5",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "3-5",
+   "title": "三角形的邊角關係",
+   "label": "3-5 三角形的邊角關係",
+   "order": 11,
+   "textbook": {
+    "id": "1wOeCLhxRSKvPlaodthULxb_TqdKDRFdw",
+    "name": "11_115國中數學2下課本_3-5三角形的邊角關係(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1f7I2u4V-s52Ih_ZsvJqfYCPN7FM24J9V",
+     "name": "09_114國中數學2下實力評量_3-5_三角形的邊角關係(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1IRH8aRz6q4zAHgslIN1TdGRmzy8yYeBw",
+     "name": "09_114國中數學2下加強演練_3-5_三角形的邊角關係(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2b-u4-1",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "4-1",
+   "title": "平行",
+   "label": "4-1 平行",
+   "order": 13,
+   "textbook": {
+    "id": "162eEcMNfF_AFobGZnixmWTtHiUhJagXQ",
+    "name": "13_115國中數學2下課本_4-1平行(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1I7XYmf39SQdiWMbYT3eN0uQQN1COmVWa",
+     "name": "10_114國中數學2下實力評量_4-1_平行(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1o2eBuxGAxcPYY4wHlGcO0Or-KBZsJeEc",
+     "name": "10_114國中數學2下加強演練_4-1_平行(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2b-u4-2",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "4-2",
+   "title": "平行四邊形",
+   "label": "4-2 平行四邊形",
+   "order": 14,
+   "textbook": {
+    "id": "1wX9lUXb87rBxepwRXaIhRE2LZW-P13pQ",
+    "name": "14_115國中數學2下課本_4-2平行四邊形(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1N748zLl60d39T8S4jO3YAazrrXSz4OMB",
+     "name": "11_114國中數學2下實力評量_4-2_平行四邊形(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1K8JkySFqnAZtJJmxMWtdSb2iwQQJWXys",
+     "name": "11_114國中數學2下加強演練_4-2_平行四邊形(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-2b-u4-3",
+   "subject": "數學",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "4-3",
+   "title": "特殊四邊形的性質",
+   "label": "4-3 特殊四邊形的性質",
+   "order": 15,
+   "textbook": {
+    "id": "1uMsrctGWNES_yVjIxilbedyl8rsuQ2-C",
+    "name": "15_115國中數學2下課本_4-3特殊四邊形的性質(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1bI7gIEthIaI7mo7LGIZOnIMmSpftnKxn",
+     "name": "12_114國中數學2下實力評量_4-3_特殊四邊形的性質(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1DtOjfvJtpiZ187RQBj1ZdvB0zzWiKjYg",
+     "name": "12_114國中數學2下加強演練_4-3_特殊四邊形的性質(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-3b-u1-1",
+   "subject": "數學",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "1-1",
+   "title": "二次函數的圖形與最大值、最小值",
+   "label": "1-1 二次函數的圖形與最大值、最小值",
+   "order": 1,
+   "textbook": {
+    "id": "1OEM6umzNxIbZX-pbxqpIRqDs67g57D1W",
+    "name": "01_115國中數學3下課本_1-1二次函數的圖形與最大值、最小值(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1EVzJf2bLV8h70QYSj4OmufinE9A3m7SL",
+     "name": "01_114國中數學3下實力評量_1-1主題1~主題3_二次函數的圖形(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1n78Ytor3QAYZGlA6KA9D3G0t_LTSnmSx",
+     "name": "01_114國中數學3下加強演練_1-1_二次函數的圖形與最大值、最小值(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-3b-u2-1",
+   "subject": "數學",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "2-1",
+   "title": "資料的分析",
+   "label": "2-1 資料的分析",
+   "order": 3,
+   "textbook": {
+    "id": "1aqmq1P5u9dxNF1bewexy7uMmU8ebQk3T",
+    "name": "03_115國中數學3下課本_2-1資料的分析(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "14tkRnxMnMZpqBfhyBps-UbTJhhcl4RQP",
+     "name": "03_114國中數學3下實力評量_2-1_資料的分析(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1MyAw5GSTRTr46TFJrKRlO88YYO406sYI",
+     "name": "02_114國中數學3下加強演練_2-1_資料的分析(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-3b-u2-2",
+   "subject": "數學",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "2-2",
+   "title": "機率",
+   "label": "2-2 機率",
+   "order": 4,
+   "textbook": {
+    "id": "1O2MmxdY3Du3OzkTpU39Bz3XXibqe1ic0",
+    "name": "04_115國中數學3下課本_2-2 機率(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "19oTY7I3-jLFR9UwQ1sOi6QExQq15n94n",
+     "name": "04_114國中數學3下實力評量_2-2_機率(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1OxH3ydBkHDuinL7Nweg1RlIYk8VArBlM",
+     "name": "03_114國中數學3下加強演練_2-2_機率(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "ma-3b-u3-1",
+   "subject": "數學",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "3-1",
+   "title": "空間中的線、平面與形體",
+   "label": "3-1 空間中的線、平面與形體",
+   "order": 6,
+   "textbook": {
+    "id": "1pkOxOp4rYdxjl6lBXMJ7kRe2dBf--5M-",
+    "name": "06_115國中數學3下課本_3-1 空間中的線、平面與形體(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ffICbJBXAkT4XM0e-aeVIehPhWrqIpzx",
+     "name": "05_114國中數學3下實力評量_3-1_空間中的線、平面與形體(教).pdf",
+     "series": "實力評量",
+     "year": 114
+    },
+    {
+     "id": "1SYrbebeKc057G8oLQlivq66LprKmpQNM",
+     "name": "04_114國中數學3下加強演練_3-1_空間中的線、平面與形體(教).pdf",
+     "series": "加強演練",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-1a-method",
+   "subject": "自然",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "科學方法",
+   "title": "",
+   "label": "科學方法",
+   "order": 3,
+   "textbook": {
+    "id": "1A3fFbgi8SVJLh-z5v4QNBBhx0IBOrw7b",
+    "name": "03_115國中自然1上課本_科學方法.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "sc-1a-ch1",
+   "subject": "自然",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第1章",
+   "title": "生命的特性",
+   "label": "第1章 生命的特性",
+   "order": 4,
+   "textbook": {
+    "id": "1TwfdiElXCw3VCnq4I-52pxtRQheDVI9I",
+    "name": "04_115國中自然1上課本_第1章_生命的特性.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "12xgem1le-4qht7iyqpwoJ2WkEg1e7ee5",
+     "name": "04_115國中自然1上單元課次卷_第一章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-1a-cross5",
+   "subject": "自然",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "跨科主題",
+   "title": "世界的各種大小樣貌",
+   "label": "跨科主題 世界的各種大小樣貌",
+   "order": 5,
+   "textbook": {
+    "id": "1YXOURQd15lTQeGgy95hYgBvVy-DbhMWM",
+    "name": "05_115國中自然1上課本_跨科主題_世界的各種大小樣貌.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "sc-1a-ch2",
+   "subject": "自然",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第2章",
+   "title": "養分",
+   "label": "第2章 養分",
+   "order": 6,
+   "textbook": {
+    "id": "1eTk06gRewPPtxa6DuZhbZ8z1GEsrKLxc",
+    "name": "06_115國中自然1上課本_第2章_養分.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1zmf0xnsQHiGnmx4xjJONsRgYABtzBSBk",
+     "name": "07_115國中自然1上單元課次卷_第二章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-1a-ch3",
+   "subject": "自然",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第3章",
+   "title": "生物的運輸與防禦",
+   "label": "第3章 生物的運輸與防禦",
+   "order": 7,
+   "textbook": {
+    "id": "1fDH3idcsTYLeJwbcThuLSIGihSyJPlP8",
+    "name": "07_115國中自然1上課本_第3章_生物的運輸與防禦.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1pnbt2S1VblA1AkVq8cJ27FOw9URuEH9R",
+     "name": "10_115國中自然1上單元課次卷_第三章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-1a-ch4",
+   "subject": "自然",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第4章",
+   "title": "生物的協調作用",
+   "label": "第4章 生物的協調作用",
+   "order": 8,
+   "textbook": {
+    "id": "1FaXPWP2moGTNoupMxA3B-8CloFziylKA",
+    "name": "08_115國中自然1上課本_第4章_生物的協調作用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1JhLugfchnr9YCO9BYRo6k_7kf8krEeBd",
+     "name": "13_115國中自然1上單元課次卷_第四章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-1a-ch5",
+   "subject": "自然",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": null,
+   "code": "第5章",
+   "title": "生物的恆定性",
+   "label": "第5章 生物的恆定性",
+   "order": 9,
+   "textbook": {
+    "id": "1Vk6LepxCiBHb8ka_3D0l5rvqyhIEF6BK",
+    "name": "09_115國中自然1上課本_第5章_生物的恆定性.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1qu1Zorf6YS8BAAPMTqk462w6aGYQoOtr",
+     "name": "16_115國中自然1上單元課次卷_第五章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-2a-lab",
+   "subject": "自然",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "進入實驗室",
+   "title": "",
+   "label": "進入實驗室",
+   "order": 3,
+   "textbook": {
+    "id": "1D5afieVmGvbCTUQMSjMxA7QYeorsRgIk",
+    "name": "03_115國中自然2上課本_進入實驗室_.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "sc-2a-ch1",
+   "subject": "自然",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第1章",
+   "title": "基本測量",
+   "label": "第1章 基本測量",
+   "order": 4,
+   "textbook": {
+    "id": "1cYinAqC4K1CxS5IOm36nxovf5JiPdvDX",
+    "name": "04_115國中自然2上課本_第1章_基本測量.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1hJLD14h9WCatxhAbvAV9yAdIuRSbec_K",
+     "name": "03_115國中自然2上單元課次卷_第一章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-2a-ch2",
+   "subject": "自然",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第2章",
+   "title": "物質的世界",
+   "label": "第2章 物質的世界",
+   "order": 5,
+   "textbook": {
+    "id": "1cz0Pt_N5zV61jZwgbwsnua9pXLqHbQZ0",
+    "name": "05_115國中自然2上課本_第2章_物質的世界.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1rPE1qIlHic10kXISJDUFcuy6fR_5A2I5",
+     "name": "06_115國中自然2上單元課次卷_第二章和跨科主題_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-2a-ch3",
+   "subject": "自然",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第3章",
+   "title": "波動與聲音",
+   "label": "第3章 波動與聲音",
+   "order": 6,
+   "textbook": {
+    "id": "1m2LiGpJi88EO6IOxcvI8iKcFgxZ_9WWF",
+    "name": "06_115國中自然2上課本_第3章_波動與聲音.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1GrE-LGELORGtU0uXj1APdd-1pQ3tapUE",
+     "name": "09_115國中自然2上單元課次卷_第三章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-2a-ch4",
+   "subject": "自然",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第4章",
+   "title": "光",
+   "label": "第4章 光",
+   "order": 7,
+   "textbook": {
+    "id": "1jpSaLe0ztRcbTuuTFi_XRodv6s5Rw4bM",
+    "name": "07_115國中自然2上課本_第4章_光.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1HKYQQtTS2Iq_nSzo4eZB_VyPXR9VJhva",
+     "name": "12_115國中自然2上單元課次卷_第四章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-2a-ch5",
+   "subject": "自然",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第5章",
+   "title": "溫度與熱",
+   "label": "第5章 溫度與熱",
+   "order": 8,
+   "textbook": {
+    "id": "1DsvqnrMGue1hX0G8KCFCX_RSiaiJ8-OZ",
+    "name": "08_115國中自然2上課本_第5章_溫度與熱.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1pLbkqyF2XLel1WHp0IqVlKbZEQ4d8Ef6",
+     "name": "15_115國中自然2上單元課次卷_第五章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-2a-ch6",
+   "subject": "自然",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": null,
+   "code": "第6章",
+   "title": "探索物質組成",
+   "label": "第6章 探索物質組成",
+   "order": 9,
+   "textbook": {
+    "id": "1vr9b6hKl8ynyCHKQbSvelN4mSIyCF0F4",
+    "name": "09_115國中自然2上課本_第6章_探索物質組成.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1x7PGNtVs6iy8Y0v-KpYcfhkr9lS7bEO2",
+     "name": "18_115國中自然2上單元課次卷_第六章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-3a-ch1",
+   "subject": "自然",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第1章",
+   "title": "直線運動",
+   "label": "第1章 直線運動",
+   "order": 3,
+   "textbook": {
+    "id": "13qrieHD-gGzEGdsTJRKWAHUoim5IRbRS",
+    "name": "03_115國中自然3上課本_第1章_直線運動.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1IlSoD1RCfnC8ANxzKWhFagi_m8-PQnjD",
+     "name": "03_115國中自然3上單元課次卷_第一章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-3a-ch2",
+   "subject": "自然",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第2章",
+   "title": "力與運動",
+   "label": "第2章 力與運動",
+   "order": 4,
+   "textbook": {
+    "id": "1aBPgDp_rk5VauUr4tUilwqDdlai4GhR2",
+    "name": "04_115國中自然3上課本_第2章_力與運動.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1WmLHTS8IQayJLnG5lI8Mt1wsh8gKxVV-",
+     "name": "06_115國中自然3上單元課次卷_第二章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-3a-ch3",
+   "subject": "自然",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第3章",
+   "title": "功與能",
+   "label": "第3章 功與能",
+   "order": 5,
+   "textbook": {
+    "id": "1u84SIv1hKisdnfGHOtmUbqs5MQeZCr7V",
+    "name": "05_115國中自然3上課本_第3章_功與能.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1JPPNbuBLgM6jFcuMbTUSGYoJ3fBn-dBL",
+     "name": "09_115國中自然3上單元課次卷_第三章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-3a-ch4",
+   "subject": "自然",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第4章",
+   "title": "基本的靜電現象與電路",
+   "label": "第4章 基本的靜電現象與電路",
+   "order": 6,
+   "textbook": {
+    "id": "18kVrgI4rs62vbCY0mPOFbN2C45PgFXxC",
+    "name": "06_115國中自然3上課本_第4章_基本的靜電現象與電路.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1at7ZhG82N8QVqoyrwmQpiPkcpwPP5328",
+     "name": "12_115國中自然3上單元課次卷_第四章和跨科主題_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-3a-cross7",
+   "subject": "自然",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "跨科主題",
+   "title": "能源",
+   "label": "跨科主題 能源",
+   "order": 7,
+   "textbook": {
+    "id": "1O1rhVQHWOCFfOcqVFUmWKTBcqxyV9rkd",
+    "name": "07_115國中自然3上課本_跨科主題_能源.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "sc-3a-ch5",
+   "subject": "自然",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第5章",
+   "title": "水與陸地",
+   "label": "第5章 水與陸地",
+   "order": 8,
+   "textbook": {
+    "id": "1u9SeUvVoPLfjoSnI565bbYomOR5oegUl",
+    "name": "08_115國中自然3上課本_第5章_水與陸地.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "15-5UI_Er-t2-pJTEF9Ks6TMRcY0bQvh0",
+     "name": "15_115國中自然3上單元課次卷_第五章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-3a-ch6",
+   "subject": "自然",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第6章",
+   "title": "板塊運動與地球歷史",
+   "label": "第6章 板塊運動與地球歷史",
+   "order": 9,
+   "textbook": {
+    "id": "12NUa--jQXuuGkQQVF-oFKrErosoq-LhV",
+    "name": "09_115國中自然3上課本_第6章_板塊運動與地球歷史.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1DoOqK3v-DuR7Trud_ptr8dcalAfiGyXW",
+     "name": "18_115國中自然3上單元課次卷_第六章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-3a-ch7",
+   "subject": "自然",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": null,
+   "code": "第7章",
+   "title": "運動中的天體",
+   "label": "第7章 運動中的天體",
+   "order": 10,
+   "textbook": {
+    "id": "1jb5KLUU43Z59mDM0gRshiNtuoUn6Angj",
+    "name": "10_115國中自然3上課本_第7章_運動中的天體.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1mGs0yp8DQ0t03da8g3_WTXQ4qU_T2Bxw",
+     "name": "21_115國中自然3上單元課次卷_第七章_(教).docx",
+     "series": "單元課次卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-1b-ch1",
+   "subject": "自然",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第1章",
+   "title": "生殖",
+   "label": "第1章 生殖",
+   "order": 2,
+   "textbook": {
+    "id": "1z3JiT7V_bSj26-f45VqIXxfVN9LopMeu",
+    "name": "02_115國中自然1下課本_第1章_生殖_.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "sc-1b-ch2",
+   "subject": "自然",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第2章",
+   "title": "遺傳",
+   "label": "第2章 遺傳",
+   "order": 3,
+   "textbook": {
+    "id": "10nk-YwGyMIfcILPM6nKwTJL7PlxUtFdI",
+    "name": "03_115國中自然1下課本_第2章_遺傳_.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "sc-1b-ch3",
+   "subject": "自然",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第3章",
+   "title": "地球上的生物",
+   "label": "第3章 地球上的生物",
+   "order": 4,
+   "textbook": {
+    "id": "1wqVThJXnCyFLpUZVHl6jQj8sYmLzw9Qk",
+    "name": "04_115國中自然1下課本_第3章_地球上的生物_.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "sc-1b-ch4",
+   "subject": "自然",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第4章",
+   "title": "生態系",
+   "label": "第4章 生態系",
+   "order": 5,
+   "textbook": {
+    "id": "1vR8gJZvWmZjNkayviw3hig5WYxIhBjhi",
+    "name": "05_115國中自然1下課本_第4章_生態系_.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "sc-1b-ch5",
+   "subject": "自然",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "第5章",
+   "title": "人類與環境",
+   "label": "第5章 人類與環境",
+   "order": 6,
+   "textbook": {
+    "id": "1kewktEz93II8bSsVIRu0LAObtr0R1TE1",
+    "name": "06_115國中自然1下課本_第5章_人類與環境_.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "sc-1b-cross7",
+   "subject": "自然",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": null,
+   "code": "跨科主題",
+   "title": "人、植物與環境的共存關係",
+   "label": "跨科主題 人、植物與環境的共存關係",
+   "order": 7,
+   "textbook": {
+    "id": "1Gl4guGSfouIABHnLw3PD77Jbi6vZ7Ubi",
+    "name": "07_115國中自然1下課本_跨科主題_人、植物與環境的共存關係_.pdf",
+    "year": 115
+   },
+   "exams": []
+  },
+  {
+   "unit_id": "sc-2b-ch1",
+   "subject": "自然",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第1章",
+   "title": "化學反應",
+   "label": "第1章 化學反應",
+   "order": 4,
+   "textbook": {
+    "id": "14JrHorAT3JIvZGDYAQ5qScgUnRmNheSU",
+    "name": "04_115國中自然2下課本_第1章_化學反應.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1jl2tNH8gopjdii6sjcAzpdcf9vTAD4np",
+     "name": "03_114國中自然2下單元課次卷_第1章_(教).docx",
+     "series": "單元課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-2b-ch2",
+   "subject": "自然",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第2章",
+   "title": "氧化與還原",
+   "label": "第2章 氧化與還原",
+   "order": 5,
+   "textbook": {
+    "id": "1ZlERDLvLPvApzBrANAGAtDElIkXKJH8g",
+    "name": "05_115國中自然2下課本_第2章_氧化與還原.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "11hJKRt5hctDRcjFLOvoB3dU9oP7brrOz",
+     "name": "06_114國中自然2下單元課次卷_第2章_(教).docx",
+     "series": "單元課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-2b-ch3",
+   "subject": "自然",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第3章",
+   "title": "電解質及酸鹼反應",
+   "label": "第3章 電解質及酸鹼反應",
+   "order": 6,
+   "textbook": {
+    "id": "11Bc4csW6Y9M3ELhPxfy4ikxZ8XTG_GoT",
+    "name": "06_115國中自然2下課本_第3章_電解質及酸鹼反應.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1sQ4FGKz-14jQLXZ-m6f41q3XqfoCyuim",
+     "name": "09_114國中自然2下單元課次卷_第3章_(教).docx",
+     "series": "單元課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-2b-ch4",
+   "subject": "自然",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第4章",
+   "title": "反應速率與平衡",
+   "label": "第4章 反應速率與平衡",
+   "order": 7,
+   "textbook": {
+    "id": "11PG5hWNt2pcwBZkJH401dDyoEOg9TCs5",
+    "name": "07_115國中自然2下課本_第4章_反應速率與平衡.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "19B3RETT7TOZGWjhvxh5Z-jwDSlRDfjQa",
+     "name": "12_114國中自然2下單元課次卷_第4章_(教).docx",
+     "series": "單元課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-2b-ch5",
+   "subject": "自然",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第5章",
+   "title": "有機化合物",
+   "label": "第5章 有機化合物",
+   "order": 8,
+   "textbook": {
+    "id": "1jL7MBScm9SJTnsYgde2SMRjs_AMUcJcM",
+    "name": "08_115國中自然2下課本_第5章_有機化合物.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1H3d-yeqjpK-NnAhdk8D1ZsKqe3_Dp7rv",
+     "name": "15_114國中自然2下單元課次卷_第5章_(教).docx",
+     "series": "單元課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-2b-ch6",
+   "subject": "自然",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": null,
+   "code": "第6章",
+   "title": "力與壓力",
+   "label": "第6章 力與壓力",
+   "order": 9,
+   "textbook": {
+    "id": "1dLBEyLzTkOFvJgto_iMsasdxSVhOrqDq",
+    "name": "09_115國中自然2下課本_第6章_力與壓力.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "12vHircJgnHf6g50J6bsX-wzPQU9Uq-bv",
+     "name": "18_114國中自然2下單元課次卷_第6章_(教).docx",
+     "series": "單元課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-3b-ch1",
+   "subject": "自然",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "第1章",
+   "title": "電的應用",
+   "label": "第1章 電的應用",
+   "order": 2,
+   "textbook": {
+    "id": "18wTpkrJEzo_FjtGl1bNBygXrNR7S9vqR",
+    "name": "02_115國中自然3下課本_第1章_電的應用.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1iIoKyD2NgRljFS42q9UPMZhAWeYvEwyG",
+     "name": "03_114國中自然3下單元課次卷_第1章_(教).docx",
+     "series": "單元課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-3b-ch2",
+   "subject": "自然",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "第2章",
+   "title": "電流與磁現象",
+   "label": "第2章 電流與磁現象",
+   "order": 3,
+   "textbook": {
+    "id": "19OEDstgS2xARCJ3KwJwjPpQAR1buz3C7",
+    "name": "03_115國中自然3下課本_第2章_電流與磁現象.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1G1gK3I1c1G8xUyAW6jCNjABmvtEb-fAG",
+     "name": "06_114國中自然3下單元課次卷_第2章_(教).docx",
+     "series": "單元課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-3b-ch3",
+   "subject": "自然",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "第3章",
+   "title": "千變萬化的天氣",
+   "label": "第3章 千變萬化的天氣",
+   "order": 4,
+   "textbook": {
+    "id": "1uCbKw4VBdLVcgXOhPk1njB8s-Y6qXPd0",
+    "name": "04_115國中自然3下課本_第3章_千變萬化的天氣.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1Fzum7xne2Dav8OjXQ_C8CiFPmSY8e8Dy",
+     "name": "09_114國中自然3下單元課次卷_第3章_(教).docx",
+     "series": "單元課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "sc-3b-ch4",
+   "subject": "自然",
+   "grade": "國三",
+   "semester": "下",
+   "book": "3下",
+   "part": null,
+   "code": "第4章",
+   "title": "全球氣候變遷與因應",
+   "label": "第4章 全球氣候變遷與因應",
+   "order": 5,
+   "textbook": {
+    "id": "1cQfejZzR8MS9ZqKlvFjdlbqTutIQbz_I",
+    "name": "05_115國中自然3下課本_第4章_全球氣候變遷與因應.pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1uVrVwnxP2ai4KZDVPNPADSZkJEyjo2Yc",
+     "name": "10_114國中自然3下單元課次卷_4-1_(教).docx",
+     "series": "單元課次卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-his-l1",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "歷史",
+   "code": "第1課",
+   "title": "史前文化與原住民族",
+   "label": "歷史 第1課 史前文化與原住民族",
+   "order": 2,
+   "textbook": {
+    "id": "1jH1CrT_wlHcduo-ghxtjEK8zUDv2vl8x",
+    "name": "02_115國中歷史1上課本_第1課_史前文化與原住民族(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "19j-qAtz-GTNl9rB4YgK4cISZ4y6sJ8MB",
+     "name": "01_115國中歷史1上五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-his-l2",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "歷史",
+   "code": "第2課",
+   "title": "大航海時代各方勢力在臺灣",
+   "label": "歷史 第2課 大航海時代各方勢力在臺灣",
+   "order": 3,
+   "textbook": {
+    "id": "1j04_mAWKVZZCVFdQgLAd_smtvSILrbAE",
+    "name": "03_115國中歷史1上課本_ 第2課_大航海時代各方勢力在臺灣(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1EXu4r2J_LF6VhHaQrXhk1DdEGiC35Wa1",
+     "name": "02_115國中歷史1上五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-his-l3",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "歷史",
+   "code": "第3課",
+   "title": "大航海時代臺灣原住民與外來者",
+   "label": "歷史 第3課 大航海時代臺灣原住民與外來者",
+   "order": 4,
+   "textbook": {
+    "id": "1NKpJSAH1sO3hWMjiXaURHvpwX87hZKqn",
+    "name": "04_115國中歷史1上課本_第3課_大航海時代臺灣原住民與外來者(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1UFsPastr5SC8S3faEVJ2ZT61fxP0xiSM",
+     "name": "03_115國中歷史1上五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-his-l4",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "歷史",
+   "code": "第4課",
+   "title": "清帝國時期的行政治理",
+   "label": "歷史 第4課 清帝國時期的行政治理",
+   "order": 5,
+   "textbook": {
+    "id": "1eKu3_en_-ym-MbKYz1-iwUVIRYmqA5P2",
+    "name": "05_115國中歷史1上課本_ 第4課_清帝國時期的行政治理(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1yAjE3RcWYxLAzvQdaz6nAhwUnCHEqvoS",
+     "name": "04_115國中歷史1上五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-his-l5",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "歷史",
+   "code": "第5課",
+   "title": "清帝國時期的農商發展",
+   "label": "歷史 第5課 清帝國時期的農商發展",
+   "order": 6,
+   "textbook": {
+    "id": "1sRCqugQGP33lL3Wd3DaVPWVcFIBLtY-4",
+    "name": "06_115國中歷史1上課本_第5課_清帝國時期的農商發展(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1OuTHfx4uMVJnWJU9WAt5kwDYWMfUspBa",
+     "name": "05_115國中歷史1上五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-his-l6",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "歷史",
+   "code": "第6課",
+   "title": "清帝國時期的社會與文化",
+   "label": "歷史 第6課 清帝國時期的社會與文化",
+   "order": 7,
+   "textbook": {
+    "id": "16gxPL0J3zotRXs1j-LEKEn7xJyPUbgIP",
+    "name": "07_115國中歷史1上課本_第6課_清帝國時期的社會與文化(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "12Ym36T1vzKZ-oEIATgADPFsNRIBhBhzR",
+     "name": "06_115國中歷史1上五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-geo-l1",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "地理",
+   "code": "第1課",
+   "title": "位置、地圖與座標系統",
+   "label": "地理 第1課 位置、地圖與座標系統",
+   "order": 1001,
+   "textbook": {
+    "id": "1iSasGxI_-Z0Ghs8toJNKJfNbiAhfc3s3",
+    "name": "01_115國中地理1上課本_第1課_位置、地圖與座標系統(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ugOrhNxqyf6pSyNh814Q032aigMuQS7a",
+     "name": "01_115國中地理1上五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-geo-l2",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "地理",
+   "code": "第2課",
+   "title": "位置對臺灣的影響",
+   "label": "地理 第2課 位置對臺灣的影響",
+   "order": 1002,
+   "textbook": {
+    "id": "1n4zRj2uZBKgmYLgKSD58Tx4XNpKIJWR2",
+    "name": "02_115國中地理1上課本_第2課_位置對臺灣的影響(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1OeX31iTSwQV2Xr2J9zCCfIqpS9jqFMDo",
+     "name": "02_115國中地理1上五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-geo-l3",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "地理",
+   "code": "第3課",
+   "title": "臺灣的地形",
+   "label": "地理 第3課 臺灣的地形",
+   "order": 1003,
+   "textbook": {
+    "id": "1vUIHFuwZ1EHUJUl2R_R58rUCULHfLS1R",
+    "name": "03_115國中地理1上課本_第3課_臺灣的地形(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1FpHjSND_YE_fqG47eOt2Y3tk2sKFLOs_",
+     "name": "03_115國中地理1上五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-geo-l4",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "地理",
+   "code": "第4課",
+   "title": "臺灣的海域",
+   "label": "地理 第4課 臺灣的海域",
+   "order": 1004,
+   "textbook": {
+    "id": "19E_R2GQpuCZYGE9-M3GnoyAsIZxwnWaH",
+    "name": "04_115國中地理1上課本_第4課_臺灣的海域(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1CO6wi0xwLYlkngVZybK7NA2TW9Ndo4vg",
+     "name": "04_115國中地理1上五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-geo-l5",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "地理",
+   "code": "第5課",
+   "title": "臺灣的氣候",
+   "label": "地理 第5課 臺灣的氣候",
+   "order": 1005,
+   "textbook": {
+    "id": "1vAdMsT9J5Rovu7i3dFR3j8IXiXquvoSS",
+    "name": "05_115國中地理1上課本_第5課_臺灣的氣候(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "18PRB8qepGnAJwbc8ky99wcBbnnkfHvGp",
+     "name": "05_115國中地理1上五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-geo-l6",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "地理",
+   "code": "第6課",
+   "title": "臺灣的水文",
+   "label": "地理 第6課 臺灣的水文",
+   "order": 1006,
+   "textbook": {
+    "id": "1CV7gMp43Ue5OMB8qisti1h9ZV7bC6Jzo",
+    "name": "06_115國中地理1上課本_第6課_臺灣的水文(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "18hr9TOYhfCs_Hu7HarrnGFqFZA66V4Y8",
+     "name": "06_115國中地理1上五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-civ-l1",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "公民",
+   "code": "第1課",
+   "title": "人性尊嚴與人權保障",
+   "label": "公民 第1課 人性尊嚴與人權保障",
+   "order": 2002,
+   "textbook": {
+    "id": "1iYHuNjgEfPoFuiqdO0h7hpyxut8AJ3En",
+    "name": "02_115國中公民1上課本_第1課_人性尊嚴與人權保障(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1OpWOejhXF9sh-O_dyQAxWfEQySv6Qome",
+     "name": "01_115國中公民1上五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-civ-l2",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "公民",
+   "code": "第2課",
+   "title": "性別平等",
+   "label": "公民 第2課 性別平等",
+   "order": 2003,
+   "textbook": {
+    "id": "1KOsR7qGbLQ2O1pap7vndgxeSjrx7NS0N",
+    "name": "03_115國中公民1上課本_第2課_性別平等(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1uCDTmgnLOIrqQbDgNCA6AgTNwbTj0gia",
+     "name": "02_115國中公民1上五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-civ-l3",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "公民",
+   "code": "第3課",
+   "title": "我們都是一家人",
+   "label": "公民 第3課 我們都是一家人",
+   "order": 2004,
+   "textbook": {
+    "id": "1GFmnQzqTklB9dd9hqxOo5BUw6PhJ-2K2",
+    "name": "04_115國中公民1上課本_第3課_我們都是一家人(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1fDIPWbmyIFuRCqzWOCkWZHabHE_wztgF",
+     "name": "03_115國中公民1上五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-civ-l4",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "公民",
+   "code": "第4課",
+   "title": "平權家庭",
+   "label": "公民 第4課 平權家庭",
+   "order": 2005,
+   "textbook": {
+    "id": "1igo3O8KBKqVtIxwy-aYgiHT4TtHksDD3",
+    "name": "05_115國中公民1上課本_第4課_平權家庭(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1dCGy4vk_-2ptobW4X-6B9RB3AKhMMO4-",
+     "name": "04_115國中公民1上五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-civ-l5",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "公民",
+   "code": "第5課",
+   "title": "校園生活中的公共參與",
+   "label": "公民 第5課 校園生活中的公共參與",
+   "order": 2006,
+   "textbook": {
+    "id": "13rs1hj5deUC_KPpF_u5ue_io1ce2kwg2",
+    "name": "06_115國中公民1上課本_第5課_校園生活中的公共參與(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1Gfjq757Xr7xKsq-3cyTXVdtHhNbvTeLD",
+     "name": "05_115國中公民1上五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1a-civ-l6",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "上",
+   "book": "1上",
+   "part": "公民",
+   "code": "第6課",
+   "title": "社區與部落_生活公民",
+   "label": "公民 第6課 社區與部落_生活公民",
+   "order": 2007,
+   "textbook": {
+    "id": "1LcVfRIehJYCG3E6BAPn6hvIYgl1uwtVw",
+    "name": "07_115國中公民1上課本_第6課_社區與部落_生活公民(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "12SUmhPMKod1ek0IMnOHeSP3dZp-BR94y",
+     "name": "06_115國中公民1上五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-his-l1",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "歷史",
+   "code": "第1課",
+   "title": "商周至隋唐的國家與社會",
+   "label": "歷史 第1課 商周至隋唐的國家與社會",
+   "order": 2,
+   "textbook": {
+    "id": "1JKxjwJ3aArnGlPpaU7pAJwSpacESmzgo",
+    "name": "02_115國中歷史2上課本_第1課_ 商周至隋唐的國家與社會(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1sS245uhb4HFjw-l4w_cFKRcKVhe6DUBW",
+     "name": "01_115國中歷史2上五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-his-l2",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "歷史",
+   "code": "第2課",
+   "title": "商周至隋唐的民族與文化",
+   "label": "歷史 第2課 商周至隋唐的民族與文化",
+   "order": 3,
+   "textbook": {
+    "id": "1_HUXg61Iq_fMKieOxQ87ZclcHIfEkjhh",
+    "name": "03_115國中歷史2上課本_第2課_ 商周至隋唐的民族與文化(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "11frzW2oBK8L42sXqMnM-fj8qp43Ovow-",
+     "name": "02_115國中歷史2上五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-his-l3",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "歷史",
+   "code": "第3課",
+   "title": "宋元時期的民族互動",
+   "label": "歷史 第3課 宋元時期的民族互動",
+   "order": 4,
+   "textbook": {
+    "id": "1OcFZc1QNRQz1mLn0QkAmKeVDOk3g3y6j",
+    "name": "04_115國中歷史2上課本_第3課_ 宋元時期的民族互動(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1F10uvwBOcWwRiz7QmUa5VWb9o8K1wIs-",
+     "name": "03_115國中歷史2上五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-his-l4",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "歷史",
+   "code": "第4課",
+   "title": "明清帝國與天朝體制",
+   "label": "歷史 第4課 明清帝國與天朝體制",
+   "order": 5,
+   "textbook": {
+    "id": "1MjnmTxIuAZTOnFJKMEcROA7t1vGfxUPe",
+    "name": "05_115國中歷史2上課本_第4課_ 明清帝國與天朝體制(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1KSiWFxImg9nCVGJAlSj1C9xKw5dMlLaD",
+     "name": "04_115國中歷史2上五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-his-l5",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "歷史",
+   "code": "第5課",
+   "title": "西力衝擊下的晚清變革",
+   "label": "歷史 第5課 西力衝擊下的晚清變革",
+   "order": 6,
+   "textbook": {
+    "id": "1b-ByvwtqGaGg_ppQI17kbdUAObCaI5cs",
+    "name": "06_115國中歷史2上課本_第5課_ 西力衝擊下的晚清變革(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1kbSZPONRCSj4Yp0piR7QGZLZDE9goP8w",
+     "name": "05_115國中歷史2上五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-his-l6",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "歷史",
+   "code": "第6課",
+   "title": "晚清的社會文化變遷",
+   "label": "歷史 第6課 晚清的社會文化變遷",
+   "order": 7,
+   "textbook": {
+    "id": "1uHi1pc62mbQdLkGatR-Y25x8YVd5flno",
+    "name": "07_115國中歷史2上課本_第6課_ 晚清的社會文化變遷(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1nQV0uYqAf7hZVowyukJEZNDhOj_v75e1",
+     "name": "06_115國中歷史2上五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-geo-l1",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "地理",
+   "code": "第1課",
+   "title": "中國的自然環境",
+   "label": "地理 第1課 中國的自然環境",
+   "order": 1001,
+   "textbook": {
+    "id": "1QCm8pwYEdvQFAR7HsOYrxUWBVtC4yPmt",
+    "name": "01_115國中地理2上課本_第1課_中國的自然環境(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "18ZNtqJIXbhoXl9MdUrb4sRhuRjVUw3v6",
+     "name": "01_115國中地理2上五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-geo-l2",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "地理",
+   "code": "第2課",
+   "title": "中國的人口成長與文化遷移",
+   "label": "地理 第2課 中國的人口成長與文化遷移",
+   "order": 1002,
+   "textbook": {
+    "id": "1b2LnGHt8wPX8KeyxaHgr3lIqy5dazxEN",
+    "name": "02_115國中地理2上課本_第2課_中國的人口成長與文化遷移(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1I_51pMq15xPLjZDzu1OjN8h9A5fdle0G",
+     "name": "02_115國中地理2上五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-geo-l3",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "地理",
+   "code": "第3課",
+   "title": "中國的產業發展與地區差異",
+   "label": "地理 第3課 中國的產業發展與地區差異",
+   "order": 1003,
+   "textbook": {
+    "id": "1kSNvYsDj5JD4f9ftylpm6In0oyNWY6iJ",
+    "name": "03_115國中地理2上課本_第3課_中國的產業發展與地區差異(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "16whg1rwU7a2RxKCnoS5Uudn7CbqoAkji",
+     "name": "03_115國中地理2上五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-geo-l4",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "地理",
+   "code": "第4課",
+   "title": "中國的經濟發展與全球關連",
+   "label": "地理 第4課 中國的經濟發展與全球關連",
+   "order": 1004,
+   "textbook": {
+    "id": "1PKQAN7OdFzGfZUuUW7T2CTkt8j-m1sFM",
+    "name": "04_115國中地理2上課本_第4課_中國的經濟發展與全球關連(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "10JrnWm5krI2Lz53U5p0z26WJzH-tm4Bw",
+     "name": "04_115國中地理2上五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-geo-l5",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "地理",
+   "code": "第5課",
+   "title": "東北亞的自然環境",
+   "label": "地理 第5課 東北亞的自然環境",
+   "order": 1005,
+   "textbook": {
+    "id": "1Fif8YZmAOg4gF-SLBsh81YUU5PzMTlc4",
+    "name": "05_115國中地理2上課本_第5課_東北亞的自然環境(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "18ulToi2svkWrvYgDf04OpGGURWybk54k",
+     "name": "05_115國中地理2上五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-geo-l6",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "地理",
+   "code": "第6課",
+   "title": "東北亞的經濟發展",
+   "label": "地理 第6課 東北亞的經濟發展",
+   "order": 1006,
+   "textbook": {
+    "id": "1RTmg5RZNKsHqU4v-M47mNuCdzOAVNOUQ",
+    "name": "06_115國中地理2上課本_第6課_東北亞的經濟發展(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1TTv4sBJpVqwpza8uwrTMthSJX4YQe83v",
+     "name": "06_115國中地理2上五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-civ-l1",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "公民",
+   "code": "第1課",
+   "title": "國家與民主政治",
+   "label": "公民 第1課 國家與民主政治",
+   "order": 2002,
+   "textbook": {
+    "id": "1wAQ8Y3v0Bv-KnRAa2MBAk95DmPWy807j",
+    "name": "02_115國中公民2上課本_第1課_國家與民主政治(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ZM5C8fV-Oxf7raNxcAdisL2OxPNObvVy",
+     "name": "01_115國中公民2上五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-civ-l2",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "公民",
+   "code": "第2課",
+   "title": "民主國家中的公共意見",
+   "label": "公民 第2課 民主國家中的公共意見",
+   "order": 2003,
+   "textbook": {
+    "id": "1uig1wu8hQhRFVosxCav7Jt3QTEdgyKCa",
+    "name": "03_115國中公民2上課本_第2課_民主國家中的公共意見(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1bjl1WwjlWIptdC_7uoy8TbsSFGm99mjf",
+     "name": "02_115國中公民2上五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-civ-l3",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "公民",
+   "code": "第3課",
+   "title": "政府與權力分立",
+   "label": "公民 第3課 政府與權力分立",
+   "order": 2004,
+   "textbook": {
+    "id": "1s_QneBIo5y28hlHlYco7F_rkc5YDyqSe",
+    "name": "04_115國中公民2上課本_第3課_政府與權力分立(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1pzoTST-yJ2G_d-TJBuH1MOwqyBHwWyQ-",
+     "name": "03_115國中公民2上五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-civ-l4",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "公民",
+   "code": "第4課",
+   "title": "我國的中央政府",
+   "label": "公民 第4課 我國的中央政府",
+   "order": 2005,
+   "textbook": {
+    "id": "1MSdB_y8KeyTQkOkQVLW9JWkGWo_AdsPB",
+    "name": "05_115國中公民2上課本_第4課_我國的中央政府(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1-mUVG4vLYWs1aaPHYq70BMJFrOI9FDKZ",
+     "name": "04_115國中公民2上五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-civ-l5",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "公民",
+   "code": "第5課",
+   "title": "我國的地方政府",
+   "label": "公民 第5課 我國的地方政府",
+   "order": 2006,
+   "textbook": {
+    "id": "1CIR090BRU6H7r9OynaKf39LFcn84Vrhg",
+    "name": "06_115國中公民2上課本_第5課_我國的地方政府(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1yWvGYh9Sf_vTe7fekLc7aizYJXvSn0Ec",
+     "name": "05_115國中公民2上五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2a-civ-l6",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "上",
+   "book": "2上",
+   "part": "公民",
+   "code": "第6課",
+   "title": "民主社會的政治參與及投票",
+   "label": "公民 第6課 民主社會的政治參與及投票",
+   "order": 2007,
+   "textbook": {
+    "id": "1KH5-VLR5IUR_lhmRliGm6qc2nnKdO6Ad",
+    "name": "07_115國中公民2上課本_第6課_民主社會的政治參與及投票(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1J-5gLYNYia7eMPrHo0tmvdT7uZf-1f8L",
+     "name": "06_115國中公民2上五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-his-l1",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "歷史",
+   "code": "第1課",
+   "title": "西亞與非洲的古代文明",
+   "label": "歷史 第1課 西亞與非洲的古代文明",
+   "order": 2,
+   "textbook": {
+    "id": "1oWeDfjdikiEiY2tW2wmOorpLcwUtate4",
+    "name": "02_115國中歷史3上課本_第1課_西亞與非洲的古代文明(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1KPvQk66TXnjlde0Q10S-Fbp1EWyd5o0l",
+     "name": "01_115國中歷史3上五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-his-l2",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "歷史",
+   "code": "第2課",
+   "title": "古希臘與古羅馬的政治及文化",
+   "label": "歷史 第2課 古希臘與古羅馬的政治及文化",
+   "order": 3,
+   "textbook": {
+    "id": "14qnp3zu_2MxdYLWNGp7qf6Bm3OJwSvFH",
+    "name": "03_115國中歷史3上課本_第2課_古希臘與古羅馬的政治及文化(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1Ygn1apESTx_3HeDAKwnTTmIoMb4k2Aws",
+     "name": "02_115國中歷史3上五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-his-l3",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "歷史",
+   "code": "第3課",
+   "title": "普世宗教的起源與發展",
+   "label": "歷史 第3課 普世宗教的起源與發展",
+   "order": 4,
+   "textbook": {
+    "id": "1e2l4N8LwmDkiJAkjJ1xjTg6lnFNrAV6p",
+    "name": "04_115國中歷史3上課本_第3課_普世宗教的起源與發展(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "19TE0YfJmCe8oevL0Gw19KtdlKLqUH3l9",
+     "name": "03_115國中歷史3上五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-his-l4",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "歷史",
+   "code": "第4課",
+   "title": "近代歐洲與多元世界",
+   "label": "歷史 第4課 近代歐洲與多元世界",
+   "order": 5,
+   "textbook": {
+    "id": "1DgSfaQKs6kGKXgHU-_iGCOIXAvsa6V6A",
+    "name": "05_115國中歷史3上課本_第4課_ 近代歐洲與多元世界(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "12VZvBWNuWuvxqJFS86WuXzfaYAD40ipm",
+     "name": "04_115國中歷史3上五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-his-l5",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "歷史",
+   "code": "第5課",
+   "title": "近代歐洲的變革",
+   "label": "歷史 第5課 近代歐洲的變革",
+   "order": 6,
+   "textbook": {
+    "id": "1YWLtgDEPmy2Bu7yzFB1BNrR1AblXNz2c",
+    "name": "06_115國中歷史3上課本_第5課_ 近代歐洲的變革(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1a3DCnVrKX4LSA_5kGGDNE0iMq9miJJo4",
+     "name": "05_115國中歷史3上五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-his-l6",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "歷史",
+   "code": "第6課",
+   "title": "美國與法國的民主革命",
+   "label": "歷史 第6課 美國與法國的民主革命",
+   "order": 7,
+   "textbook": {
+    "id": "1fyNnKr2NaYSep8Oa5-RZl1qjCqgi4K6t",
+    "name": "07_115國中歷史3上課本_第6課_ 美國與法國的民主革命(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1UB5aPxSy78RS2ZZjCioA2wR7lMKdT_BZ",
+     "name": "06_115國中歷史3上五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-geo-l1",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "地理",
+   "code": "第1課",
+   "title": "歐洲㈠",
+   "label": "地理 第1課 歐洲㈠",
+   "order": 1001,
+   "textbook": {
+    "id": "19Va3IQg4ER8bZccjmEHiy6g1jt49eghS",
+    "name": "01_115國中 地理3上課本_L1_歐洲㈠(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1dxwA4tcQrIowBiUC1gzTwGMNg1jRo2HI",
+     "name": "01_115國中地理3上五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-geo-l2",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "地理",
+   "code": "第2課",
+   "title": "歐洲㈡與俄羅斯",
+   "label": "地理 第2課 歐洲㈡與俄羅斯",
+   "order": 1002,
+   "textbook": {
+    "id": "1SzphoYuCCgc1YOblzALeAiwKM8lcl1lt",
+    "name": "02_115國中 地理3上課本_L2_歐洲㈡與俄羅斯(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1toO3KvU3OnBn3PIfrvhDduV5GJYJQDz3",
+     "name": "02_115國中地理3上五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-geo-l3",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "地理",
+   "code": "第3課",
+   "title": "北美洲",
+   "label": "地理 第3課 北美洲",
+   "order": 1003,
+   "textbook": {
+    "id": "1ruMeqiMdvx_WvvUKgrrReGZXMXwMWiL6",
+    "name": "03_115國中 地理3上課本_L3_北美洲(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1xOaodHM_NecvRJjGYd9yPKB1sZWrzj6w",
+     "name": "03_115國中地理3上五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-geo-l4",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "地理",
+   "code": "第4課",
+   "title": "中南美洲",
+   "label": "地理 第4課 中南美洲",
+   "order": 1004,
+   "textbook": {
+    "id": "1stiYnh-LRMSYEmvKRMJrUTFXxqmm-c3t",
+    "name": "04_115國中 地理3上課本_L4_中南美洲(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1zYD5XvMrnSP8duGRA4efd--G431whxqe",
+     "name": "04_115國中地理3上五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-geo-l5",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "地理",
+   "code": "第5課",
+   "title": "大洋洲",
+   "label": "地理 第5課 大洋洲",
+   "order": 1005,
+   "textbook": {
+    "id": "1QI2nJHYH7uFZ5-rbRC3A-8JbAglM7tVk",
+    "name": "05_115國中 地理3上課本_L5_大洋洲(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1DElCONy6jMfKp3uhheweE6scC1kS-qUq",
+     "name": "05_115國中地理3上五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-geo-l6",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "地理",
+   "code": "第6課",
+   "title": "兩極地區與全球氣候變遷",
+   "label": "地理 第6課 兩極地區與全球氣候變遷",
+   "order": 1006,
+   "textbook": {
+    "id": "1227PltrBaIwLRmIgfkivbnoKzePQiLnJ",
+    "name": "06_115國中 地理3上課本_L6_兩極地區與全球氣候變遷(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1icgHCeWosqIKJ61jnkPoIt-Sx2-X5hie",
+     "name": "06_115國中地理3上五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-civ-l1",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "公民",
+   "code": "第1課",
+   "title": "生活中處處要做選擇",
+   "label": "公民 第1課 生活中處處要做選擇",
+   "order": 2002,
+   "textbook": {
+    "id": "1wyqFTQBmafYGES3TSeD43zlLwPH7v0Cn",
+    "name": "02_115國中公民3上課本_第1課_生活中處處要做選擇(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1Lr7IchTIYahq-TcMMdcEeUUPhvj_TNEY",
+     "name": "01_115國中公民3上五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-civ-l2",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "公民",
+   "code": "第2課",
+   "title": "如何分配有限的資源",
+   "label": "公民 第2課 如何分配有限的資源",
+   "order": 2003,
+   "textbook": {
+    "id": "1lK2aD2NTaoC9UcXepQGGDUButXZOovDM",
+    "name": "03_115國中公民3上課本_第2課_如何分配有限的資源(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ju4dWs3uR_LRAyoRa_msuSAz8lY9oJnN",
+     "name": "02_115國中公民3上五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-civ-l3",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "公民",
+   "code": "第3課",
+   "title": "市場與競爭",
+   "label": "公民 第3課 市場與競爭",
+   "order": 2004,
+   "textbook": {
+    "id": "1oGzNyqYkojGnT5hvI_ag46VlyNtgHOy0",
+    "name": "04_115國中公民3上課本_第3課_市場與競爭(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1qHtFlRJbJL9AwfWTlNA00UfIDJaQhLfL",
+     "name": "03_115國中公民3上五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-civ-l4",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "公民",
+   "code": "第4課",
+   "title": "分工與貿易",
+   "label": "公民 第4課 分工與貿易",
+   "order": 2005,
+   "textbook": {
+    "id": "1Gs3jtPoA9OZfwxogRLO66KSz9FM9Re6Y",
+    "name": "05_115國中公民3上課本_第4課_分工與貿易(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1G3oFAQYj1lwPi4R-qKRbitEk2t9VitUp",
+     "name": "04_115國中公民3上五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-civ-l5",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "公民",
+   "code": "第5課",
+   "title": "貨幣與支付方式的演進",
+   "label": "公民 第5課 貨幣與支付方式的演進",
+   "order": 2006,
+   "textbook": {
+    "id": "1dEgR926T5EsPx88jtL-gJ9ZldbGcOdSZ",
+    "name": "06_115國中公民3上課本_第5課_貨幣與支付方式的演進(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1NFuNHkUSxVV2GqRnHvVBncTQbCJhtEPQ",
+     "name": "05_115國中公民3上五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-3a-civ-l6",
+   "subject": "社會",
+   "grade": "國三",
+   "semester": "上",
+   "book": "3上",
+   "part": "公民",
+   "code": "第6課",
+   "title": "生活中的勞動參與",
+   "label": "公民 第6課 生活中的勞動參與",
+   "order": 2007,
+   "textbook": {
+    "id": "1mPwvViNPDe4juXlmNjHmirEQtxw4ks5n",
+    "name": "07_115國中公民3上課本_第6課_生活中的勞動參與(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "11hnFVub2DEY41YypL5zgW8aD_Ju0OqkN",
+     "name": "06_115國中公民3上五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 115
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-his-l1",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "歷史",
+   "code": "第1課",
+   "title": "日治時期的統治",
+   "label": "歷史 第1課 日治時期的統治",
+   "order": 2,
+   "textbook": {
+    "id": "1RgA7C0_yJZFbViZf79kkX9tUVMXHp211",
+    "name": "02_115國中歷史1下課本_第1課_日治時期的統治(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1ZrHDsgG9_S9L1rohO8o3s4Q9X6Tag43W",
+     "name": "01_114國中歷史1下五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-his-l2",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "歷史",
+   "code": "第2課",
+   "title": "日治時期的經濟發展",
+   "label": "歷史 第2課 日治時期的經濟發展",
+   "order": 3,
+   "textbook": {
+    "id": "1-1nWUNTO4yL1aSK_m7vMQJQ52jd_QpGX",
+    "name": "03_115國中歷史1下課本_第2課_日治時期的經濟發展(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1zZholaL8f9qWlT1rR6KFPsAuq9SHORN1",
+     "name": "02_114國中歷史1下五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-his-l3",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "歷史",
+   "code": "第3課",
+   "title": "日治時期的社會與文化",
+   "label": "歷史 第3課 日治時期的社會與文化",
+   "order": 4,
+   "textbook": {
+    "id": "1N_Z4NqadnxnMhx5AL1zGBmRJvURTWIvG",
+    "name": "04_115國中歷史1下課本_第3課_日治時期的社會與文化(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1oQ4YNq4A2OpMkuL2eCHbwAGXLPY5st16",
+     "name": "03_114國中歷史1下五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-his-l4",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "歷史",
+   "code": "第4課",
+   "title": "戰後臺灣的政治變遷",
+   "label": "歷史 第4課 戰後臺灣的政治變遷",
+   "order": 5,
+   "textbook": {
+    "id": "1lNC7U8B5NRGwyNT7EdFb9WVM61GwFBOJ",
+    "name": "05_115國中歷史1下課本_第4課_戰後臺灣的政治變遷(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1lSZoPaDvcKFIqWvGq21IK-rrpjywmkAZ",
+     "name": "04_114國中歷史1下五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-his-l5",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "歷史",
+   "code": "第5課",
+   "title": "戰後臺灣的兩岸關係與外交",
+   "label": "歷史 第5課 戰後臺灣的兩岸關係與外交",
+   "order": 6,
+   "textbook": {
+    "id": "15fTvp2YGjnkm7XDPNFKvCH4IHY_nptm-",
+    "name": "06_115國中歷史1下課本_第5課_戰後臺灣的兩岸關係與外交(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "18mGAEMgYkmfYU8CgRVVXxsngZmghm5JD",
+     "name": "05_114國中歷史1下五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-his-l6",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "歷史",
+   "code": "第6課",
+   "title": "戰後臺灣的經濟與社會發展",
+   "label": "歷史 第6課 戰後臺灣的經濟與社會發展",
+   "order": 7,
+   "textbook": {
+    "id": "1V3WZCcKAY_JEt1x8pipEKfckY1fhqwuh",
+    "name": "07_115國中歷史1下課本_第6課_戰後臺灣的經濟與社會發展(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "11bvPvFs_UD_wJZx-LUxkwbofcXTNlPe8",
+     "name": "06_114國中歷史1下五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-geo-l1",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "地理",
+   "code": "第1課",
+   "title": "臺灣的人口成長與分布_",
+   "label": "地理 第1課 臺灣的人口成長與分布_",
+   "order": 1001,
+   "textbook": {
+    "id": "1zfAe1flZZJFP0DddCZEZj74bP8wCKpHg",
+    "name": "01_115_國中地理1下課本_L1_臺灣的人口成長與分布_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1qdAH0yb584w8MrqMXKrRoVansSTeffl_",
+     "name": "01_114國中地理1下五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-geo-l2",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "地理",
+   "code": "第2課",
+   "title": "臺灣的人口組成與多元族群_",
+   "label": "地理 第2課 臺灣的人口組成與多元族群_",
+   "order": 1002,
+   "textbook": {
+    "id": "1uKX035WGvUVfvICRALMGeYDbW0lQbx1o",
+    "name": "02_115_國中地理1下課本_L2_臺灣的人口組成與多元族群_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1LEwjPsM0xHE5fVmsB2TPVRKyDQu_Ijtx",
+     "name": "02_114國中地理1下五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-geo-l3",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "地理",
+   "code": "第3課",
+   "title": "臺灣的第一級產業_",
+   "label": "地理 第3課 臺灣的第一級產業_",
+   "order": 1003,
+   "textbook": {
+    "id": "1L7ld07F-biuvQv95j2VfV5-QiKWC5d-o",
+    "name": "03_115_國中地理1下課本_L3_臺灣的第一級產業_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1jk6TYJBpH0hG2TcOghYxBqwfbBS9H_1L",
+     "name": "03_114國中地理1下五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-geo-l4",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "地理",
+   "code": "第4課",
+   "title": "臺灣的第二、三級產業_",
+   "label": "地理 第4課 臺灣的第二、三級產業_",
+   "order": 1004,
+   "textbook": {
+    "id": "14WYFHlPU55o-GJABnd8JwLDGNNo6PRp0",
+    "name": "04_115_國中地理1下課本_L4_臺灣的第二、三級產業_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1MAJ0amNsHBrS6mGvpCtsWP-Netx-D-O-",
+     "name": "04_114國中地理1下五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-geo-l5",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "地理",
+   "code": "第5課",
+   "title": "臺灣的聚落類型與交通網絡_",
+   "label": "地理 第5課 臺灣的聚落類型與交通網絡_",
+   "order": 1005,
+   "textbook": {
+    "id": "1eGaannhJuX4oHw3bFuQ3kqudYFuvNntv",
+    "name": "05_115_國中地理1下課本_L5_臺灣的聚落類型與交通網絡_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1KRGnwxeZERz_rYRcI_jvh-QEp24I33wX",
+     "name": "05_114國中地理1下五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-geo-l6",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "地理",
+   "code": "第6課",
+   "title": "臺灣的區域發展與差異_",
+   "label": "地理 第6課 臺灣的區域發展與差異_",
+   "order": 1006,
+   "textbook": {
+    "id": "1xyNZLi01unyB3HxBKoSIs76E9q9RVstv",
+    "name": "06_115_國中地理1下課本_L6_臺灣的區域發展與差異_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1_N6v_5cTGAfD6Y74wGVe0CTqRAu1a7RA",
+     "name": "06_114國中地理1下五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-civ-l1",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "公民",
+   "code": "第1課",
+   "title": "社會生活中的公民德性",
+   "label": "公民 第1課 社會生活中的公民德性",
+   "order": 2002,
+   "textbook": {
+    "id": "1Jl4hBg54rgnvuTlD0qLIpURPe5rwEpyX",
+    "name": "02_115國中公民1下課本_第1課_社會生活中的公民德性(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1pcbfZmqteOFp5oXzJi4Gm2-EQgmW2gEj",
+     "name": "01_114國中公民1下五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-civ-l2",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "公民",
+   "code": "第2課",
+   "title": "團體參與中的志願結社",
+   "label": "公民 第2課 團體參與中的志願結社",
+   "order": 2003,
+   "textbook": {
+    "id": "1zNBjyDlixM1-_LXQ1VED-f8nVWGG6L3w",
+    "name": "03_115國中公民1下課本_第2課_團體參與中的志願結社(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1DoZnQE1qWiSf7U8f3ZH-4vQkue2Q_RtX",
+     "name": "02_114國中公民1下五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-civ-l3",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "公民",
+   "code": "第3課",
+   "title": "社會文化中的多元尊重",
+   "label": "公民 第3課 社會文化中的多元尊重",
+   "order": 2004,
+   "textbook": {
+    "id": "1tUPwqvjydiV0JhFluqHcDAuj6kS5G6Z0",
+    "name": "04_115國中公民1下課本_第3課_社會文化中的多元尊重(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1t2AUtGSC3fY-3zTCAyI-qgw_6I7rfjYU",
+     "name": "03_114國中公民1下五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-civ-l4",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "公民",
+   "code": "第4課",
+   "title": "社會互動中的社會規範",
+   "label": "公民 第4課 社會互動中的社會規範",
+   "order": 2005,
+   "textbook": {
+    "id": "1ME7F0pBzpEBewjR-BXA-jzIQvdTJbuDl",
+    "name": "05_115國中公民1下課本_第4課_社會互動中的社會規範(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1RAKkIt-TJHBrRPdSAy7BtEvjZnj_vaeq",
+     "name": "04_114國中公民1下五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-civ-l5",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "公民",
+   "code": "第5課",
+   "title": "社會變遷中的公平正義",
+   "label": "公民 第5課 社會變遷中的公平正義",
+   "order": 2006,
+   "textbook": {
+    "id": "16Jgn92NJzO-xjr6zGQTeiDKAZ_boM5v8",
+    "name": "06_115國中公民1下課本_第5課_社會變遷中的公平正義(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1vbxThFhjJlX5DoMHxcNvgbxJpLXde1Ab",
+     "name": "05_114國中公民1下五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-1b-civ-l6",
+   "subject": "社會",
+   "grade": "國一",
+   "semester": "下",
+   "book": "1下",
+   "part": "公民",
+   "code": "第6課",
+   "title": "社會福利中的國家責任+生活公民",
+   "label": "公民 第6課 社會福利中的國家責任+生活公民",
+   "order": 2007,
+   "textbook": {
+    "id": "1PQ4froSlnu7-GdXw373jNxrGP5aDx-Sf",
+    "name": "07_115國中公民1下課本_第6課_社會福利中的國家責任+生活公民(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1VvrDwhy6KgY1YFvYBH7YhCW6pzGP-meF",
+     "name": "06_114國中公民1下五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-his-l1",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "歷史",
+   "code": "第1課",
+   "title": "中華民國的早期發展",
+   "label": "歷史 第1課 中華民國的早期發展",
+   "order": 1,
+   "textbook": {
+    "id": "1cXplrsDclLM0VRtcOA4UFnrZEBqN-g8L",
+    "name": "01_115國中歷史2下課本_第1課_中華民國的早期發展(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1tyVBb3nOF0Psi_eYf1Sw8D_wyp7FFezY",
+     "name": "01_114國中歷史2下五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-his-l2",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "歷史",
+   "code": "第2課",
+   "title": "舊傳統與新思潮",
+   "label": "歷史 第2課 舊傳統與新思潮",
+   "order": 2,
+   "textbook": {
+    "id": "1SAC78haDj25rv1CaHuGIz5eBj7QATSYo",
+    "name": "02_115國中歷史2下課本_第2課_舊傳統與新思潮(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1UwS6-oPoxMncFq0VJfg487-KuDxlhnuU",
+     "name": "02_114國中歷史2下五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-his-l3",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "歷史",
+   "code": "第3課",
+   "title": "現代國家的挑戰",
+   "label": "歷史 第3課 現代國家的挑戰",
+   "order": 3,
+   "textbook": {
+    "id": "1mjm-YsIIuA72K_QJU5Rspb_xZnSfgJWL",
+    "name": "03_115國中歷史2下課本_第3課_現代國家的挑戰(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1CnhDVG6DX7-bDNIPr4tSt6IuGSTY3h9g",
+     "name": "03_114國中歷史2下五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-his-l4",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "歷史",
+   "code": "第4課",
+   "title": "中日戰爭與國共內戰",
+   "label": "歷史 第4課 中日戰爭與國共內戰",
+   "order": 4,
+   "textbook": {
+    "id": "1KbAZeTcADy1vQXoeiOp_LapWkjbJz5f4",
+    "name": "04_115國中歷史2下課本_第4課_中日戰爭與國共內戰(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1-nVqmg8ZbIxsU0SMhQZQAmE-6O_A8hjj",
+     "name": "04_114國中歷史2下五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-his-l5",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "歷史",
+   "code": "第5課",
+   "title": "中華人民共和國的建立與發展",
+   "label": "歷史 第5課 中華人民共和國的建立與發展",
+   "order": 5,
+   "textbook": {
+    "id": "1dYCMa5wP45-LNWwRpAsWp9KcEn_HkUzy",
+    "name": "05_115國中歷史2下課本_第5課_中華人民共和國的建立與發展(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1n6yKsM3IFVR1CVtrYEJyuxKThlV8yaqY",
+     "name": "05_114國中歷史2下五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-his-l6",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "歷史",
+   "code": "第6課",
+   "title": "當代東亞與東南亞的發展",
+   "label": "歷史 第6課 當代東亞與東南亞的發展",
+   "order": 6,
+   "textbook": {
+    "id": "1E_PkJZcw6VgKHt7vRdFEWfUAsrN1ryvc",
+    "name": "06_115國中歷史2下課本_ 第6課_當代東亞與東南亞的發展(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1DxVYB7JhjQFMwYbUUuxbiimGet_8fFSo",
+     "name": "06_114國中歷史2下五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-geo-l1",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "地理",
+   "code": "第1課",
+   "title": "東南亞_",
+   "label": "地理 第1課 東南亞_",
+   "order": 1001,
+   "textbook": {
+    "id": "1CPInYkC1j10mfGkPCZXLFNHBjE9oJghK",
+    "name": "01_115_國中地理2下課本_L1_東南亞_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1isWSREwIf4sC06pzRZjY798ouHothX43",
+     "name": "02_114國中地理2下五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-geo-l2",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "地理",
+   "code": "第2課",
+   "title": "南亞_",
+   "label": "地理 第2課 南亞_",
+   "order": 1002,
+   "textbook": {
+    "id": "1eqMYfKwdyDxmSNZU5D868WQUBxq2YiRh",
+    "name": "02_115_國中地理2下課本_L2_南亞_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1A9LnrqC_dj19LTA-M_Hr4sj4J0bw_Ppv",
+     "name": "03_114國中地理2下五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-geo-l3",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "地理",
+   "code": "第3課",
+   "title": "西亞與北非的自然環境與文化_",
+   "label": "地理 第3課 西亞與北非的自然環境與文化_",
+   "order": 1003,
+   "textbook": {
+    "id": "1vN2UjccYFrHkcBdSAho9_lathSD93Cxy",
+    "name": "03_115_國中地理2下課本_L3_西亞與北非的自然環境與文化_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1xX0dgFHNDJChddy7pFfOvd_u9VooYY0a",
+     "name": "04_114國中地理2下五分鐘小節卷_第3課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-geo-l4",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "地理",
+   "code": "第4課",
+   "title": "西亞與北非的動盪與展望_",
+   "label": "地理 第4課 西亞與北非的動盪與展望_",
+   "order": 1004,
+   "textbook": {
+    "id": "1f1YGXtiMlep1BLAEEReb-DQe3Ni1sHoe",
+    "name": "04_115_國中地理2下課本_L4_西亞與北非的動盪與展望_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1Ju7ZHXt9WSxgp4tZjDfmkERXxJ4tAaOb",
+     "name": "05_114國中地理2下五分鐘小節卷_第4課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-geo-l5",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "地理",
+   "code": "第5課",
+   "title": "漠南非洲的自然環境與傳統文化_",
+   "label": "地理 第5課 漠南非洲的自然環境與傳統文化_",
+   "order": 1005,
+   "textbook": {
+    "id": "1f7VGBd1nXqXIJmJqRJxg6wqJlu1FSSH-",
+    "name": "05_115_國中地理2下課本_L5_漠南非洲的自然環境與傳統文化_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1WuxgnJR2jdvH_U5fIet1nu1ZfrOEuWJ3",
+     "name": "06_114國中地理2下五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-geo-l6",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "地理",
+   "code": "第6課",
+   "title": "漠南非洲的發展與挑戰_",
+   "label": "地理 第6課 漠南非洲的發展與挑戰_",
+   "order": 1006,
+   "textbook": {
+    "id": "1znH8LDMor-lE2HosLbw4QWoofuCvMwid",
+    "name": "06_115_國中地理2下課本_L6_漠南非洲的發展與挑戰_(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1e51g4EUTdVVm8sCWZvty8ZcqlW_t1CiW",
+     "name": "07_114國中地理2下五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-civ-l1",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "公民",
+   "code": "第1課",
+   "title": "法律與人權",
+   "label": "公民 第1課 法律與人權",
+   "order": 2002,
+   "textbook": {
+    "id": "1_l6114Qe-9Dr2uzFX9uCgzt0_Wy6fY8r",
+    "name": "02_115國中公民2下課本_第1課_法律與人權(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1LTBD3pjk2R_2WaH-y_qJgd6mIvvVpOCH",
+     "name": "01_114國中公民2下五分鐘小節卷_第1課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-civ-l2",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "公民",
+   "code": "第2課",
+   "title": "生活中的民事規範",
+   "label": "公民 第2課 生活中的民事規範",
+   "order": 2003,
+   "textbook": {
+    "id": "1g6RNwuR5IF5L6rfpdsXHrLWUzHICM1an",
+    "name": "03_115國中公民2下課本_第2課_生活中的民事規範(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1MxcGtY5zBkFH7gqxtnnmV7uCl5HwVF1d",
+     "name": "02_114國中公民2下五分鐘小節卷_第2課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-civ-l5",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "公民",
+   "code": "第5課",
+   "title": "行政法與行政救濟",
+   "label": "公民 第5課 行政法與行政救濟",
+   "order": 2006,
+   "textbook": {
+    "id": "16OSRr30vqH_06G5WQBVplygjeJTebbLn",
+    "name": "06_115國中公民2下課本_第5課_行政法與行政救濟(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "19zKMPzL9QF0VTl4IBSKzZ55JM7mi1U2r",
+     "name": "05_114國中公民2下五分鐘小節卷_第5課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  },
+  {
+   "unit_id": "so-2b-civ-l6",
+   "subject": "社會",
+   "grade": "國二",
+   "semester": "下",
+   "book": "2下",
+   "part": "公民",
+   "code": "第6課",
+   "title": "法律對兒少的保障與規範",
+   "label": "公民 第6課 法律對兒少的保障與規範",
+   "order": 2007,
+   "textbook": {
+    "id": "19dfb9gZddaXXCapSUbw83KGF0bW5CVwJ",
+    "name": "07_115國中公民2下課本_第6課_法律對兒少的保障與規範(學).pdf",
+    "year": 115
+   },
+   "exams": [
+    {
+     "id": "1KuNQA1mGJwXQyzL0C_dDD-CYHz1UC63q",
+     "name": "06_114國中公民2下五分鐘小節卷_第6課_(教).pdf",
+     "series": "五分鐘小節卷",
+     "year": 114
+    }
+   ]
+  }
+ ]
+}

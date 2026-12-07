@@ -44,6 +44,8 @@ class ExamGenerateReq(BaseModel):
     bloomTarget: Optional[str] = None
     questionTypes: Optional[List[QuestionTypeEntry]] = None
     sections: Optional[List[ExamSectionEntry]] = None   # 試卷結構（出題頁的大題設定）
+    styleExamples: Optional[List[str]] = None   # 命題範例（出版社試卷題目）：只學風格，存題前會檢查有沒有照抄
+    contextLimit: Optional[int] = None          # 沒填出題範圍時教材濃縮到幾字（課本單元用 8000，預設約 4000）
 
 
 class ExamUpdateReq(BaseModel):

@@ -31,6 +31,17 @@ def similar_stem(a: str, b: str) -> bool:
     return len(na) >= 2 and sorted(na) == sorted(nb)
 
 
+def copied_from(text: str, source: str, min_chars: int = 15) -> bool:
+    """text 是不是大段照抄 source（命題範例用）：兩段長短差很多時 similar_stem 的比例會偏低，
+    所以改看「較短那段」有多少字依序對得上；至少 min_chars 字、85% 以上對得上就算照抄（只換幾個字也算）。"""
+    fa, fb = re.sub(r"[\W_]", "", _flat_stem(text)), re.sub(r"[\W_]", "", _flat_stem(source))
+    short = min(len(fa), len(fb))
+    if short < min_chars:
+        return False
+    matched = sum(b.size for b in SequenceMatcher(None, fa, fb, autojunk=False).get_matching_blocks())
+    return matched / short >= 0.85
+
+
 def _strip_labels(text: str) -> str:
     t = _flat_stem(text)
     t = re.sub(r"[（(]\s*\d{1,2}\s*[)）]", "", t)          # (1) （2）
