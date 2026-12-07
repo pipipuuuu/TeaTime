@@ -519,13 +519,6 @@ function EditStudent({ s, onCancel, onSaved }) {
 }
 
 // 排課：列出接下來兩週的課，可以直接上課，也可以幫這位學生新增課程
-// 例：2026/12/5（六）23:45–隔天 01:15（90 分鐘）
-function classWhen(startIso, endIso) {
-    const s = new Date(startIso), e = new Date(endIso);
-    const day = `${s.getFullYear()}/${s.getMonth() + 1}/${s.getDate()}（${'日一二三四五六'[s.getDay()]}）`;
-    const nextDay = e.toDateString() !== s.toDateString() ? '隔天 ' : '';
-    return `${day}${fmtTime(startIso)}–${nextDay}${fmtTime(endIso)}（${Math.round((e - s) / 60000)} 分鐘）`;
-}
 
 // 一堂課補上／修改主題、教材、實體課地點（calendar/update_class_info，不改時間、不用核准）
 function ClassInfoEditor({ c, noTitle, onCancel, onSaved }) {
@@ -579,17 +572,16 @@ function ScheduleCard({ s, linked, onStartClass }) {
     const upcoming = useTool('calendar', 'list_classes', linked ? range : null);
     const [editing, setEditing] = useState(null); // 正在補主題／教材的那堂課 id
     const [form, setForm] = useState(false);
-    const [approval, setApproval] = useState(null);
     const [notice, setNotice] = useState(null);
     const [history, setHistory] = useState(false);
     const [formError, setFormError] = useState(null);
     const [prepFor, setPrepFor] = useState(null); // 正在備課的那堂課
     const [sameDay, setSameDay] = useState(null); // server 說那天已經有課（表單沒查到的，例如兩週後）：再問老師一次
 
-    const create = async (args = approval.args) => {
-        setApproval(null); setSameDay(null); setFormError(null);
+    const create = async (args) => {
+        setSameDay(null); setFormError(null);
         try {
-            // 表單上已經提醒過 Google 日曆撞時間，老師還是按了核准，所以帶 allow_google_busy
+            // 表單上已經提醒過 Google 日曆撞時間，老師還是按了送出，所以帶 allow_google_busy
             await callTool('calendar', 'create_class', { ...args, allow_google_busy: true }, { approved: true });
             setNotice({ ok: true, text: '已新增課程，學生的星星助教會收到新課程通知' });
             setForm(false);
@@ -669,15 +661,9 @@ function ScheduleCard({ s, linked, onStartClass }) {
                 </>
             )}
             {form && (
-                <NewClassForm student={s} existing={classes} error={formError} onCancel={() => { setForm(false); setFormError(null); }} onSubmit={(args, material) => setApproval({
-                    server: 'calendar', tool: 'create_class', args,
-                    summary: `幫 ${s.name} 新增一堂課，學生的星星助教 APP 會收到上課提醒。`,
-                    preview: `${args.subject}・${args.title}\n${classWhen(args.start, args.end)}` +
-                        (args.mode === 'offline' ? `\n實體・${args.location || '（沒填地點）'}` : '\n線上') +
-                        (material ? `\n教材：${material.filename}` : args.no_material ? '\n教材：不用（螢幕分享／口頭講解）' : ''),
-                })} />
+                // 老師自己填表按送出就是同意了，不用再跳核准（核准是給 AI 要動手時用的）
+                <NewClassForm student={s} existing={classes} error={formError} onCancel={() => { setForm(false); setFormError(null); }} onSubmit={(args) => create(args)} />
             )}
-            <ApprovalDialog request={approval} onApprove={() => create()} onCancel={() => setApproval(null)} />
             {sameDay && (
                 <div className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4" onClick={() => setSameDay(null)}>
                     <div className="morandi-card w-full max-w-md p-5 shadow-xl space-y-3" onClick={e => e.stopPropagation()}>

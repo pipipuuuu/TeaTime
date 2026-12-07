@@ -164,7 +164,7 @@ export default function NewClassForm({ student, onCancel, onSubmit, existing = [
                 )}
                 <div className="flex justify-end gap-2 pt-1">
                     <Btn type="button" variant="ghost" onClick={onCancel}>取消</Btn>
-                    <Btn type="submit" disabled={isPast}>下一步</Btn>
+                    <Btn type="submit" disabled={isPast}>新增課程</Btn>
                 </div>
             </form>
         </div>

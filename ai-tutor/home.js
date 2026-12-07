@@ -410,6 +410,9 @@
   .st-room .vid.tile{position:absolute;left:22px;bottom:22px;width:min(32vw,200px);height:auto;aspect-ratio:4/3;z-index:2}
   .st-room .vid.tile video.remote{object-fit:cover;border:2px solid rgba(255,255,255,.3);border-radius:12px}
   .st-room .vid.tile canvas{display:none}
+  /* 老師關了鏡頭：不要停在關掉前的最後一個畫面 */
+  .st-room .vid.camoff video.remote{visibility:hidden}
+  .st-room .vid.camoff::after{content:"老師關閉了鏡頭";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#2b2a30;color:rgba(255,255,255,.75);font-size:14px;border-radius:12px}
   .st-room .self{position:absolute;right:22px;bottom:22px;width:min(32vw,200px);aspect-ratio:4/3;border-radius:12px;background:#000;object-fit:cover;border:2px solid rgba(255,255,255,.3)}
   .st-room .rmbody{flex:1;min-height:0;display:flex}
   .st-room .rmbody .stage{min-width:0}
@@ -1241,6 +1244,9 @@
         if (m.stage === board.stage) redraw();
       } else if (m.t === "scroll") {
         $r("rmBoard").scrollTop = m.y * board.zoom;
+      } else if (m.t === "cam") {
+        // 老師的鏡頭（或分享畫面）開／關：關的時候蓋掉最後一個畫面
+        $r("rmVid").classList.toggle("camoff", !m.on);
       }
     }
     // ---- 隨堂練習：老師發的答案卡。正確答案在老師那邊，這裡只有題號和題型；老師公布後才收到答案 ----

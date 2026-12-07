@@ -53,15 +53,32 @@ async function askWorker({ system, content, schema, maxTokens = 2048, onRetry })
 
 export class MismatchError extends Error {}
 
+// 教材只有目錄（或幾乎沒有文字）：AI 不是出不了題，就是亂出「第幾頁」這種題目，先擋下來說清楚
+// 判斷：幾乎每一行都是「標題＋頁碼」或只有頁碼，或去掉數字後字太少
+export function thinMaterialReason(text) {
+    const lines = String(text || '').split(/\n+/).map(l => l.trim()).filter(Boolean);
+    const words = String(text || '').replace(/[\d\s.,，。、:：()（）\-–—]/g, '');
+    const pageLike = lines.filter(l => /^\d{1,3}$/.test(l) || /\S\s*\.{0,}\s*\d{1,3}$/.test(l)).length;
+    if (/目\s*[次錄]/.test(text) && lines.length >= 4 && pageLike / lines.length > 0.5) return '這份教材看起來只有目錄，沒有課文內容';
+    if (words.length < 120) return '這份教材讀得到的文字太少';
+    return '';
+}
+
 /** 依教材和教學重點出 5 題；教學重點在教材裡找不到時丟 MismatchError（不出題） */
 export async function generateQuestions({ subject, focus, material }, onRetry) {
+    const thin = thinMaterialReason(material);
+    if (thin) throw new Error(`${thin}，沒辦法出題。請換一份有課文內容的教材（例如那一章的重點整理），再到「管理學生 → 課後作業」重新出題。`);
     const raw = await askWorker({
         system: QUESTIONS_SYSTEM, schema: QUESTIONS_SCHEMA, onRetry,
         content: `科目：${subject}\n老師說明的今天教學重點：${focus}\n今天的教材：\n<material>\n${material}\n</material>`,
     });
-    if (raw?.mismatch === true) throw new MismatchError(str(raw.mismatchReason) || '今天的教學重點在教材裡找不到對應的內容');
+    if (raw?.mismatch === true || raw?.mismatch === 'true') throw new MismatchError(str(raw.mismatchReason) || '今天的教學重點在教材裡找不到對應的內容');
     const res = normalizeQuestions(raw);
-    if (!res.questions.length) throw new Error('AI 沒有產生任何題目，請再試一次');
+    if (!res.questions.length) {
+        // AI 沒出題但有寫原因（只是 mismatch 沒填對）：照原因告訴老師
+        if (str(raw?.mismatchReason)) throw new MismatchError(str(raw.mismatchReason));
+        throw new Error('AI 沒有產生任何題目。可能是教材裡和教學重點有關的內容太少，請確認教材後再出一次');
+    }
     return { title: res.title || `${subject} 課後練習`, questions: res.questions };
 }
 
