@@ -32,6 +32,7 @@
 沒有憑證的請求（訪客示範）只在 TEATIME_ALLOW_DEMO_ACTOR 沒有設成 0 時才接受。
 """
 import json
+import logging
 import os
 import time
 from collections import defaultdict, deque
@@ -150,9 +151,10 @@ class ToolGuard:
         except ToolError as e:
             error = e
             raise
-        except Exception as e:  # 非預期的錯誤也要記下來
-            error = ToolError(json.dumps({"code": -32603, "message": str(e)}, ensure_ascii=False))
-            raise
+        except Exception as e:  # 非預期的錯誤也要記下來（原始內容寫進後端紀錄，畫面只顯示一句話）
+            logging.getLogger(__name__).exception("MCP 工具 %s 發生非預期的錯誤", tool)
+            error = ToolError(json.dumps({"code": -32603, "message": "系統發生問題，請稍後再試。"}, ensure_ascii=False))
+            raise error from e
         # 【第 9 週 P36 稽核】不管成功、失敗、被擋，都會寫一筆稽核紀錄
         finally:
             self._audit(tool, actor, approved, intent, error, started)

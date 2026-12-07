@@ -21,6 +21,8 @@ import ExamScoresCard from './ExamScoresCard.jsx';
 import { HomeworkPublish, HomeworkHistory } from './HomeworkPanel.jsx';
 import { useAssignments, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { draftsOf, deleteDraft, DRAFT_STATUS, DRAFTS_EVENT } from '../../homework/drafts.js';
+import { friendlyError } from '../../errors.js';
+import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
 
 const TREND = {
     up: { icon: TrendingUp, text: '進步中', color: '#9CB39E' },
@@ -73,7 +75,7 @@ function LineBind({ s }) {
             setRes(await callTool('notify', 'create_line_bind_code', { student_id: s.id }));
             setState({ busy: false, error: '', copied: false });
         } catch (e) {
-            setState({ busy: false, error: e.message || '產生失敗，請再試一次', copied: false });
+            setState({ busy: false, error: friendlyError(e, '產生失敗，請再試一次'), copied: false });
         }
     };
     const copy = async () => {
@@ -96,7 +98,7 @@ function LineBind({ s }) {
                         <Btn variant="ghost" className="!py-1 !px-2.5 text-xs" onClick={copy}>
                             {state.copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}{state.copied ? '已複製' : '複製給家長'}
                         </Btn>
-                        {!res.lineConfigured && <div className="text-[11px] text-[#9A6B2F]">後端還沒設定 LINE 金鑰（backend-py/.env），家長綁好前訊息不會真的送出。</div>}
+                        {!res.lineConfigured && <div className="text-[11px] text-[#9A6B2F]">LINE 通知還沒開放，家長綁好前訊息不會真的送出。</div>}
                     </div>
                 )}
             </div>
@@ -303,7 +305,7 @@ function StudentDetail({ studentId, onStartClass, onDraftReport, onInviteCancell
     // 寄錯了：收回邀請（records/cancel_invite），學生的信箱也會看不到
     const cancelInvite = async () => {
         const what = s.link === 'declined' ? '把這筆婉拒的邀請從名單移除' : `收回寄給「${s.invite.to}」的邀請`;
-        if (!window.confirm(`確定要${what}嗎？之後想再邀請，重新按「新增學生」就可以。`)) return;
+        if (!(await confirmDialog(`確定要${what}嗎？`, { detail: '之後想再邀請，重新按「新增學生」就可以。', okText: '確定' }))) return;
         setCancel({ busy: true, error: null });
         try {
             await callTool('records', 'cancel_invite', { invite_id: s.invite.id });
@@ -407,7 +409,7 @@ function EditStudent({ s, onCancel, onSaved }) {
     const removed = s.subjects.filter(x => !subjects.includes(x));
     const save = async () => {
         if (!subjects.length) return setState({ busy: false, error: { message: '至少要留一個科目' } });
-        if (removed.length && !window.confirm(`拿掉「${removed.join('、')}」後，你就看不到這${removed.length > 1 ? '些' : ''}科以前的成績（資料不會刪，加回來就看得到）。確定嗎？`)) return;
+        if (removed.length && !(await confirmDialog(`拿掉「${removed.join('、')}」後，你就看不到這${removed.length > 1 ? '些' : ''}科以前的成績。`, { detail: '資料不會刪，加回來就看得到。', okText: '確定拿掉' }))) return;
         setState({ busy: true, error: null });
         try {
             await callTool('records', 'update_student', { student_id: s.id, subjects, parent_name: parent });
@@ -472,7 +474,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
             setForm(false);
             upcoming.reload();
         } catch (e) {
-            if (e.code === -32011) setSameDay({ args, message: e.message }); // 同一天已經有課 → 問要不要還是加
+            if (e.code === -32011) setSameDay({ args, message: friendlyError(e) }); // 同一天已經有課 → 問要不要還是加
             else setFormError(e); // 其他錯誤顯示在表單裡，老師改完可以直接再送
         }
     };
@@ -596,9 +598,9 @@ function ClassHistory({ s, onClose }) {
 // AI 分析：交給後端的 AI 助理，它會用 MCP 工具讀這位學生的成績和錯題，再寫成給老師看的分析
 async function postJson(url, body) {
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
-    if (!res) throw new Error('連不到後端，確認 backend-py 有在執行');
+    if (!res) throw new Error('連不到伺服器，請稍後再試。');
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(data?.detail || `後端回應錯誤（HTTP ${res.status}）`);
+    if (!res.ok) throw new Error(data?.detail || '系統發生問題，請稍後再試。');
     return data;
 }
 
@@ -622,7 +624,7 @@ function AiAnalysisBlock({ s }) {
             const out = { text: r.answer || '（AI 沒有回覆內容）', at: new Date().toISOString() };
             setResult(out);
             try { sessionStorage.setItem(key, JSON.stringify(out)); } catch { /* 無痕模式 */ }
-        } catch (e) { setError({ message: e.message }); }
+        } catch (e) { setError({ message: friendlyError(e) }); }
         finally { setBusy(false); }
     };
 
@@ -688,7 +690,7 @@ function HomeworkCard({ s }) {
                                     {d.status === 'ready' ? '檢查並發布' : '補寫並出題'}
                                 </Btn>
                             )}
-                            <button onClick={() => { if (window.confirm('刪除這份草稿？學生不會看到它。')) deleteDraft(d.id); }}
+                            <button onClick={async () => { if (await confirmDialog('刪除這份草稿？', { detail: '學生不會看到它。' })) deleteDraft(d.id); }}
                                     aria-label="刪除草稿" className="text-[#B3B0A6] hover:text-[#BA8781] flex-shrink-0"><X className="w-4 h-4" /></button>
                         </div>
                     ))}

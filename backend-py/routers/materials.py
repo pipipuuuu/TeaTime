@@ -6,6 +6,7 @@
 # 對應課程（PPT）：【第 12 週 P10】傳統 RAG 的資料準備（把文件變成可檢索的文字）
 # ======================================================================
 import logging
+import re
 from pathlib import Path
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
@@ -17,6 +18,8 @@ from models import MaterialEntity
 from services.scan_service import ScanService
 
 logger = logging.getLogger(__name__)
+from services.errors import user_message
+
 router = APIRouter()
 _scan = ScanService()
 
@@ -101,11 +104,29 @@ def list_materials(db: Session = Depends(get_db)):
     return [_material_out(m) for m in items]
 
 
+def _rescan_if_old(m: MaterialEntity, db: Session):
+    """舊版讀 PDF 沒處理直排課本，內容很亂（字跟字之間有空白、夾著排版檔名 .indd、句子被拆散）。
+    打開教材時如果看起來是舊版讀的，而且原始 PDF 還在，就用新版重讀一次存回去，老師不用重新上傳。"""
+    content = m.content or ""
+    looks_old = ".indd" in content or len(re.findall(r"[\u4e00-\u9fff] [\u4e00-\u9fff] [\u4e00-\u9fff]", content)) > 20
+    path = _original(m)
+    if not looks_old or not path or path.suffix.lower() != ".pdf":
+        return
+    try:
+        new = _scan.analyze_document(path.read_bytes(), m.filename or "x.pdf", full=True)
+        if new.strip():
+            m.content = new
+            db.commit()
+    except Exception:   # 重讀失敗就維持原本的內容，不影響老師使用
+        db.rollback()
+
+
 @router.get("/{material_id}/content")
 def get_material_content(material_id: UUID, db: Session = Depends(get_db)):
     m = db.query(MaterialEntity).filter(MaterialEntity.id == material_id).first()
     if not m:
         raise HTTPException(status_code=404, detail="教材不存在")
+    _rescan_if_old(m, db)
     return {"id": str(m.id), "filename": m.filename, "subject": m.subject, "grade": m.grade,
             "content": m.content or "", "source": m.source or "upload",
             "driveFileId": m.drive_file_id, "mimeType": m.mime_type}
@@ -160,7 +181,7 @@ async def extract_text(file: UploadFile = File(...)):
     try:
         content = _scan.analyze_document(raw, file.filename or "", full=True)
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=user_message(e, "教材讀取失敗，請確認檔案格式或換一個檔案再試。"))
     return {"content": content}
 
 

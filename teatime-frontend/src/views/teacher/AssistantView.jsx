@@ -18,6 +18,7 @@ import { MCP_SERVERS, PLANNED_TOOLS } from '../../mcp/catalog.js';
 import { useAuditLog } from '../../mcp/useTool.js';
 import { PageHeader, Btn, ApprovalDialog, ErrorBox } from './ui.jsx';
 import TodayBrief from './TodayPanel.jsx';
+import { friendlyError } from '../../errors.js';
 
 // 老師的 AI 助理：MCP 整合的核心。真正的工作在後端（backend-py/agent/）：
 //   tools/list 探索 → LLM 決定呼叫哪些工具 → 攔截檢查 → tools/call（同一步的工具一起跑）
@@ -93,10 +94,10 @@ async function postJson(url, body) {
     try {
         res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     } catch {
-        throw new Error('連不到後端，確認 backend-py 有在執行');
+        throw new Error('連不到伺服器，請稍後再試。');
     }
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(data?.detail || `後端回應錯誤（HTTP ${res.status}）`);
+    if (!res.ok) throw new Error(data?.detail || '系統發生問題，請稍後再試。');
     return data;
 }
 
@@ -170,7 +171,7 @@ function Chat({ onStartClass, onNavigate }) {
             if (r.status === 'error') update({ text: r.error, error: true, steps: r.steps, pending: false });
             else update({ text: r.answer, steps: r.steps, verification: r.verification, pending: false });
         } catch (e) {
-            update({ text: `抱歉，執行時發生錯誤：${e.message}`, error: true, pending: false });
+            update({ text: `抱歉，執行時發生錯誤：${friendlyError(e)}`, error: true, pending: false });
         } finally {
             setBusy(false);
         }

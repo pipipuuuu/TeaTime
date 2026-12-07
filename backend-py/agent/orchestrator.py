@@ -235,7 +235,7 @@ class Orchestrator:
             try:
                 reply = await llm.chat(convo.messages, schema)
             except llm.LlmError as e:
-                return self._result(convo, "error", error=f"{agent.label}：{e}")
+                return self._result(convo, "error", error=str(e))
             convo.steps.append({"type": "llm", "agent": agent.label, "provider": llm.provider(),
                                 "calls": [c.name for c in reply.tool_calls]})
 

@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader } from 'lucide-react';
 import { googleClientId, renderGoogleButton, signInWithGoogle } from './google.js';
+import { friendlyError } from '../errors.js';
 
 // 「用 Google 登入」：選好 Gmail 帳號就登入；第一次用就自動建帳號，不用另外想帳號密碼。
 export default function GoogleSignInButton({ onLogin, role = 'teacher' }) {
@@ -24,12 +25,12 @@ export default function GoogleSignInButton({ onLogin, role = 'teacher' }) {
                 clientId = await googleClientId();
             } catch (e) {
                 // 後端還沒開或正在重開（--reload）：3 秒後自動再試，不用重新整理頁面
-                if (alive) { setState('off'); setMessage(`${e.message}，3 秒後自動重試…`); timer = setTimeout(start, 3000); }
+                if (alive) { setState('off'); setMessage(`${friendlyError(e)}，3 秒後自動重試…`); timer = setTimeout(start, 3000); }
                 return;
             }
             try {
                 if (!alive) return;
-                if (!clientId) { setState('off'); setMessage('Google 登入還沒設定：請在 backend-py/.env 填入 GOOGLE_CLIENT_ID'); return; }
+                if (!clientId) { setState('off'); setMessage('Google 登入還沒開放，請聯絡系統管理員。'); return; }
                 setState('ready'); setMessage('');
                 await renderGoogleButton(box.current, clientId, async (credential) => {
                     setState('busy'); setMessage('');
@@ -37,11 +38,11 @@ export default function GoogleSignInButton({ onLogin, role = 'teacher' }) {
                         const { user, session } = await signInWithGoogle(credential, role);
                         onLoginRef.current({ ...user, session });
                     } catch (e) {
-                        setState('ready'); setMessage(e.message);
+                        setState('ready'); setMessage(friendlyError(e));
                     }
                 });
             } catch (e) {
-                if (alive) { setState('off'); setMessage(e.message); }
+                if (alive) { setState('off'); setMessage(friendlyError(e)); }
             }
         };
         start();

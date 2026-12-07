@@ -19,6 +19,7 @@ import { createDraftAfterClass } from '../../homework/drafts.js';
 import { drawStroke, inPolygon } from '../../classroom/ink.js';
 import { openDoc, canShowAsPages } from '../../classroom/doc.js';
 import PageStage from '../../classroom/PageStage.jsx';
+import { friendlyError } from '../../errors.js';
 
 // 上課視訊頁。
 // 畫面主要顯示「教材」或「老師分享的畫面」。
@@ -354,7 +355,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             setMatState({ status: 'idle' });
         } catch (e) {
             if (seq !== loadSeq.current) return;
-            setMatState({ status: 'error', title: meta?.title || '', isDrive, message: e.message || '讀取教材失敗' });
+            setMatState({ status: 'error', title: meta?.title || '', isDrive, message: friendlyError(e, '讀取教材失敗') });
         }
     }, [mats.data]);
     const skipLoad = useRef(null); // 剛從電腦打開的檔案已經在手上，不用再讀一次
@@ -378,7 +379,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             setPage(0);
             setMaterial(m => ({ ...m, doc }));
         } catch (err) {
-            setError({ message: `沒辦法補上「${file.name}」：${err.message || '上傳失敗'}` });
+            setError({ message: `沒辦法補上「${file.name}」：${friendlyError(err, '上傳失敗')}` });
         } finally { setUploading(false); }
     };
 
@@ -402,7 +403,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             setMaterial({ material_id: saved.id, title: saved.filename, text: '', doc });
             setMatState({ status: 'idle' });
         } catch (err) {
-            setError({ message: `打不開「${file.name}」：${err.message || '上傳失敗'}` });
+            setError({ message: `打不開「${file.name}」：${friendlyError(err, '上傳失敗')}` });
         } finally { setUploading(false); }
     };
 

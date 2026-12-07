@@ -34,9 +34,10 @@ class ScanService:
         from pdfminer.high_level import extract_text_to_fp
         from pdfminer.layout import LAParams
         buf = BytesIO()
-        extract_text_to_fp(BytesIO(data), buf, laparams=LAParams(), output_type="text", codec="utf-8")
+        # detect_vertical：國文課本是直排，沒開的話每個字會變成一行、欄位順序也會亂掉（「子曰：學而時習之」被拆散）
+        extract_text_to_fp(BytesIO(data), buf, laparams=LAParams(detect_vertical=True), output_type="text", codec="utf-8")
         text = buf.getvalue().decode("utf-8", errors="replace")
-        return self._clean(text)
+        return self._clean(text, pdf=True)
 
     def _extract_docx(self, data: bytes) -> str:
         from docx import Document
@@ -54,13 +55,38 @@ class ScanService:
                         parts.append(t)
         return self._clean("\n\n".join(parts))
 
-    def _clean(self, text: str) -> str:
-        text = re.sub(r"[ˇˉ-ˋ˙ㄅ-ㄯㆠ-ㆿ]", "", text)
+    # 中文字和中文標點（中間的空白、換行可以直接拿掉）
+    _CJK = r"[\u3400-\u9fff\uf900-\ufaff，。、；：？！「」『』（）《》〈〉—…．﹁﹂﹃﹄]"
+
+    def _clean(self, text: str, pdf: bool = False) -> str:
+        # 注音符號要保留：字音字形題、注釋（例如「說，音ㄩㄝˋ」）都靠它（以前會整個刪掉）
+        text = text.replace("\u3000", " ").replace("\x0c", "\n")
+        if pdf:
+            lines = []
+            for line in text.split("\n"):
+                t = line.strip()
+                # 印刷雜訊：排版檔名＋頁碼、印刷時間戳記、單獨的頁碼、只有圈號（①②…）的行
+                if re.search(r"\.indd\b", t) or re.fullmatch(r"\d{4}/\d{1,2}/\d{1,2}\s*(上午|下午)?\s*\d{1,2}:\d{2}(:\d{2})?", t):
+                    continue
+                if re.fullmatch(r"\d{1,3}", t) or re.fullmatch(r"[①-⑳㈠-㈩\s]+", t):
+                    continue
+                # 課本裝飾用的年表（「前770年前770年」「1279年1279年」「漢 2」這種碎片）
+                if re.fullmatch(r"(前?\d{1,4}年){1,2}", t) or re.fullmatch(r"[\u4e00-\u9fff]{1,2}\s?\d", t):
+                    continue
+                if lines and t and t == lines[-1]:   # 同一行連續重複兩次（PDF 的出血版面常這樣）
+                    continue
+                lines.append(t)
+            text = "\n".join(lines)
         text = re.sub(r"[ \t]+", " ", text)
-        text = re.sub(r"(?m)^\s+$", "", text)
+        text = re.sub(r"(?m)^ +| +$", "", text)
         text = re.sub(r"\n{3,}", "\n\n", text)
-        # 把不是段落分隔的單個換行折疊為空格（修正 PDF 逐字換行問題）
+        # 句子被拆成兩段（前一段最後是字、不是句末標點，後一段接著是字）→ 接回去
+        text = re.sub(r"(?<=[\u3400-\u9fff，、；：「])\n\n(?=[\u3400-\u9fff])", "", text)
+        # 段落裡的單一換行：中文接中文直接接起來，其他情況換成空格（修正 PDF 逐行斷開）
+        text = re.sub(rf"(?<={self._CJK})\n(?!\n)(?={self._CJK})", "", text)
         text = re.sub(r"(?<!\n)\n(?!\n)", " ", text)
+        # 中文字之間多出來的空白（「論 語 選」→「論語選」）
+        text = re.sub(rf"(?<={self._CJK}) +(?={self._CJK})", "", text)
         return text.strip()
 
     def _smart_extract(self, raw: str, limit: int = MAX_CONTEXT) -> str:

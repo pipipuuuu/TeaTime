@@ -12,6 +12,8 @@ import {
 import { ExamService } from '../services/api.js';
 import ExamDetailModal from './ExamDetailModal.jsx';
 import ExamEditModal from './ExamEditModal.jsx';
+import { friendlyError } from '../src/errors.js';
+import { confirmDialog, alertDialog } from './ConfirmDialog.jsx';
 
 // ── 常數 ──────────────────────────────────────────────────────────────────
 const BLOOM_COLORS = {
@@ -240,7 +242,7 @@ function ImproveSuggestionModal({ exam, onClose }) {
     useEffect(() => {
         ExamService.improveExam(exam.id)
             .then(data => setSuggestion(data.suggestion || data.error || '未收到建議'))
-            .catch(err => setError(err.message || 'AI 修題失敗'))
+            .catch(err => setError(friendlyError(err, 'AI 修題失敗')))
             .finally(() => setLoading(false));
     }, [exam.id]);
 
@@ -383,7 +385,7 @@ function BatchRow({ exam, isSelected, onToggle, onView, onEdit, onExportSingle,
                     <Layout className="w-3.5 h-3.5" />
                 </button>
                 <button
-                    onClick={() => { if (confirm('確定要刪除這道題目嗎？')) onDelete(exam.id); }}
+                    onClick={async () => { if (await confirmDialog('確定要刪除這道題目嗎？', { detail: '刪除後沒辦法復原。' })) onDelete(exam.id); }}
                     disabled={deleting}
                     title="刪除"
                     className="p-1.5 rounded hover:bg-red-50 text-[#C8C5BE] hover:text-[#BA8781] transition-colors disabled:opacity-40"
@@ -536,7 +538,7 @@ export default function DashboardView({ setCurrentView, openEditor }) {
             const data = await ExamService.getAllExams();
             setExams(data);
         } catch (err) {
-            setError(err.message || '無法載入題庫，請確認後端服務是否啟動。');
+            setError(friendlyError(err, '無法載入題庫，請稍後再試。'));
         } finally {
             setLoading(false);
         }
@@ -549,21 +551,21 @@ export default function DashboardView({ setCurrentView, openEditor }) {
             setExams(prev => prev.filter(e => e.id !== id));
             setSelectedIds(prev => { const s = new Set(prev); s.delete(id); return s; });
         } catch (err) {
-            alert(err.message || '刪除失敗');
+            alertDialog(friendlyError(err, '刪除失敗，請稍後再試。'));
         } finally {
             setDeletingId(null);
         }
     };
 
     const handleBulkDelete = async () => {
-        if (!confirm(`確定要刪除選取的 ${selectedIds.size} 道題目嗎？此動作無法復原。`)) return;
+        if (!(await confirmDialog(`確定要刪除選取的 ${selectedIds.size} 道題目嗎？`, { detail: '刪除後沒辦法復原。' }))) return;
         setBulkDeleting(true);
         try {
             await Promise.all([...selectedIds].map(id => ExamService.deleteExam(id)));
             setExams(prev => prev.filter(e => !selectedIds.has(e.id)));
             setSelectedIds(new Set());
         } catch (err) {
-            alert(err.message || '部分題目刪除失敗');
+            alertDialog(friendlyError(err, '有些題目刪除失敗，請稍後再試。'));
             await loadExams();
         } finally {
             setBulkDeleting(false);

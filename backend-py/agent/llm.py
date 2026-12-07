@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 
 import requests
 
-from services.ai_service import DEFAULT_WORKER_URL
+from services.ai_service import DEFAULT_WORKER_URL, friendly_ai_error
 
 log = logging.getLogger(__name__)
 CF_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
@@ -76,7 +76,7 @@ def _providers() -> list[tuple[str, callable]]:
     chain.append(("cloudflare-worker（JSON 模式）", _chat_worker))
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if key:
-        g = (GEMINI_OPENAI_URL, key, os.getenv("GEMINI_MODEL", "gemini-2.5-flash"))
+        g = (GEMINI_OPENAI_URL, key, os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))   # 2.5-flash 新帳號已經不能用
         chain.append((f"gemini 備用（{g[2]}）", lambda m, t, g=g: _chat_openai(g, m, t)))
     if os.getenv("AGENT_LLM_FALLBACK", "1").strip() == "0":
         chain = chain[:1]
@@ -105,11 +105,9 @@ async def chat(messages: list[dict], tools: list[dict]) -> LlmReply:
         except Exception as e:
             log.warning("LLM %s 失敗：%s", name, e)
             errors.append(f"{name}：{e}")
-    if len(errors) == 1 and errors[0].startswith("cloudflare-worker"):
-        # 只有 Worker 一個可以用（沒設 GEMINI_API_KEY）：直接把 Worker 的原因（例如額度用完）告訴老師
-        raise LlmError(errors[0].split("：", 1)[1] + "（在 .env 設定 GEMINI_API_KEY 就會自動改用 Gemini 備用）")
-    raise LlmError("AI 暫時連不上語言模型（主要和備用都失敗），請確認網路或 .env 裡的 LLM 設定："
-                   + "；".join(errors))
+    # 原始錯誤（英文、狀態碼）只寫進後端紀錄；老師看到的是一句看得懂的話
+    log.warning("LLM 主要和備用都失敗：%s", "；".join(errors))
+    raise LlmError(friendly_ai_error("；".join(e.split("：", 1)[-1] for e in errors)))
 
 
 def _with_signature(m: dict) -> dict:

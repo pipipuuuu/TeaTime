@@ -33,6 +33,7 @@ from services.validation_service import similar_stem
 
 from .common import AI_FAILED, INVALID_PARAMS, RANGE_NOT_FOUND, db_session, fail, load_material, material_text, meta
 from .security import STUDENT, TEACHER, ToolGuard, student_of, visible_subjects
+from services.errors import user_message
 
 # ---- 檢查規則用到的正規表示式 ----
 LETTERS = "ABCDE"
@@ -42,7 +43,6 @@ QUOTED = re.compile(r"[「『〈《“\"]([^」』〉》”\"]{2,20})[」』〉�
 # 選項常帶「省、市」等字尾，解析裡只寫「廣東」也要認得
 SUFFIX = re.compile(r"(省|市|縣|鄉|鎮|區|國|州|人|族)$")
 
-_exam = ExamService()
 
 mcp = MCPServer(
     "TeaTime Question Bank",
@@ -202,10 +202,11 @@ def generate_questions(material_id: str, range: str, ctx: Context, count: int = 
                                   documentContext=m.content, materialRange=range, difficultyLevel=difficulty,
                                   questionTypes=[{"type": "single", "count": count}])
             skipped: List[dict] = []
+            exam_svc = ExamService()   # 每次出題各自一份，多位老師同時出題時不會互相干擾
             try:
-                saved = _exam.generate_and_save(req, db, skipped)  # 重複題在存之前就擋掉了（skipped）
+                saved = exam_svc.generate_and_save(req, db, skipped)  # 重複題在存之前就擋掉了（skipped）
             except Exception as e:
-                raise fail(AI_FAILED, f"AI 出題失敗：{e}", "稍後再試一次，或減少題數")
+                raise fail(AI_FAILED, "AI 出題失敗：" + user_message(e, "請稍後再試。"), "稍後再試一次，或減少題數")
             out = []
             for e in saved:
                 q = {"id": str(e.id), "stem": e.stem_text, "options": e.options_data or [], "answer": e.answer_text,
@@ -227,7 +228,7 @@ def generate_questions(material_id: str, range: str, ctx: Context, count: int = 
     kept = [q for q in out if q["validation"]["valid"]]
     rejected += [{"id": None, "stem": x["stem"], "reasons": [x["reason"]]} for x in skipped]
     return {"questions": kept, "passed": len(kept), "failed": len(rejected), "rejected": rejected,
-            **meta("questions", scope_chars=len(scope), model=_exam.ai.provider, saved_only_valid=True)}
+            **meta("questions", scope_chars=len(scope), model=exam_svc.ai.provider, saved_only_valid=True)}
 
 
 def _weak_topics(db, student_id: str, subjects: Optional[List[str]]) -> List[str]:

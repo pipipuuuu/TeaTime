@@ -84,10 +84,11 @@ async function rpc(serverId, method, params) {
             body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcSeq, method, params }),
         });
     } catch {
-        throw new McpError(ERR.INTERNAL, `連不到 MCP server「${serverId}」`, { hint: '確認後端（backend-py）有在執行' });
+        console.warn('[TeaTime] 連不到 MCP server', serverId);
+        throw new McpError(ERR.INTERNAL, '連不到伺服器，請稍後再試。');
     }
     const body = await res.json().catch(() => null);
-    if (!res.ok || !body) throw new McpError(ERR.INTERNAL, `MCP server「${serverId}」回應錯誤（HTTP ${res.status}）`, { hint: '確認後端（backend-py）有在執行' });
+    if (!res.ok || !body) { console.warn('[TeaTime] MCP server 回應錯誤', serverId, res.status); throw new McpError(ERR.INTERNAL, '系統發生問題，請稍後再試。'); }
     if (body.error) throw new McpError(body.error.code, body.error.message, body.error.data);
     return body.result;
 }
@@ -126,7 +127,7 @@ export async function callTool(serverId, toolName, args = {}, opts = {}) {
     const base = { id: ++rpcSeq, at: new Date().toISOString(), role: actor.role, server: serverId, tool: toolName, args };
     try {
         if (PLANNED_TOOLS.some(t => t.server === serverId && t.name === toolName)) {
-            throw new McpError(ERR.METHOD_NOT_FOUND, `${toolName} 還沒實作（規劃中）`, { hint: '需要先申請 Google OAuth' });
+            throw new McpError(ERR.METHOD_NOT_FOUND, `${toolName} 還沒實作（規劃中）`, { hint: '這個功能還在準備中' });
         }
         const tool = (await listTools(serverId)).find(t => t.name === toolName);
         if (!tool) throw new McpError(ERR.METHOD_NOT_FOUND, `找不到工具 ${serverId}/${toolName}`);

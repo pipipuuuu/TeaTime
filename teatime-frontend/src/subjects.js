@@ -7,3 +7,12 @@ export const CORE_SUBJECTS = ['國文', '英文', '數學', '社會', '自然'];
 const ALIAS = { 國語: '國文', 語文: '國文', 英語: '英文', 歷史: '社會', 地理: '社會', 公民: '社會',
     自然科學: '自然', 理化: '自然', 物理: '自然', 化學: '自然', 生物: '自然', 地科: '自然', 地球科學: '自然' };
 export const coreSubject = (s) => (s ? ALIAS[s] || s : '');
+
+// 從檔名猜科目（例如「國中國文1上_論語選.pdf」→ 國文），猜不到回傳空字串
+const NAME_WORDS = [['國文', ['國文', '國語', '語文']], ['英文', ['英文', '英語', 'english']], ['數學', ['數學', 'math']],
+    ['社會', ['社會', '歷史', '地理', '公民']], ['自然', ['自然', '理化', '生物', '物理', '化學', '地科', '地球科學']]];
+export const guessSubjectFromName = (name) => {
+    const t = String(name || '').toLowerCase();
+    const hit = NAME_WORDS.find(([, words]) => words.some(w => t.includes(w)));
+    return hit ? hit[0] : '';
+};

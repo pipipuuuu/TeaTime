@@ -24,11 +24,26 @@ MOCK_SINGLE = (
 DEFAULT_WORKER_URL = "https://tutor.sapple0403.workers.dev"  # 和 AI 助教共用的 Cloudflare Worker
 
 
+
+_QUOTA_WORDS = ("額度", "429", "quota", "rate limit", "resource_exhausted", "exhausted", "too many requests")
+
+
+def friendly_ai_error(raw: Optional[str]) -> str:
+    """把 AI 服務的原始錯誤（英文、狀態碼、模型名稱）換成老師看得懂的一句話。
+    原始內容只寫進後端的紀錄（黑色視窗），不顯示在畫面上。"""
+    parts = [p for p in str(raw or "").split("；") if p.strip()]
+    if parts and all(any(w in p.lower() for w in _QUOTA_WORDS) for p in parts):
+        return "今天的 AI 免費額度用完了，請明天早上 8 點後再試。"
+    if any("太忙" in p for p in parts):
+        return "AI 現在使用的人太多，請過幾分鐘再試。"
+    return "AI 暫時沒有回應，請稍後再試；如果一直這樣，請聯絡系統管理員。"
+
 class AIQuotaError(Exception):
     """Cloudflare Workers AI 今日免費額度用完。"""
 
 
 class AIService:
+    _cooldown: Dict[str, float] = {}  # 額度用完的服務先跳過一段時間（所有出題共用，知道今天哪個服務沒額度了）
     def __init__(self):
         # AI_PROVIDER：cloudflare（預設，和 AI 助教共用，不需要金鑰）或 gemini（需要 GEMINI_API_KEY）
         self.provider = (os.getenv("AI_PROVIDER") or "cloudflare").strip().lower()
@@ -36,7 +51,7 @@ class AIService:
         self.last_error: Optional[str] = None
 
         self.api_key = os.getenv("GEMINI_API_KEY", "")
-        self.model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        self.model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")   # 2.5-flash 新帳號已經不能用
         if self.provider == "cloudflare":
             self.throttle_ms = int(os.getenv("WORKER_THROTTLE_MS", "0"))
             # Worker 單次回覆上限約 2048 tokens，一次只出幾題，避免題目被截斷
@@ -56,28 +71,39 @@ class AIService:
         self.fallback = os.getenv("AI_FALLBACK", "1").strip() != "0"
         self._throttles = {"cloudflare": int(os.getenv("WORKER_THROTTLE_MS", "0")),
                            "gemini": int(os.getenv("GEMINI_THROTTLE_MS", "7000"))}
-        self._cooldown: Dict[str, float] = {}  # 額度用完的服務先跳過一段時間，不要每次都先撞一次牆
         self.last_provider: Optional[str] = None  # 最近一次真的出題的是哪一個
 
     def _has(self, name: str) -> bool:
         return bool(self.worker_url) if name == "cloudflare" else bool(self.api_key)
 
+    def exhausted(self) -> bool:
+        """有設定的 AI 全部都在「額度用完」的冷卻中：再叫也只會失敗，出題應該立刻停下來告訴老師。"""
+        names = [n for n in ("cloudflare", "gemini") if self._has(n) and (n == self.provider or self.fallback)]
+        now = time.time()
+        return bool(names) and all(self._cooldown.get(n, 0) > now for n in names)
+
     def _ready(self) -> bool:
         return self._has(self.provider) or (self.fallback and any(self._has(p) for p in ("cloudflare", "gemini")))
 
-    def _order(self) -> list:
-        """要試的順序：主要的在前；有設定備用才加上另一個。額度用完、還在冷卻的排到最後。"""
+    def _order(self, prefer: Optional[str] = None) -> list:
+        """要試的順序：主要的在前；有設定備用才加上另一個。額度用完、還在冷卻的排到最後。
+        prefer：這次想先用哪一個（驗算時用，和出題不同的模型才是獨立檢查）。"""
         other = "gemini" if self.provider == "cloudflare" else "cloudflare"
         names = [self.provider] + ([other] if self.fallback else [])
+        if prefer in names:
+            names = [prefer] + [n for n in names if n != prefer]
         names = [n for n in names if self._has(n)]
         now = time.time()
         return sorted(names, key=lambda n: self._cooldown.get(n, 0) > now)  # sorted 是穩定排序，其他順序不變
 
     def _complete(self, system: str, user: str, schema: Optional[Dict], max_tokens: int,
-                  temperature: float, timeout: int) -> Optional[str]:
+                  temperature: float, timeout: int, prefer: Optional[str] = None) -> Optional[str]:
         """【第 6 週 韌性】依序試主要、備用的 AI，回傳第一個成功的文字；全部失敗回 None（原因在 last_error）。"""
+        if self.exhausted():   # 全部都在額度冷卻中：不用再敲一次（Gemini 每次還要等節流間隔）
+            self.last_error = self.last_error or "今天的 AI 免費額度都用完了"
+            return None
         errors = []
-        for name in self._order():
+        for name in self._order(prefer):
             try:
                 if name == "cloudflare":
                     # Worker 單次回覆上限 2048 tokens
@@ -112,13 +138,17 @@ class AIService:
         self, system: str, user: str, schema: Optional[Dict] = None, max_tokens: int = 2048, timeout: int = 120
     ) -> Optional[str]:
         self._throttle("cloudflare")
+        # 不把 JSON Schema 交給 Worker：Worker 會把 schema 原文接在提示詞後面，Llama 常常直接把 schema 抄回來
+        # （實測國文填充題幾乎每次都這樣）。改成在提示詞附一個「填好的範例」，回來後自己挑出答案那段 JSON。
+        if schema:
+            system = (system + "\n\n請直接回傳一個 JSON 物件，不要 markdown、不要其他文字。"
+                      "欄位和結構照下面的範例，括號裡的文字要換成真正的內容：\n"
+                      + json.dumps(self._schema_example(schema), ensure_ascii=False))
         payload: Dict[str, Any] = {
             "system": system,
             "messages": [{"role": "user", "content": user}],
             "maxTokens": max_tokens,
         }
-        if schema:
-            payload["schema"] = schema
         try:
             resp = requests.post(self.worker_url, json=payload, timeout=timeout)
             self._last_call = time.time() * 1000
@@ -135,13 +165,53 @@ class AIService:
                 logger.error("Worker 錯誤 %d: %s", resp.status_code, str(data)[:500])
                 return None
             result = data["result"]
-            return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
+            if isinstance(result, str):
+                return self._pick_json(result) if schema else result
+            return json.dumps(result, ensure_ascii=False)
         except AIQuotaError:
             raise
         except Exception as e:
             self.last_error = f"連不到 AI 服務：{e}"
             logger.error("呼叫 Worker 例外：%s", e)
             return None
+
+    # 範例裡各欄位的說明文字（沒列到的欄位用欄位名稱）
+    _EXAMPLE_TEXT = {"type": "題型", "stem": "題幹", "answer": "答案", "answers": "答案", "options": "選項",
+                     "explanation": "解析", "model_answer": "參考答案", "scoring_points": "評分要點",
+                     "solution_steps": "計算過程", "context": "共用題材", "work": "計算過程"}
+
+    @classmethod
+    def _schema_example(cls, schema: Dict, key: str = "") -> Any:
+        """把 JSON Schema 變成一個「填好的範例」給 Llama 看（它看範例比看 schema 穩定）。"""
+        t = schema.get("type")
+        if t == "object":
+            return {k: cls._schema_example(v, k) for k, v in (schema.get("properties") or {}).items()}
+        if t == "array":
+            item = schema.get("items") or {"type": "string"}
+            if key == "options":
+                return [f"{c}. （選項）" for c in "ABCD"]
+            return [cls._schema_example(item, key)]
+        return f"（{cls._EXAMPLE_TEXT.get(key, key or '內容')}）"
+
+    @staticmethod
+    def _pick_json(text: str) -> str:
+        """從回覆裡挑出答案那段 JSON：可能夾著 markdown、說明文字，或先抄了一段 schema 才回答。
+        找出所有完整的 JSON 物件，跳過 schema（有 "properties" 的），回傳最後一個。都找不到就原樣回傳。"""
+        dec = json.JSONDecoder()
+        found, i = [], 0
+        while True:
+            i = text.find("{", i)
+            if i == -1:
+                break
+            try:
+                obj, end = dec.raw_decode(text, i)
+            except ValueError:
+                i += 1
+                continue
+            if isinstance(obj, dict) and not ("properties" in obj and obj.get("type") == "object"):
+                found.append(obj)
+            i = end
+        return json.dumps(found[-1], ensure_ascii=False) if found else text
 
     # ── 節流 ─────────────────────────────────────────────────────────────────
 
@@ -160,7 +230,7 @@ class AIService:
 
     # ── 核心呼叫 ─────────────────────────────────────────────────────────────
 
-    def _call_gemini(self, body: Dict[str, Any], timeout: int = 120, _retry: bool = True) -> Optional[str]:
+    def _call_gemini(self, body: Dict[str, Any], timeout: int = 120, _retry: bool = True, _busy: int = 0) -> Optional[str]:
         if not self.api_key:
             return None
         self._throttle("gemini")
@@ -181,6 +251,17 @@ class AIService:
                     time.sleep(15)
                     return self._call_gemini(body, timeout, _retry=False)
                 raise AIQuotaError("Gemini 的免費額度用完了（或請求太頻繁），請稍後再試。")
+
+            if resp.status_code in (500, 502, 503, 504):
+                # Google 那邊暫時太忙（503 high demand）：通常幾秒就好，等一下再試，最多再試兩次
+                if _busy < 2:
+                    wait = (3, 8)[_busy]
+                    logger.warning("Gemini 暫時太忙（%d），%d 秒後再試", resp.status_code, wait)
+                    time.sleep(wait)
+                    return self._call_gemini(body, timeout, _retry, _busy + 1)
+                self.last_error = f"Gemini 太忙（{resp.status_code}）"
+                logger.error("Gemini 一直太忙 %d: %s", resp.status_code, resp.text[:300])
+                return None
 
             if resp.status_code != 200:
                 self.last_error = f"Gemini 錯誤（{resp.status_code}）"
@@ -211,12 +292,14 @@ class AIService:
         question_number: int,
         question_type: str,
         response_schema: Optional[Dict] = None,
+        prefer: Optional[str] = None,
     ) -> str:
         if not self._ready():
             logger.warning("AI 未設定，使用示範題")
             return self._mock(subject, topic, question_number, question_type)
 
-        result = self._complete(system_prompt, user_prompt, response_schema, max_tokens=4096, temperature=0.7, timeout=120)
+        result = self._complete(system_prompt, user_prompt, response_schema, max_tokens=4096, temperature=0.7, timeout=120,
+                                prefer=prefer)
         if result is None:
             logger.warning("主要和備用 AI 都失敗，單題改用示範題：%s", self.last_error)
             return self._mock(subject, topic, question_number, question_type)
@@ -235,11 +318,13 @@ class AIService:
         count: int,
         question_type: str,
         batch_schema: Optional[Dict] = None,
+        prefer: Optional[str] = None,
     ) -> str:
         if not self._ready():
             return self._mock_batch(subject, topic, batch_start, count, question_type)
 
-        result = self._complete(system_prompt, user_prompt, batch_schema, max_tokens=8192, temperature=0.75, timeout=180)
+        result = self._complete(system_prompt, user_prompt, batch_schema, max_tokens=8192, temperature=0.75, timeout=180,
+                                prefer=prefer)
         if result is None:
             # 回空字串：exam_service 會重試、再改逐題出；真的都不行會把 last_error 告訴老師
             logger.warning("主要和備用 AI 都失敗（批次）：%s", self.last_error)
@@ -248,6 +333,20 @@ class AIService:
         return result
 
     # ── 圖片分析 ─────────────────────────────────────────────────────────────
+
+    def solve(self, system_prompt: str, user_prompt: str, schema: Dict) -> Optional[str]:
+        """【System 2 解題 Agent】驗算用：優先用和剛剛出題「不同」的模型獨立解題（有 Gemini 就用 Gemini 驗 Cloudflare 出的題），
+        那個用不了才退回同一個。不影響 last_provider / last_error（那是出題用的紀錄）。"""
+        made_by, err = self.last_provider, self.last_error
+        prefer = "gemini" if made_by == "cloudflare" else "cloudflare" if made_by == "gemini" else None
+        try:
+            return self._complete(system_prompt, user_prompt, schema, max_tokens=2048, temperature=0.1,
+                                  timeout=120, prefer=prefer)
+        except Exception as e:
+            logger.warning("驗算失敗：%s", e)
+            return None
+        finally:
+            self.last_provider, self.last_error = made_by, err
 
     def analyze_image(self, image_bytes: bytes, mime_type: str) -> str:
         if not self.api_key:
@@ -272,7 +371,8 @@ class AIService:
         try:
             result = self._call_gemini(body)
         except AIQuotaError as e:
-            return f"圖片分析失敗：{e}"
+            logger.warning("圖片分析失敗：%s", e)
+            return "圖片分析失敗：" + friendly_ai_error(str(e))
         return result or "圖片分析失敗，請確認圖片格式是否支援。"
 
     # ── AI 修題建議 ───────────────────────────────────────────────────────────
@@ -314,7 +414,9 @@ class AIService:
         prompt = "".join(lines)
         result = self._complete("你是一位資深教師兼命題委員，請用繁體中文回答。", prompt, None,
                                 max_tokens=1024, temperature=0.5, timeout=60)
-        return result or f"AI 修題建議暫時無法使用，請稍後再試。（{self.last_error or '沒有回應'}）"
+        if not result:
+            logger.warning("AI 修題建議失敗：%s", self.last_error)
+        return result or friendly_ai_error(self.last_error)
 
     # ── Mock ─────────────────────────────────────────────────────────────────
 

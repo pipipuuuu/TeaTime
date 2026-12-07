@@ -3,6 +3,7 @@
 // 這是什麼：考卷樣板編輯器：設定考卷的版面（標題、欄位、字型），存成樣板之後重複使用。
 // ======================================================================
 import { useState } from 'react';
+import { confirmDialog } from './ConfirmDialog.jsx';
 import {
     Bookmark, BookmarkCheck, RotateCcw, Maximize2, Type, Layout,
     ListOrdered, AlignLeft, Save, Trash2, Check,
@@ -120,8 +121,8 @@ export default function TemplateEditorView() {
         showToast(`已載入範本「${name}」`);
     };
 
-    const deleteTemplate = (name) => {
-        if (!window.confirm(`確定要刪除範本「${name}」嗎？`)) return;
+    const deleteTemplate = async (name) => {
+        if (!(await confirmDialog(`確定要刪除範本「${name}」嗎？`))) return;
         const updated = templates.filter(t => t.name !== name);
         setTemplates(updated);
         localStorage.setItem(TEMPLATE_KEY, JSON.stringify(updated));

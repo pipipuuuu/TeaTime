@@ -1,13 +1,13 @@
 // ======================================================================
 // 檔案：teatime-frontend/src/homework/ai.js
 // 這是什麼：老師端「發布作業」用的 AI：依教材出 5 題、規劃學生寫錯時星星助教要怎麼教。
-//          直接呼叫 Cloudflare Worker（和星星助教共用），不經過 MCP。
+//          經過後端 /api/ai/json（和智能出題同一套）：用 .env 設定的 Worker、Cloudflare 沒額度自動換 Gemini、錯誤是中文。
 // 對應課程（PPT）：【期末報告 System 1 / System 2】strictChecks()：sys2 模式才跑程式檢查，方便 demo 兩者的差別
 // ======================================================================
-// 發布作業時呼叫 AI 出題：和星星助教用同一個 Cloudflare Worker（Workers AI），設定也讀星星助教的 config.js。
+// System 1／System 2 的模式設定還是讀星星助教的 config.js。
+import { safeFetch } from '../errors.js';
 import { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, answerText } from './prompts.js';
 
-const DEFAULT_WORKER = 'https://tutor.sapple0403.workers.dev';
 let cfgPromise = null;
 
 /** 讀 /ai-tutor/config.js（window.TUTOR_CONFIG），空白的欄位用預設值 */
@@ -16,7 +16,7 @@ function config() {
         cfgPromise = new Promise((resolve) => {
             const done = () => {
                 const raw = Object.fromEntries(Object.entries(window.TUTOR_CONFIG || {}).filter(([, v]) => v !== ''));
-                resolve({ workerUrl: DEFAULT_WORKER, mode: 'sys1', ...raw });
+                resolve({ mode: 'sys1', ...raw });
             };
             if (window.TUTOR_CONFIG) return done();
             const s = document.createElement('script');
@@ -34,21 +34,19 @@ export async function strictChecks() {
     return (await config()).mode === 'sys2';
 }
 
-// Llama 偶爾會回傳解析不了的 JSON，有 schema 的請求最多重試三次
+// AI 偶爾會回傳解析不了的 JSON（後端回 502），最多重試三次；額度用完、連不上（503）就直接告訴老師
 async function askWorker({ system, content, schema, maxTokens = 2048, onRetry }) {
-    const { workerUrl } = await config();
     for (let attempt = 1; ; attempt++) {
-        const res = await fetch(workerUrl, {
+        const res = await safeFetch('/api/ai/json', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ system, messages: [{ role: 'user', content }], schema, maxTokens }),
-        }).catch(() => null);
-        if (!res) throw new Error('連不到 AI（Cloudflare Worker），請確認網路連線');
+            body: JSON.stringify({ system, content, schema, maxTokens }),
+        });
         const data = await res.json().catch(() => null);
-        const formatError = (res.status === 502 && /JSON/.test(data?.error || '')) || (res.ok && (typeof data?.result !== 'object' || data.result === null));
+        const formatError = res.status === 502 || (res.ok && (typeof data?.result !== 'object' || data.result === null));
         if (formatError && attempt < 3) { onRetry?.(attempt + 1); continue; }
-        if (!res.ok || !data || data.error) throw new Error((data?.error || `AI 回應錯誤（${res.status}）`).replace(/[。.]$/, ''));
-        if (typeof data.result !== 'object' || data.result === null) throw new Error('AI 沒有回傳正確的格式，請再試一次');
+        if (!res.ok) throw new Error(data?.detail || 'AI 暫時沒有回應，請稍後再試。');
+        if (typeof data?.result !== 'object' || data.result === null) throw new Error('AI 沒有回傳正確的格式，請再試一次');
         return data.result;
     }
 }

@@ -9,6 +9,7 @@ import { ChevronLeft, ChevronRight, Video, CalendarCheck, MapPin, X, Clock, Book
 import { connectFreeBusy, disconnectFreeBusy, fetchBusy, freeBusyConnected, loadCalendarStatus } from '../../auth/google.js';
 import { useTool } from '../../mcp/useTool.js';
 import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, fmtTime, JoinButton, useNow } from './ui.jsx';
+import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 // 線上課是藍色、實體課是紅色
@@ -109,7 +110,7 @@ export default function CalendarView({ onStartClass }) {
     const shiftMonth = (n) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
 
     const disconnectGoogle = async () => {
-        if (!window.confirm('取消連接 Google 日曆？TeaTime 會向 Google 撤銷授權，並刪除保存的授權。')) return;
+        if (!(await confirmDialog('要取消連接 Google 日曆嗎？', { detail: 'TeaTime 會向 Google 撤銷授權，並刪除保存的授權。', okText: '取消連接', cancelText: '先不要' }))) return;
         try {
             await disconnectFreeBusy();
             setConnected(false);

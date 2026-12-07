@@ -12,10 +12,12 @@ export default function AiTutorView({ open = '' }) {
     const [selectedId, setSelectedId]       = useState('');
     const [selectedMat, setSelectedMat]     = useState(null);
     const [injected, setInjected]           = useState(false);
+    const [loadError, setLoadError]         = useState('');   // 教材清單或教材內容載入失敗
     const iframeRef                         = useRef(null);
 
     useEffect(() => {
-        MaterialService.listMaterials().then(setMaterials).catch(() => {});
+        MaterialService.listMaterials().then(setMaterials)
+            .catch(e => { console.warn('[TeaTime] 教材清單載入失敗', e); setLoadError('教材清單載入失敗，請重新整理頁面再試。'); });
     }, []);
 
     const inject = useCallback(async (id) => {
@@ -34,12 +36,14 @@ export default function AiTutorView({ open = '' }) {
                 filename: full.filename,
             }));
             setInjected(true);
+            setLoadError('');
             // 重新載入 iframe 讓它讀到 localStorage
             if (iframeRef.current) {
                 iframeRef.current.src = iframeRef.current.src;
             }
         } catch (e) {
-            console.error('教材載入失敗', e);
+            console.warn('[TeaTime] 教材載入失敗', e);
+            setLoadError('教材載入失敗，請再選一次，或重新整理頁面。');
         }
     }, []);
 
@@ -58,6 +62,9 @@ export default function AiTutorView({ open = '' }) {
     return (
         <div className="flex flex-col h-full">
             {/* 教材選擇器列 */}
+            {loadError && (
+                <div className="flex-shrink-0 bg-red-50 border-b border-red-200 px-4 py-2 text-sm font-sans text-red-600">{loadError}</div>
+            )}
             {materials.length > 0 && (
                 <div className="flex-shrink-0 bg-white border-b border-[#E8E6E1] px-4 py-2.5 flex items-center gap-2">
                     <BookOpen className="w-4 h-4 text-[#8299A8] flex-shrink-0" />

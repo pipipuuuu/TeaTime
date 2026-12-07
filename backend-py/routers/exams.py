@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from schemas import ExamGenerateReq, ExamUpdateReq, ExamOut
 from services.exam_service import ExamService
+from services.errors import user_message
 
 router = APIRouter()
 _service = ExamService()
@@ -40,9 +41,9 @@ def get_exam(exam_id: uuid.UUID, db: Session = Depends(get_db)):
 @router.post("/generate")
 def generate_exam(req: ExamGenerateReq, db: Session = Depends(get_db)):
     try:
-        exams = _service.generate_and_save(req, db)
+        exams = ExamService().generate_and_save(req, db)
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=user_message(e, "出題失敗，請稍後再試。"))
     return [_to_out(e) for e in exams]
 
 
@@ -51,22 +52,28 @@ async def generate_exam_stream(req: ExamGenerateReq, db: Session = Depends(get_d
     loop = asyncio.get_event_loop()
     queue: asyncio.Queue = asyncio.Queue()
 
+    service = ExamService()      # 每次出題各自一份：多位老師同時出題時，取消、標記的題目、錯誤原因不會互相干擾
+    cancel = threading.Event()   # 前端按「取消出題」會中斷連線，這裡收到就叫出題的執行緒停下來
+
     def sync_work():
         def on_event(event_type: str, data: dict):
             asyncio.run_coroutine_threadsafe(queue.put((event_type, data)), loop)
 
-        _service.generate_with_progress(req, on_event, db)
+        service.generate_with_progress(req, on_event, db, cancel)
         asyncio.run_coroutine_threadsafe(queue.put(("__done__", {})), loop)
 
     thread = threading.Thread(target=sync_work, daemon=True)
     thread.start()
 
     async def event_generator():
-        while True:
-            event_type, data = await queue.get()
-            if event_type == "__done__":
-                break
-            yield f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
+        try:
+            while True:
+                event_type, data = await queue.get()
+                if event_type == "__done__":
+                    break
+                yield f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
+        finally:
+            cancel.set()   # 正常結束也設，沒有影響；連線中斷（取消、關分頁）時就會讓出題停下來
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
@@ -76,7 +83,7 @@ def update_exam(exam_id: uuid.UUID, req: ExamUpdateReq, db: Session = Depends(ge
     try:
         return _to_out(_service.update_exam(exam_id, req, db))
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=user_message(e, "儲存失敗，請稍後再試。"))
 
 
 @router.delete("/{exam_id}", status_code=204)
@@ -90,9 +97,9 @@ def delete_exam(exam_id: uuid.UUID, db: Session = Depends(get_db)):
 @router.post("/{exam_id}/improve")
 def improve_exam(exam_id: uuid.UUID, db: Session = Depends(get_db)):
     try:
-        suggestion = _service.suggest_improvement(exam_id, db)
+        suggestion = ExamService().suggest_improvement(exam_id, db)
         return {"suggestion": suggestion}
     except ValueError:
         raise HTTPException(status_code=404)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"AI 修題建議失敗：{e}")
+        raise HTTPException(status_code=500, detail=user_message(e, "AI 修題建議暫時無法使用，請稍後再試。"))

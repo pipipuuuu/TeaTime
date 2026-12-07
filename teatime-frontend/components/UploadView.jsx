@@ -10,6 +10,7 @@ import {
     AlignLeft, Bell, BellOff, Camera, Layers, X, Crosshair,
 } from 'lucide-react';
 import { ExamService, MaterialService } from '../services/api.js';
+import { friendlyError } from '../src/errors.js';
 
 const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會', '其他'];
 const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
@@ -71,6 +72,30 @@ const SUBJECT_SECTIONS = {
         R('gen_short',    'short',       'short',       '簡答題', '文字說明作答',       { count: 2, points: 6 }),
         R('gen_calc',     'calculation', 'calculation', '計算題', '列式求解',           { count: 0, points: 8 }),
     ],
+};
+
+// 從檔名猜科目、年級（和後端 routers/materials.py 的 guess_subject／guess_grade 同一套規則）
+const SUBJECT_WORDS = [
+    ['國文', ['國文', '國語', '語文']],
+    ['英文', ['英文', '英語', 'english']],
+    ['數學', ['數學', 'math']],
+    ['社會', ['社會', '歷史', '地理', '公民']],
+    ['自然科學', ['自然', '理化', '生物', '物理', '化學', '地科', '地球科學']],
+];
+const guessSubject = (name) => {
+    const t = (name || '').toLowerCase();
+    const hit = SUBJECT_WORDS.find(([, words]) => words.some(w => t.includes(w)));
+    return hit ? hit[0] : null;
+};
+const guessGrade = (name) => {
+    const t = name || '';
+    let m = t.match(/國([一二三])/);
+    if (m) return '國' + m[1];
+    m = t.match(/([七八九])年級/);
+    if (m) return { 七: '國一', 八: '國二', 九: '國三' }[m[1]];
+    m = t.match(/(?:^|[^\d])([123])\s*[上下]/);
+    if (m) return { 1: '國一', 2: '國二', 3: '國三' }[m[1]];
+    return null;
 };
 
 const CN_NUM = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
@@ -161,18 +186,20 @@ function sendNotification(title, body) {
 
 export default function UploadView({ setCurrentView }) {
     const fileInputRef  = useRef(null);
+    const abortRef      = useRef(null);   // 出題中的連線，按「取消出題」時中斷
     const imageInputRef = useRef(null);
 
     // ── 教材庫選取 ─────────────────────────────────────────────────────
     const [materials, setMaterials]           = useState([]);
     const [selectedMaterial, setSelectedMaterial] = useState(null);
     const [matLoading, setMatLoading]         = useState(false);
+    const [matError, setMatError]             = useState(false);   // 教材清單載入失敗
 
     useEffect(() => {
         setMatLoading(true);
         MaterialService.listMaterials()
-            .then(data => setMaterials(data))
-            .catch(() => {})
+            .then(data => { setMaterials(data); setMatError(false); })
+            .catch(e => { console.warn('[TeaTime] 教材清單載入失敗', e); setMatError(true); })
             .finally(() => setMatLoading(false));
     }, []);
 
@@ -199,7 +226,7 @@ export default function UploadView({ setCurrentView }) {
             // 教材帶了科目：試卷結構也換成該科的段考範本（和手動點科目一樣），不然會停在數學範本
             if (subj && SUBJECT_SECTIONS[subj]) setTypeCfg(defaultSections(subj));
         } catch (e) {
-            setError(e.message);
+            setError(friendlyError(e));
         }
     }, []);
 
@@ -217,6 +244,7 @@ export default function UploadView({ setCurrentView }) {
     const [progress, setProgress]           = useState({ current: 0, total: 0 });
     const [savedCount, setSavedCount]       = useState(0);
     const [skippedList, setSkippedList]     = useState([]);   // 後端沒存的題目和原因（例如重複題）
+    const [flaggedList, setFlaggedList]     = useState([]);   // 驗算答案對不上、標成「AI 驗證未通過」的題目
     const [formData, setFormData]           = useState({
         subject:          '數學',
         grade:            '國二',
@@ -259,6 +287,26 @@ export default function UploadView({ setCurrentView }) {
         : Math.min(scanResult.replace(/\s+/g, '').length, 4000);
     const thinMaterial = usableChars > 0 && totalCount > 0 && totalCount <= MAX_TOTAL
         && usableChars / totalCount < CHARS_PER_QUESTION;
+    // 預估出題時間：Cloudflare 一次出 3 題（每批約 15 秒）、題組一組一批；
+    // 要驗算的大題每批再多一次 Gemini（含間隔約 8 秒）。只是估計，實際看 AI 當下的速度。
+    const subjectName = formData.subject === '其他' ? formData.customSubject : formData.subject;
+    const estSeconds = typeCfg.reduce((sec, r) => {
+        const n = rowCount(r);
+        if (!n) return sec;
+        const batches = r.mode === 'group' ? r.sizes.length : Math.ceil(n / 3);
+        return sec + batches * 15 + batches * 10;   // 出題約 15 秒＋另一個 AI 驗算／審題約 10 秒（每一批）
+    }, 10);
+    const estMin = Math.max(1, Math.floor(estSeconds / 60));
+    const estText = estSeconds < 60 ? '不到 1 分鐘' : `約 ${estMin}–${estMin + 1} 分鐘`;
+    // 出題中已經過了幾秒
+    const [elapsed, setElapsed] = useState(0);
+    useEffect(() => {
+        if (status !== 'generating') { setElapsed(0); return; }
+        const t0 = Date.now();
+        const id = setInterval(() => setElapsed(Math.floor((Date.now() - t0) / 1000)), 1000);
+        return () => clearInterval(id);
+    }, [status]);
+    const elapsedText = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
 
     // 換科目時，試卷結構換成該科的段考範本
     const handleSubjectChange = (subject) => {
@@ -312,7 +360,7 @@ export default function UploadView({ setCurrentView }) {
                 const r = await ExamService.previewRange(scanResult, range);
                 if (alive) setRangeCheck(r);
             } catch (err) {
-                if (alive) setRangeCheck({ error: err.message || '檢查失敗' });
+                if (alive) setRangeCheck({ error: friendlyError(err, '檢查失敗') });
             }
         }, 500);
         return () => { alive = false; clearTimeout(t); };
@@ -329,11 +377,21 @@ export default function UploadView({ setCurrentView }) {
         try {
             const result = await ExamService.uploadDocument(file);
             setScanResult(result);
+            applyGuessFromName(file.name);
             setStatus('configuring');
         } catch (err) {
-            setError(err.message || '上傳失敗，請確認後端服務是否啟動。');
+            setError(friendlyError(err, '上傳失敗，請稍後再試。'));
             setStatus('error');
         }
+    };
+
+    // 上傳的檔名看得出科目／年級就自動選好（例如「國中國文1上_論語選.pdf」→ 國文、國一），試卷結構也換成該科範本
+    const applyGuessFromName = (name) => {
+        const subject = guessSubject(name);
+        const grade = guessGrade(name);
+        const topic = (name || '').replace(/\.[^.]+$/, '');
+        setFormData(prev => ({ ...prev, ...(subject ? { subject } : {}), ...(grade ? { grade } : {}), topic: prev.topic || topic }));
+        if (subject && SUBJECT_SECTIONS[subject]) setTypeCfg(defaultSections(subject));
     };
 
     // ── #6/#7 圖片 / 掃描上傳 ─────────────────────────────────────────
@@ -356,9 +414,10 @@ export default function UploadView({ setCurrentView }) {
         try {
             const result = await ExamService.uploadImage(file);
             setScanResult(result);
+            applyGuessFromName(file.name);
             setStatus('configuring');
         } catch (err) {
-            setError(err.message || '圖片分析失敗，請確認後端服務是否啟動。');
+            setError(friendlyError(err, '圖片分析失敗，請稍後再試。'));
             setStatus('error');
             setImagePreview(null);
         }
@@ -396,6 +455,7 @@ export default function UploadView({ setCurrentView }) {
         setProgress({ current: 0, total: totalCount });
         setError('');
         setSkippedList([]);
+        setFlaggedList([]);
 
         // #14 請求通知權限
         requestNotificationPermission();
@@ -423,12 +483,16 @@ export default function UploadView({ setCurrentView }) {
             };
 
             let _savedCount = 0;
+            let _flagged = 0;
+            abortRef.current = new AbortController();
             await ExamService.generateExamStream(req,
                 ({ current, total }) => setProgress({ current, total }),
-                ({ saved, skipped }) => {
+                ({ saved, skipped, flagged }) => {
                     _savedCount = saved;
+                    _flagged = Array.isArray(flagged) ? flagged.length : 0;
                     setSavedCount(saved);
                     setSkippedList(Array.isArray(skipped) ? skipped : []);
+                    setFlaggedList(Array.isArray(flagged) ? flagged : []);
                     // #14 傳送瀏覽器通知
                     if (notifyEnabled) {
                         sendNotification(
@@ -437,16 +501,26 @@ export default function UploadView({ setCurrentView }) {
                         );
                     }
                 },
+                abortRef.current.signal,
             );
 
             setStatus('done');
             // 全數成功才自動跳轉；有失敗則留在畫面讓老師看清楚原因
-            if (_savedCount >= totalCount) {
+            if (_savedCount >= totalCount && _flagged === 0) {
                 setTimeout(() => setCurrentView('dashboard'), 2500);
             }
         } catch (err) {
-            setError(err.message || '出題失敗，請稍後再試。');
-            setStatus('error');
+            if (err.name === 'AbortError') {
+                // 老師自己按了取消：回到設定畫面，後端會把這次已經存的題目刪掉
+                setError('已取消出題');
+                setTimeout(() => setError(prev => (prev === '已取消出題' ? '' : prev)), 3000);   // 3 秒後自動消失
+                setStatus('configuring');
+            } else {
+                setError(friendlyError(err, '出題失敗，請稍後再試。'));
+                setStatus('error');
+            }
+        } finally {
+            abortRef.current = null;
         }
     }, [formData, totalCount, typeCfg, scanResult, notifyEnabled, setCurrentView, rangeCheck, status]);
 
@@ -497,8 +571,23 @@ export default function UploadView({ setCurrentView }) {
                     已儲存{' '}
                     <span className="font-bold text-[#5D5963]">{savedCount}</span>
                     {' '}/ {totalCount} 道題目至題庫
-                    {allSaved && <span className="text-[#9CB39E]">　正在跳轉…</span>}
+                    {allSaved && flaggedList.length === 0 && <span className="text-[#9CB39E]">　正在跳轉…</span>}
                 </p>
+                {/* 驗算答案對不上的題目：已存進題庫，但標成未通過，請老師確認 */}
+                {flaggedList.length > 0 && (
+                    <div className="mt-5 bg-[#FBEFEE] border border-[#E6C3BF] rounded-xl p-4 text-left text-sm font-sans space-y-2">
+                        <p className="font-medium text-[#9A4F47] flex items-center gap-2">
+                            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                            {flaggedList.length} 題沒通過 AI 檢查，已標成「AI 驗證未通過」，請到題庫確認
+                        </p>
+                        <ul className="list-disc pl-5 text-xs text-[#9A4F47] space-y-0.5">
+                            {flaggedList.slice(0, 5).map((f, i) => (
+                                <li key={i}>第 {f.order} 題{f.stem ? `「${f.stem.length > 24 ? f.stem.slice(0, 24) + '…' : f.stem}」` : ''}：{f.reason}</li>
+                            ))}
+                            {flaggedList.length > 5 && <li>還有 {flaggedList.length - 5} 題</li>}
+                        </ul>
+                    </div>
+                )}
 
                 {/* 失敗說明區塊 */}
                 {(partial || noneSaved) && (
@@ -834,10 +923,17 @@ export default function UploadView({ setCurrentView }) {
 
                     {/* 操作按鈕 */}
                     <div className="flex gap-3">
-                        <button type="button" onClick={reset} disabled={status === 'generating'}
-                            className="px-5 py-2.5 rounded-lg font-sans text-sm text-[#8299A8] border border-[#B3B0A6] hover:bg-[#F4F4F1] transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
-                            重新上傳
-                        </button>
+                        {status === 'generating' ? (
+                            <button type="button" onClick={() => abortRef.current?.abort()}
+                                className="px-5 py-2.5 rounded-lg font-sans text-sm text-red-600 border border-red-300 hover:bg-red-50 transition-colors">
+                                取消出題
+                            </button>
+                        ) : (
+                            <button type="button" onClick={reset}
+                                className="px-5 py-2.5 rounded-lg font-sans text-sm text-[#8299A8] border border-[#B3B0A6] hover:bg-[#F4F4F1] transition-colors">
+                                重新上傳
+                            </button>
+                        )}
                         <button type="submit" disabled={status === 'generating' || totalCount === 0 || totalCount > MAX_TOTAL}
                             className="flex-1 glow-btn-green px-6 py-2.5 rounded-lg font-sans font-medium inline-flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed">
                             {status === 'generating' ? (
@@ -853,6 +949,17 @@ export default function UploadView({ setCurrentView }) {
                             )}
                         </button>
                     </div>
+                    {totalCount > 0 && totalCount <= MAX_TOTAL && (
+                        status === 'generating' ? (
+                            <p className="text-xs text-[#8299A8] font-sans text-center leading-relaxed">
+                                已經過 {elapsedText}（預估{estText}）。AI 正在出題，請不要關閉或離開這個頁面。
+                            </p>
+                        ) : (
+                            <p className="text-xs text-[#8299A8] font-sans text-center leading-relaxed">
+                                預估需要{estText}。題數越多越久。
+                            </p>
+                        )
+                    )}
                     <p className="text-xs text-[#B3B0A6] font-sans text-center">
                         提示：<kbd className="bg-[#F4F4F1] px-1.5 py-0.5 rounded text-[10px] border border-[#E8E6E1]">Ctrl</kbd>
                         +<kbd className="bg-[#F4F4F1] px-1.5 py-0.5 rounded text-[10px] border border-[#E8E6E1]">Enter</kbd> 快速開始出題
@@ -875,6 +982,9 @@ export default function UploadView({ setCurrentView }) {
             </div>
 
             {/* ── 教材庫快選 ───────────────────────────────────────────── */}
+            {matError && (
+                <div className="mb-4 bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-sm font-sans text-red-600">教材清單載入失敗，請重新整理頁面再試。</div>
+            )}
             {materials.length > 0 && (
                 <div className="mb-4 bg-white rounded-xl border border-[#E8E6E1] p-4">
                     <label className="block text-xs font-semibold text-[#8299A8] font-sans mb-2 flex items-center gap-1.5">

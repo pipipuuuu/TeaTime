@@ -6,15 +6,18 @@
 # ======================================================================
 import json
 import re
+import unicodedata
+from fractions import Fraction
 import uuid
 import logging
-from typing import List, Optional, Callable
+from typing import Dict, List, Optional, Callable
 from datetime import datetime
 from sqlalchemy.orm import Session
 
 from models import ExamEntity
 from schemas import ExamGenerateReq, ExamUpdateReq, QuestionTypeEntry
-from services.ai_service import AIService
+from services.ai_service import AIService, friendly_ai_error
+from services.errors import user_message
 from services.prompt_service import PromptService
 from services.validation_service import ValidationPipelineService, ValidationResult, similar_stem
 from services.range_service import select_range
@@ -25,7 +28,16 @@ logger = logging.getLogger(__name__)
 
 CN_NUM = "一二三四五六七八九十"
 MAX_RETRIES = 2
+class GenerationCancelled(Exception):
+    """老師按了取消出題"""
+
+
 DUP_RETRIES = 2   # 重複題最多重出幾次（每次都把已出過的題目告訴 AI）
+# 要驗算答案的科目和題型：需要計算、答案唯一的才驗（國文、英文、社會的答案多半是文字，同義不同字會誤判）
+VERIFY_SUBJECT_WORDS = ("數學", "自然", "理化", "物理", "化學", "生物", "地科", "地球科學")
+# 這些子題型優先用 Gemini 出題：實測 Cloudflare 的 Llama 寫不出正確的注音和錯別字（會改課文、配錯注音），
+# Gemini 幾乎都對。沒有設定 Gemini 時照常用 Cloudflare。
+PREFER_GEMINI_SUBTYPES = ("zh_phonetic", "zh_correction")
 MAX_QUESTIONS = 30
 BATCH_SIZE = 10
 
@@ -74,26 +86,45 @@ class ExamService:
     def _raise_if_nothing(self, results: List[ExamEntity]):
         # 一題都沒出成功時，把 AI 服務的錯誤原因告訴老師，而不是只顯示 0 題
         if not results and self.ai.last_error:
-            raise ValueError(f"出題失敗：{self.ai.last_error}")
+            logger.warning("出題失敗：%s", self.ai.last_error)   # 原始錯誤只寫在後端紀錄
+            raise ValueError(friendly_ai_error(self.ai.last_error))
 
     def generate_with_progress(
         self,
         req: ExamGenerateReq,
         progress_cb: Callable[[str, dict], None],
         db: Session,
+        cancel=None,
     ):
+        """cancel：threading.Event，老師按「取消出題」（連線中斷）時會被設起來：做完手上這一批就停，這次存的題目全部刪掉。"""
         results: List[ExamEntity] = []
+        self._cancel = cancel
         try:
             def on_progress(cur: int, tot: int):
+                if cancel is not None and cancel.is_set():
+                    raise GenerationCancelled()
                 progress_cb("progress", {"current": cur, "total": tot})
 
             self.ai.last_error = None
+            self._flagged = []
             skipped: List[dict] = []
             self._do_generate(req, results, on_progress, db, skipped)
             self._raise_if_nothing(results)
-            progress_cb("done", {"saved": len(results), "skipped": skipped})
-        except Exception as e:
-            progress_cb("error", {"message": str(e)})
+            progress_cb("done", {"saved": len(results), "skipped": skipped,
+                                 "flagged": getattr(self, "_flagged", [])})
+        except GenerationCancelled:
+            # 取消＝這次出題整個不算：已經存進題庫的題目全部刪掉
+            for exam in results:
+                db.delete(exam)
+            db.commit()
+            logger.info("老師取消出題，刪掉這次已經存的 %d 題", len(results))
+        except ValueError as e:   # 我們自己寫的中文原因（例如教材找不到那一課、額度用完）
+            progress_cb("error", {"message": user_message(e, "出題失敗，請稍後再試。")})
+        except Exception:         # 程式自己出錯：原始內容寫進後端紀錄，老師只看到一句話
+            logger.exception("出題時程式出錯")
+            progress_cb("error", {"message": "出題時系統發生問題，請稍後再試。"})
+        finally:
+            self._cancel = None
 
     def update_exam(self, exam_id: uuid.UUID, req: ExamUpdateReq, db: Session) -> ExamEntity:
         exam = self.get_exam_by_id(exam_id, db)
@@ -128,10 +159,297 @@ class ExamService:
     # ── 核心生成邏輯 ─────────────────────────────────────────────────────────
 
     # 【System 2】存進題庫之前先比對：和這次已經存的題目重複就不存（期中 Verification 國文 Case 2）
+    # ── 【System 2】解題 Agent：另一個模型獨立解題，答案對不上就重出 ──────────────
+
+    def _verify(self, req: ExamGenerateReq, q_type: str, raws: List[str], context: Optional[str] = None) -> List[Optional[str]]:
+        """【System 2】另一個模型檢查一批題目，回傳和 raws 對齊的清單：有問題的是原因字串，沒問題、驗不了的是 None。
+        兩種檢查方式（同一批通常只叫一次 AI）：
+        ‧ 解題：答案唯一的題目（選擇題、數理的填充／計算、英文句型改寫／改正錯誤）→ 不給答案讓它自己解，答案要對得上；
+          同時順便「審題」：題目有錯字文法錯、條件不足、不只一個答案、誘答選項不合理，也要挑出來。
+        ‧ 判斷：答案不只一種的題目（國文／英文／社會的填充、簡答、造原問句…）→ 附上出題者的答案，
+          問它「這個答案能不能接受、題目本身有沒有問題」，不要求一字不差。"""
+        out: List[Optional[str]] = [None] * len(raws)
+        subject = req.subject or ""
+        science = any(w in subject for w in VERIFY_SUBJECT_WORDS)
+        solve_items, judge_items = [], []
+        for i, raw in enumerate(raws):
+            if not raw or self._is_mock(raw):
+                continue
+            try:
+                node = json.loads(self._extract_json(raw))
+            except Exception:
+                continue
+            stem = (node.get("stem") or "").strip()
+            if not stem:
+                continue
+            given = (node.get("answers") if q_type in ("fill", "multiple")
+                     else node.get("model_answer") if q_type == "short" else node.get("answer"))
+            if not given:
+                continue
+            opts = node.get("options") or []
+            unique = (q_type in ("single", "multiple")
+                      or (q_type in ("fill", "calculation") and science)
+                      or (q_type == "short" and "英" in subject and re.search(r"句型改寫|改正錯誤", stem)))
+            (solve_items if unique else judge_items).append((i, stem, opts, given))
+
+        if solve_items:
+            self._verify_solve(req, q_type, solve_items, context, out)
+        if judge_items:
+            self._verify_judge(req, q_type, judge_items, context, out)
+        return out
+
+    _REVIEW_RULE = ("另外請替每一題「審題」：題目本身真的有錯才在 issue 寫出問題（例如錯字、英文文法錯誤、條件不足或互相矛盾、"
+                    "不只一個選項正確、某個選項明顯荒謬或和其他選項不同類、看完題目還是不知道要答什麼），"
+                    "沒有問題就寫空字串。只挑真正的錯誤，不要挑寫作風格或難易度。")
+
+    @staticmethod
+    def _no_issue(t) -> bool:
+        t = re.sub(r"[\s。.!！]", "", str(t or "")).lower()
+        return len(t) < 2 or t in ("無", "沒有", "none", "na", "n/a", "ok", "沒問題", "無問題", "沒有問題", "無明顯問題", "正確", "null")
+
+    def _ask_checker(self, system: str, user: str, item_props: Dict, required: List[str], n: int) -> Optional[list]:
+        schema = {"type": "object", "properties": {"results": {"type": "array", "items": {
+            "type": "object", "properties": item_props, "required": required}}}, "required": ["results"]}
+        raw = self.ai.solve(system, user, schema)
+        try:
+            res = json.loads(self._extract_json(raw or ""))["results"]
+        except Exception:
+            logger.warning("驗算／審題沒有回應或格式不對，這批先不擋")
+            return None
+        if not isinstance(res, list) or len(res) != n:
+            logger.warning("驗算／審題回傳 %s 筆，題目有 %d 題，這批先不擋", len(res) if isinstance(res, list) else "?", n)
+            return None
+        return res
+
+    @staticmethod
+    def _item_lines(items, with_answer: bool = False) -> str:
+        lines = []
+        for k, (_, stem, opts, given) in enumerate(items, 1):
+            t = f"第 {k} 題：{stem}" + ("\n" + "\n".join(opts) if opts else "")
+            if with_answer:
+                t += "\n出題者的答案：" + ("；".join(map(str, given)) if isinstance(given, list) else str(given))
+            lines.append(t)
+        return "\n\n".join(lines)
+
+    def _verify_solve(self, req, q_type, items, context, out) -> None:
+        subject = req.subject or ""
+        how = {"single": "回答正確選項的字母（A/B/C/D）",
+               "multiple": "回答所有正確選項的字母，用逗號分隔（例如 A,C）",
+               "fill": "依序回答每個 ___ 的答案，多個答案用「；」分隔",
+               "calculation": "回答最終答案（含單位）",
+               "short": "寫出完整、正確的英文句子（照題目要求改寫或改正，其他部分不要改動）"}[q_type]
+        system = (f"你是台灣{req.grade or ''}{subject}的老師，負責驗算和審查考卷。請只根據題目本身，獨立、仔細地解出每一題，"
+                  f"先在 work 寫出簡短的過程，再在 answer {how}。題目沒有附答案，不要猜出題者的意思。" + self._REVIEW_RULE)
+        user = ((f"【題組共用題材】\n{context}\n\n" if context else "")
+                + f"請解出並審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n" + self._item_lines(items))
+        res = self._ask_checker(system, user, {"work": {"type": "string"}, "answer": {"type": "string"},
+                                               "issue": {"type": "string"}}, ["work", "answer", "issue"], len(items))
+        if res is None:
+            return
+        for (i, _, _, given), r in zip(items, res):
+            r = r or {}
+            got = str(r.get("answer") or "").strip()
+            if got and not self._same_answer(q_type, given, got):
+                shown = "；".join(map(str, given)) if isinstance(given, list) else str(given)
+                out[i] = f"驗算答案不一致（題目答案：{shown[:40]}；重新解出：{got[:40]}）"
+            elif not self._no_issue(r.get("issue")):
+                out[i] = f"審題發現問題：{str(r.get('issue')).strip()[:80]}"
+            if out[i]:
+                logger.warning("第 %d 題%s", i + 1, out[i])
+
+    def _verify_judge(self, req, q_type, items, context, out) -> None:
+        subject = req.subject or ""
+        system = (f"你是台灣{req.grade or ''}{subject}的資深老師，負責審查同事出的考卷。每題都附上出題者的答案。"
+                  "請判斷：(1) 出題者的答案是否正確——這類題目的正確答案可能不只一種寫法，只要是可以接受的正確答案就算對，"
+                  "不要因為和你想的寫法不同就判錯；(2) 題目本身有沒有問題。"
+                  "答案錯誤或題目有問題時 ok 填 false，並在 issue 寫出原因；兩者都沒問題 ok 填 true、issue 寫空字串。"
+                  + self._REVIEW_RULE)
+        user = ((f"【題組共用題材】\n{context}\n\n" if context else "")
+                + f"請審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n"
+                + self._item_lines(items, with_answer=True))
+        res = self._ask_checker(system, user, {"ok": {"type": "boolean"}, "issue": {"type": "string"}},
+                                ["ok", "issue"], len(items))
+        if res is None:
+            return
+        for (i, *_), r in zip(items, res):
+            r = r or {}
+            ok = r.get("ok")
+            if isinstance(ok, str):
+                ok = ok.strip().lower() not in ("false", "否", "no", "0")
+            issue = r.get("issue")
+            if ok is False or (ok is not True and not self._no_issue(issue)):
+                out[i] = f"審題發現問題：{str(issue or '答案不正確').strip()[:80]}"
+                logger.warning("第 %d 題%s", i + 1, out[i])
+
+    @staticmethod
+    def _norm_answer(t: str) -> str:
+        t = unicodedata.normalize("NFKC", str(t)).replace("−", "-").replace("－", "-").replace("×", "*")
+        t = re.sub(r"\s+", "", t).strip("。.，,")
+        t = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", t)   # 千分位逗號：1,200 → 1200
+        return re.sub(r"^[^=]{1,12}=", "", t)   # 「a₄＝15」「x=3」只比等號後面的答案
+
+    @staticmethod
+    def _numbers(t: str) -> List[Fraction]:
+        out = []
+        for m in re.findall(r"-?\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?)?", t):
+            try:
+                out.append(Fraction(m))
+            except (ValueError, ZeroDivisionError):
+                pass
+        return out
+
+    @staticmethod
+    def _norm_sentence(t: str) -> str:
+        t = unicodedata.normalize("NFKC", str(t)).lower().replace("’", "'")
+        for a, b in (("isn't", "is not"), ("aren't", "are not"), ("don't", "do not"), ("doesn't", "does not"),
+                     ("didn't", "did not"), ("can't", "cannot"), ("can not", "cannot"), ("won't", "will not"),
+                     ("wasn't", "was not"), ("weren't", "were not"), ("i'm", "i am"), ("it's", "it is"),
+                     ("he's", "he is"), ("she's", "she is"), ("they're", "they are"), ("we're", "we are"),
+                     ("you're", "you are"), ("there're", "there are"), ("there's", "there is")):
+            t = t.replace(a, b)
+        return " ".join(re.findall(r"[a-z0-9']+", t))
+
+    def _same_answer(self, q_type: str, given, got: str) -> bool:
+        if q_type == "short":   # 英文句子：縮寫展開、大小寫和標點不計
+            return self._norm_sentence(given) == self._norm_sentence(got)
+        if q_type == "multiple":
+            a = set(re.findall(r"[A-E]", unicodedata.normalize("NFKC", "".join(map(str, given)) if isinstance(given, list) else str(given)).upper()))
+            b = set(re.findall(r"[A-E]", unicodedata.normalize("NFKC", got).upper()))
+            return not (a and b) or a == b
+        if q_type == "single":
+            a = re.search(r"[A-D]", unicodedata.normalize("NFKC", str(given)).upper())
+            b = re.search(r"[A-D]", unicodedata.normalize("NFKC", got).upper())
+            return not (a and b) or a.group() == b.group()
+        if q_type == "fill":
+            mine = [self._norm_answer(x) for x in (given if isinstance(given, list) else [given])]
+            theirs = [self._norm_answer(x) for x in re.split(r"[；;]", got) if x.strip()]
+            if len(theirs) != len(mine):
+                return len(theirs) == 0   # 數量對不上又解不出來，就不擋
+            return all(self._same_value(a, b) for a, b in zip(mine, theirs))
+        return self._same_value(self._norm_answer(given), self._norm_answer(got))
+
+    def _same_value(self, a: str, b: str) -> bool:
+        if a == b:
+            return True
+        na, nb = self._numbers(a), self._numbers(b)
+        if na and nb:
+            return sorted(na) == sorted(nb)   # 數字都一樣就算對（單位、寫法不同不算錯）
+        return a in b or b in a               # 沒有數字：一邊包含另一邊就算對，寧可放過也不要誤殺
+
+    def _bad_format(self, exam: ExamEntity, q_type: str) -> Optional[str]:
+        """各題型的格式檢查（能用程式判斷的錯誤），不合格回傳原因。"""
+        if q_type == "fill":
+            return self._bad_fill(exam)
+        if q_type == "short":
+            return self._bad_short(exam)
+        if q_type == "single":
+            return self._bad_single(exam)
+        return None
+
+    @staticmethod
+    def _bad_single(exam: ExamEntity) -> Optional[str]:
+        """選擇題：英文選項只差一個字母（usually／usualy）幾乎一定是拼錯字當干擾選項；選項也不能重複。"""
+        opts = [re.sub(r"^\s*[\(（]?[A-Da-d][\)）.、．]\s*", "", str(o)).strip().lower() for o in (exam.options_data or [])]
+        if len(set(opts)) < len(opts):
+            return "選項有重複"
+        def one_edit(a: str, b: str) -> bool:
+            if a == b or abs(len(a) - len(b)) > 1:
+                return False
+            if len(a) == len(b):
+                if a[:-1] == b[:-1] and {a[-1], b[-1]} <= set("sdr"):   # liked／likes 是同一個字的變化
+                    return False
+                diff = [k for k, (x, y) in enumerate(zip(a, b)) if x != y]
+                if len(diff) == 2 and diff[1] == diff[0] + 1 and a[diff[0]] == b[diff[1]] and a[diff[1]] == b[diff[0]]:
+                    return True   # 相鄰兩個字母對調（visit／visti）
+                return len(diff) == 1
+            if len(a) > len(b):
+                a, b = b, a
+            if b == a + "s" or b == a + "d":   # clean／cleans、like／liked 是動詞變化，不是拼錯
+                return False
+            return any(b[:i] + b[i + 1:] == a for i in range(len(b)))
+        words = [o for o in opts if re.fullmatch(r"[a-z]{4,}", o)]
+        for i in range(len(words)):
+            for j in range(i + 1, len(words)):
+                if one_edit(words[i], words[j]):
+                    return f"選項 {words[i]}／{words[j]} 只差一個字母，像是拼錯字當干擾選項"
+        return None
+
+    @staticmethod
+    def _bad_short(exam: ExamEntity) -> Optional[str]:
+        """簡答題的格式檢查。目前檢查英文【句子重組】：答案用的字要和題目給的字完全一樣（實測 AI 會多用題目沒給的字）。"""
+        stem = exam.stem_text or ""
+        if "句子重組" not in stem or "/" not in stem:
+            return None
+        given_part = re.sub(r"^.*?】", "", stem)
+        given_part = re.sub(r"[（(][^）)]*[）)]", "", given_part)   # 去掉括號裡的中文提示
+        words = lambda t: sorted(w for w in re.findall(r"[A-Za-z']+", t.lower()))
+        given, ans = words(given_part.replace("/", " ")), words(exam.answer_text or "")
+        if given and ans and given != ans:
+            return "句子重組的答案用了題目沒給的字，或少用了題目給的字"
+        return None
+
+    @staticmethod
+    def _bad_fill(exam: ExamEntity) -> Optional[str]:
+        """填充題的格式檢查（參考國中段考卷：條件寫齊、只挖答案）。不合格就回傳原因，合格回傳 None。"""
+        stem = exam.stem_text or ""
+        blanks = re.findall(r"_{2,}|＿{2,}", stem)
+        if not blanks:
+            return "填充題沒有填空"
+        if len(blanks) > 3:
+            return f"填充題有 {len(blanks)} 個填空（最多 3 個）"
+        answers = exam.answers_data if isinstance(exam.answers_data, list) else None
+        if answers is not None and len(answers) != len(blanks):
+            return f"填空有 {len(blanks)} 個，答案卻有 {len(answers)} 個"
+        # 國文改錯字：錯字要真的在句子裡，而且錯字和正確字不能一樣
+        if (exam.content or {}).get("_sub_type") == "zh_correction" and answers and len(answers) >= 2:
+            wrong, right = str(answers[0]).strip(), str(answers[1]).strip()
+            if not wrong or wrong == right:
+                return "改錯字題的錯字和正確字一樣（句子裡沒有錯字）"
+            if wrong not in stem.split("錯字")[0]:
+                return "改錯字題的錯字沒有出現在句子裡"
+        # 英文字首填空：___ 前面要緊接字首字母，而且要和答案的第一個字母一樣
+        if (exam.content or {}).get("_sub_type") == "en_initial":
+            m0 = re.search(r"([A-Za-z])(?:_{2,}|＿{2,})", stem)
+            if not m0:
+                return "字首填空沒有給字首"
+            if answers and str(answers[0])[:1].lower() != m0.group(1).lower():
+                return "字首和答案的第一個字母不一樣"
+        # 「若 ___ ……，則 ___」：「則／求」前面就有填空，代表已知條件被挖掉了
+        m = re.search(r"[則求]", stem)
+        if m and re.search(r"_{2,}|＿{2,}", stem[:m.start()]) and \
+                (exam.content or {}).get("_sub_type") not in ("zh_phonetic", "zh_annotation", "zh_correction", "en_initial"):
+            return "填充題把已知條件挖空了"
+        return None
+
     @staticmethod
     def _duplicate_of(exam: ExamEntity, results: List[ExamEntity]) -> Optional[int]:
         for k, prev in enumerate(results):
             if exam.stem_text and prev.stem_text and similar_stem(exam.stem_text, prev.stem_text):
+                return k + 1
+        return None
+
+    @staticmethod
+    def _quotes(text: str) -> List[str]:
+        return [q for q in re.findall(r"「([^」]{3,})」", text or "")]
+
+    @classmethod
+    def _overlap_of(cls, exam: ExamEntity, results: List[ExamEntity]) -> Optional[int]:
+        """選擇題題幹不同、但四個選項拿的是同一批課文句子（例如兩題都用「習、三人行、慍、恕」當選項，
+        只差一題問正確、一題問錯誤）：算「內容太像」。回傳像哪一題（第幾題），不像回傳 None。"""
+        mine = [cls._quotes(o) for o in (exam.options_data or [])]
+        if len([q for q in mine if q]) < 3:
+            return None
+        def share(xs, ys):
+            return any(x in y or y in x for x in xs for y in ys)
+        for k, prev in enumerate(results):
+            theirs = [cls._quotes(o) for o in (prev.options_data or [])]
+            used, hits = set(), 0
+            for qs in mine:
+                for j, ts in enumerate(theirs):
+                    if j not in used and qs and ts and share(qs, ts):
+                        used.add(j); hits += 1
+                        break
+            if hits >= 3:
                 return k + 1
         return None
 
@@ -217,6 +535,7 @@ class ExamService:
             raw = self.ai.generate_batch(
                 system_prompt, user_prompt,
                 req.subject or "", req.topic or "", global_start, count, q_type, batch_schema,
+                prefer="gemini" if sub_type in PREFER_GEMINI_SUBTYPES else None,
             )
             parsed = self._parse_batch(raw)
             if parsed:
@@ -252,6 +571,7 @@ class ExamService:
             raw = self.ai.generate_question(
                 system_prompt, user_prompt,
                 req.subject or "", req.topic or "", global_start + i, q_type, schema,
+                prefer="gemini" if sub_type in PREFER_GEMINI_SUBTYPES else None,
             )
             results.append(raw)
         return results
@@ -271,40 +591,67 @@ class ExamService:
                               callback: Callable[[int, int], None], db: Session, skipped: List[dict]):
         sections = [s for s in req.sections if self._section_count(s) > 0]
         total = min(sum(self._section_count(s) for s in sections), MAX_QUESTIONS)
+        flagged = self._flagged = []   # 驗算對不上、標成未通過的題目（done 事件會帶給前端）
         batch_id = uuid.uuid4()
         idx = 0
 
-        def save(ai_response, q_type, points, extra, sub_type=None, context=None):
+        def save(ai_response, q_type, points, extra, sub_type=None, context=None, wrong=None):
             exam = self._build_exam(req, ai_response, self.validator.run_pipeline(ai_response, q_type),
                                     q_type, points, idx, total, batch_id)
-            exam.content = {**(exam.content or {}), **extra}
+            exam.content = {**(exam.content or {}), **extra, **({"_sub_type": sub_type} if sub_type else {})}
             dup = self._duplicate_of(exam, results)
-            # 【System 2】重複題不存，改重出一題補上，讓題數符合老師的設定。
+            alike = None if dup else self._overlap_of(exam, results)
+            bad = self._bad_format(exam, q_type) or wrong
+            # 【System 2】重複題、格式不合格的填充題都不存，改重出一題補上，讓題數符合老師的設定。
             # 重出時把已經出過的題幹告訴 AI；題組的小題用該組的共用題材重出，題目才會接得上題材。
+            # 選項內容太像（alike）也重出，但重出還是像就照存：教材很短時本來就會考到同幾句，題數比較重要。
             tries = 0
-            while dup and tries < DUP_RETRIES:
+            while (dup or bad or alike) and tries < DUP_RETRIES:
                 tries += 1
-                logger.warning("第 %d 題和第 %d 題重複，第 %d 次重出", idx, dup, tries)
+                why = f"和第 {dup} 題重複" if dup else bad or f"選項和第 {alike} 題用的是同幾句課文"
+                logger.warning("第 %d 題%s，第 %d 次重出", idx, why, tries)
                 avoid = [r.stem_text for r in results if r.stem_text] + ([exam.stem_text] if exam.stem_text else [])
+                if alike:
+                    used = "、".join(dict.fromkeys(q for o in (exam.options_data or []) for q in self._quotes(o)))
+                    avoid.append(f"（選項不要再用這幾句：{used[:200]}，換考教材裡其他的句子或觀念）")
                 again = self._fallback_single(req, q_type, idx, 1, idx, sub_type, avoid, context)[0]
                 if self._is_mock(again):
                     break
                 exam = self._build_exam(req, again, self.validator.run_pipeline(again, q_type),
                                         q_type, points, idx, total, batch_id)
-                exam.content = {**(exam.content or {}), **extra}
+                exam.content = {**(exam.content or {}), **extra, **({"_sub_type": sub_type} if sub_type else {})}
                 dup = self._duplicate_of(exam, results)
-            if dup:
+                alike = None if dup else self._overlap_of(exam, results)
+                bad = self._bad_format(exam, q_type) or self._verify(req, q_type, [again], context)[0]
+            if dup or (bad and not bad.startswith(("驗算", "審題"))):
+                why = f"和第 {dup} 題重複" if dup else bad
                 skipped.append({"order": idx, "stem": exam.stem_text,
-                                "reason": f"和第 {dup} 題重複，重出 {tries} 次還是重複，沒有存"})
+                                "reason": f"{why}，重出 {tries} 次還是不行，沒有存"})
                 return
+            if bad:
+                # 驗算一直對不上：題目還是存（題數不能少），但標成「AI 驗證未通過」，寫明兩邊的答案請老師確認
+                exam.is_valid = False
+                exam.feedback_log = (exam.feedback_log or []) + [{
+                    "isValid": False, "confidenceLevel": "低",
+                    "feedbackMessage": f"{bad}（重出 {tries} 次還是沒通過，請老師確認）"}]
+                flagged.append({"order": idx, "stem": exam.stem_text, "reason": bad})
             db.add(exam)
             db.commit()
             db.refresh(exam)
             results.append(exam)
 
+        def stop_if_exhausted():
+            if getattr(self, "_cancel", None) is not None and self._cancel.is_set():
+                raise GenerationCancelled()
+            # 兩邊的 AI 都額度用完：不要一題一題重試讓老師空等好幾分鐘，直接停下來說原因
+            if self.ai.exhausted():
+                logger.warning("AI 都不能用，停止出題：%s", self.ai.last_error)
+                raise ValueError(f"{friendly_ai_error(self.ai.last_error)}（已經停止出題，已存 {len(results)} 題）")
+
         for si, sec in enumerate(sections):
             if idx >= MAX_QUESTIONS:
                 return
+            stop_if_exhausted()
             q_type = sec.type or "single"
             sec_title = f"{CN_NUM[si] if si < len(CN_NUM) else si + 1}、{sec.title or self.prompt.type_label(q_type)}"
             base = {"section_order": si + 1, "section_title": sec_title}
@@ -312,11 +659,13 @@ class ExamService:
             if sec.kind == "group":
                 label = self.prompt.group_label(sec.groupType, sec.title)
                 for g, size in enumerate(self._group_sizes(sec)):
+                    stop_if_exhausted()
                     size = min(size, MAX_QUESTIONS - idx)
                     if size <= 0:
                         return
                     gr = self._group_with_retry(req, sec, [q_type] * size, idx + 1,
                                                 [r.stem_text for r in results if r.stem_text])
+                    checks = self._verify(req, q_type, gr[1][:size], gr[0]) if gr else [None] * size
                     group_id = str(uuid.uuid4())
                     for i in range(size):
                         idx += 1
@@ -328,19 +677,22 @@ class ExamService:
                         save(q, q_type, sec.points, {**base, "group_id": group_id, "group_label": label,
                                                      "group_index": g + 1, "group_order": i + 1,
                                                      "group_size": size, "group_context": gr[0]},
-                             context=gr[0])
+                             context=gr[0], wrong=checks[i] if i < len(checks) else None)
                         callback(idx, total)
             else:
                 remaining, batch_start = sec.count, 1
                 while remaining > 0 and idx < MAX_QUESTIONS:
+                    stop_if_exhausted()
                     n = min(remaining, self.ai.batch_size, MAX_QUESTIONS - idx)
-                    for q in self._batch_with_retry(req, q_type, batch_start, n, idx + 1, sec.subType,
-                                                    [r.stem_text for r in results if r.stem_text]):
+                    batch = self._batch_with_retry(req, q_type, batch_start, n, idx + 1, sec.subType,
+                                                   [r.stem_text for r in results if r.stem_text])
+                    checks = self._verify(req, q_type, batch)   # 整批一起驗算，省額度
+                    for q, wrong in zip(batch, checks):
                         idx += 1
                         if self._is_mock(q):
                             callback(idx, total)
                             continue
-                        save(q, q_type, sec.points, base, sub_type=sec.subType)
+                        save(q, q_type, sec.points, base, sub_type=sec.subType, wrong=wrong)
                         callback(idx, total)
                     remaining -= n
                     batch_start += n
@@ -502,4 +854,5 @@ class ExamService:
     def _is_mock(self, response: str) -> bool:
         if not response:
             return True
-        return "_isDemo" in response or "Mock 示範題" in response
+        # 示範題（AI 沒設定或全部失敗時產生的假題）題幹寫的是「（Mock #N）」，以前只比對「Mock 示範題」所以沒擋到，假題被存進題庫
+        return "_isDemo" in response or "Mock 示範題" in response or "（Mock #" in response

@@ -3,14 +3,16 @@
 // 這是什麼：呼叫後端一般 REST API 的地方（不是 MCP）：出題 ExamService、教材 MaterialService。
 //          MCP 的呼叫在 src/mcp/client.js。
 // ======================================================================
+import { safeFetch as fetch } from '../src/errors.js';
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '/api').replace(/\/$/, '');
 
 const handleResponse = async (res) => {
     if (!res.ok) {
-        let msg = `請求失敗 (${res.status})`;
+        let msg = '系統發生問題，請稍後再試。';
         try {
             const data = await res.json();
-            msg = data.message || msg;
+            msg = data.message || data.detail || msg;
         } catch (_) {}
         throw new Error(msg);
     }
@@ -78,11 +80,13 @@ export const ExamService = {
         return res.blob();
     },
 
-    generateExamStream: async (payload, onProgress, onDone) => {
+    // signal：AbortController 的 signal，按「取消出題」時中斷連線，後端收到就停止出題
+    generateExamStream: async (payload, onProgress, onDone, signal) => {
         const res = await fetch(`${API_BASE_URL}/exams/generate-stream`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
+            signal,
         });
         await handleResponse(res);
 

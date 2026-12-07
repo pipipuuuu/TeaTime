@@ -5,6 +5,7 @@
 import { useState, useEffect } from 'react';
 import { X, Save, Loader } from 'lucide-react';
 import { ExamService } from '../services/api.js';
+import { friendlyError } from '../src/errors.js';
 
 const BLOOM_OPTIONS = ['記憶', '理解', '應用', '分析', '評鑑', '創作'];
 const OPTION_LABELS = ['A', 'B', 'C', 'D'];
@@ -118,7 +119,7 @@ export default function ExamEditModal({ exam, onClose, onSaved }) {
             onSaved(updated);
             onClose();
         } catch (err) {
-            setError(err.message || '儲存失敗');
+            setError(friendlyError(err, '儲存失敗'));
         } finally {
             setLoading(false);
         }

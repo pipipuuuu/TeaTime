@@ -9,6 +9,7 @@ from services.scan_service import ScanService
 from services.ai_service import AIService
 from services.range_service import select_range
 from pydantic import BaseModel
+from services.errors import user_message
 
 router = APIRouter()
 _scan = ScanService()
@@ -26,9 +27,9 @@ async def upload_material(file: UploadFile = File(...)):
         result = _scan.analyze_document(data, file.filename, full=True)
         return PlainTextResponse(result)
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=user_message(e, "文件解析失敗，請確認檔案格式或換一個檔案再試。"))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"文件解析失敗：{e}")
+        raise HTTPException(status_code=500, detail=user_message(e, "文件解析失敗，請確認檔案格式或換一個檔案再試。"))
 
 
 class RangePreviewReq(BaseModel):
@@ -57,4 +58,4 @@ async def upload_image(file: UploadFile = File(...)):
         result = _ai.analyze_image(data, content_type)
         return PlainTextResponse(result)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"圖片讀取失敗：{e}")
+        raise HTTPException(status_code=500, detail=user_message(e, "圖片讀取失敗，請換一張圖片再試。"))

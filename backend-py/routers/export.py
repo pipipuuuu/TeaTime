@@ -7,6 +7,8 @@ from fastapi.responses import Response
 from schemas import WordExportReq
 from services.word_export_service import WordExportService
 
+from services.errors import user_message
+
 router = APIRouter()
 _svc = WordExportService()
 
@@ -23,4 +25,4 @@ def export_docx(req: WordExportReq):
             headers={"Content-Disposition": "attachment; filename=TeaTime_Exam.docx"},
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Word 匯出失敗：{e}")
+        raise HTTPException(status_code=500, detail=user_message(e, "Word 匯出失敗，請稍後再試。"))
