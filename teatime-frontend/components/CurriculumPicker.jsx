@@ -15,27 +15,29 @@ import { friendlyError } from '../src/errors.js';
 
 // 一次最多選幾個單元：選太多，AI 只看得到每課一點點（課本內容合起來最多 8,000 字）
 export const MAX_UNITS = 6;
-const sameBook = (a, b) => !!a && !!b && a.grade === b.grade && a.semester === b.semester;
+const GRADES = ['國一', '國二', '國三'];
+const SEMESTERS = [['上', '上學期'], ['下', '下學期']];
 
-function Chip({ active, onClick, children }) {
+function Chip({ active, onClick, disabled, children }) {
     return (
-        <button type="button" onClick={onClick}
+        <button type="button" onClick={onClick} disabled={disabled}
             className={`text-sm px-3 py-1.5 rounded-full font-sans border transition-colors ${
                 active ? 'bg-[#8299A8] text-white border-[#8299A8]'
                        : 'bg-white text-[#5D5963] border-[#B3B0A6] hover:border-[#8299A8]'
-            }`}>
+            } disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:border-[#B3B0A6]`}>
             {children}
         </button>
     );
 }
 
-/** 選科目、冊別、單元。initialUnits：上次選的單元（按「重新選單元」回來時保留） */
+/** 選科目 → 年級 → 學期，自動列出那一冊的單元。initialUnits：上次選的單元（按「重新選單元」回來時保留） */
 export function CurriculumPicker({ initialUnits = [], onConfirm }) {
     const first = initialUnits[0];
     const [catalog, setCatalog] = useState(null);
     const [error, setError] = useState('');
     const [subject, setSubject] = useState(first?.subject || '數學');
-    const [book, setBook] = useState(first ? { grade: first.grade, semester: first.semester } : null);
+    const [grade, setGrade] = useState(first?.grade || '國一');
+    const [semester, setSemester] = useState(first?.semester || '上');
     const [unitsByBook, setUnitsByBook] = useState({});   // 「數學|國二|上」→ 單元清單（問過的冊別就不用再問）
     const [picked, setPicked] = useState(() => new Set(initialUnits.map(u => u.unit_id)));
 
@@ -47,7 +49,10 @@ export function CurriculumPicker({ initialUnits = [], onConfirm }) {
     }, []);
 
     const books = useMemo(() => (catalog?.books || []).filter(b => b.subject === subject), [catalog, subject]);
-    const current = books.find(b => sameBook(b, book)) || books[0] || null;
+    const bookOf = (g, s) => books.find(b => b.grade === g && b.semester === s);
+    // 這一科沒有選的那一冊（例如社會國三下還沒出版）：改用同年級的另一學期，再不行就用第一冊
+    const current = bookOf(grade, semester) || books.find(b => b.grade === grade) || books[0] || null;
+    const grades = GRADES.filter(g => books.some(b => b.grade === g));
 
     // 選了冊別才問那一冊的單元
     const bookId = current ? `${subject}|${current.grade}|${current.semester}` : '';
@@ -96,7 +101,7 @@ export function CurriculumPicker({ initialUnits = [], onConfirm }) {
                 </h3>
                 <p className="text-xs text-[#B3B0A6] font-sans mt-1">
                     {catalog ? `${catalog.publisher} ${catalog.school_year} 學年國中課本` : '讀取課本目錄…'}
-                    。選同一冊要考的單元（可以複選，最多 {MAX_UNITS} 個）。
+                    。選年級和學期，下面會自動列出單元，勾選要考的（可以複選，最多 {MAX_UNITS} 個）。
                 </p>
             </div>
 
@@ -125,23 +130,39 @@ export function CurriculumPicker({ initialUnits = [], onConfirm }) {
                         </div>
                     </div>
 
-                    <div>
-                        <label className="block text-sm text-[#5D5963] font-sans mb-2">冊別</label>
-                        <div className="flex flex-wrap gap-2">
-                            {books.map(b => (
-                                <Chip key={b.label} active={sameBook(b, current)}
-                                    onClick={() => { if (!sameBook(b, current)) { setBook(b); setPicked(new Set()); retry(); } }}>
-                                    {b.label}
-                                    <span className="ml-1.5 text-[11px] opacity-60">{b.units} 單元</span>
-                                </Chip>
-                            ))}
+                    <div className="grid sm:grid-cols-2 gap-5">
+                        <div>
+                            <label className="block text-sm text-[#5D5963] font-sans mb-2">年級</label>
+                            <div className="flex flex-wrap gap-2">
+                                {grades.map(g => (
+                                    <Chip key={g} active={current?.grade === g}
+                                        onClick={() => { if (current?.grade !== g) { setGrade(g); setSemester(current?.semester || '上'); setPicked(new Set()); retry(); } }}>
+                                        {g}
+                                    </Chip>
+                                ))}
+                            </div>
+                        </div>
+                        <div>
+                            <label className="block text-sm text-[#5D5963] font-sans mb-2">學期</label>
+                            <div className="flex flex-wrap gap-2">
+                                {SEMESTERS.map(([s, name]) => {
+                                    const b = current && bookOf(current.grade, s);
+                                    return (
+                                        <Chip key={s} active={current?.semester === s} disabled={!b}
+                                            onClick={() => { if (b && current?.semester !== s) { setGrade(b.grade); setSemester(s); setPicked(new Set()); retry(); } }}>
+                                            {name}
+                                            <span className="ml-1.5 text-[11px] opacity-60">{b ? `${b.units} 單元` : '尚未提供'}</span>
+                                        </Chip>
+                                    );
+                                })}
+                            </div>
                         </div>
                     </div>
 
                     <div>
                         <div className="flex items-center justify-between mb-2">
                             <label className="block text-sm text-[#5D5963] font-sans">
-                                單元
+                                單元{current && <span className="text-[#8299A8]">（{subject} {current.grade}{current.semester}學期）</span>}
                                 <span className="text-xs text-[#B3B0A6] ml-2">已選 {picked.size}／{MAX_UNITS}</span>
                             </label>
                             {picked.size > 0 && (
