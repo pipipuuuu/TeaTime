@@ -1,0 +1,51 @@
+# ======================================================================
+# 檔案：render.yaml（Render Blueprint）
+# 這是什麼：在 Render 上開 TeaTime 的後端。Render → New → Blueprint → 選這個 repo，就會照這裡建好。
+#   之後 master 有新的 commit，Render 會自己重新部署後端（前端由 .github/workflows/deploy-frontend.yml 部署）。
+#   sync: false 的值是密碼或各自不同的設定：建立時 Render 會請你填，不會寫進 repo。
+#   步驟和每個值去哪裡拿：DEPLOY.md
+# ======================================================================
+services:
+  - type: web
+    name: teatime-api
+    runtime: docker
+    rootDir: backend-py
+    dockerfilePath: ./Dockerfile
+    plan: free          # 免費方案：15 分鐘沒人用會睡著，第一個請求要等約一分鐘（keep-awake.yml 會定時叫醒）
+    region: singapore   # 離台灣最近
+    branch: master
+    autoDeploy: true
+    healthCheckPath: /
+    envVars:
+      # Supabase 的 Postgres（一定要填，不然資料存在容器裡，重開就不見）
+      - key: DATABASE_URL
+        sync: false
+      # 登入憑證簽名、Google 日曆授權加密用的金鑰：Render 自動產生一串亂碼
+      - key: TEATIME_SESSION_SECRET
+        generateValue: true
+      # 1：保留訪客示範登入（王老師、陳老師…，demo 方便）；正式給學生用時改成 0，只收 Google 登入
+      - key: TEATIME_ALLOW_DEMO_ACTOR
+        value: "1"
+      # 免費方案記憶體只有 512 MB：AI 助理直接在同一個程序連 MCP server，不另外開 5 個子程序
+      - key: AGENT_MCP_TRANSPORT
+        value: inprocess
+      # 前端（Cloudflare Worker）的網址，例如 https://teatime.xxx.workers.dev
+      - key: APP_CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: GOOGLE_CLOUD_PROJECT_NUMBER
+        sync: false
+      - key: LINE_CHANNEL_SECRET
+        sync: false
+      - key: LINE_CHANNEL_ACCESS_TOKEN
+        sync: false
+      - key: LINE_BOT_BASIC_ID
+        sync: false
+      # 備用 AI（可不填）
+      - key: GEMINI_API_KEY
+        sync: false

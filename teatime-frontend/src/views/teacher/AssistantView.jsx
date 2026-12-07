@@ -12,13 +12,14 @@
 //   【第 7 週 P7、第 12 週 P14】能力探索；【第 9 週 P36】稽核；【期末 System 2】驗證結果要讓使用者看得到
 // ======================================================================
 import { useRef, useState, useEffect, useCallback } from 'react';
-import { Send, Bot, Wrench, ScrollText, ListTree, CheckCircle2, XCircle, Zap, ShieldCheck, ShieldAlert, Brain, RefreshCw, GitBranch, UserCog, Pencil, Plus, X } from 'lucide-react';
+import { Send, Bot, Wrench, ScrollText, ListTree, CheckCircle2, XCircle, Zap, ShieldCheck, ShieldAlert, Brain, RefreshCw, GitBranch, UserCog, Pencil, Plus, X, Trash2 } from 'lucide-react';
 import { getActor, listCapabilities } from '../../mcp/client.js';
 import { MCP_SERVERS, PLANNED_TOOLS } from '../../mcp/catalog.js';
 import { useAuditLog } from '../../mcp/useTool.js';
 import { PageHeader, Btn, ApprovalDialog, ErrorBox } from './ui.jsx';
 import TodayBrief from './TodayPanel.jsx';
 import { friendlyError } from '../../errors.js';
+import ScheduleCard, { isScheduleRequest, isWeeklyRequest, ScheduleFollowup } from './ScheduleCard.jsx';
 
 // 老師的 AI 助理：MCP 整合的核心。真正的工作在後端（backend-py/agent/）：
 //   tools/list 探索 → LLM 決定呼叫哪些工具 → 攔截檢查 → tools/call（同一步的工具一起跑）
@@ -44,7 +45,7 @@ function loadPrompts() {
 }
 
 // 常用問題：點了直接問；按「編輯」可以改字、刪掉、新增、恢復預設
-function QuickPrompts({ disabled, onPick }) {
+function QuickPrompts({ disabled, onPick, onClear }) {
     const [prompts, setPrompts] = useState(loadPrompts);
     const [draft, setDraft] = useState(null); // 編輯中的清單；null = 沒在編輯
     const save = () => {
@@ -85,6 +86,8 @@ function QuickPrompts({ disabled, onPick }) {
             ))}
             <button onClick={() => setDraft(prompts.length ? prompts : [''])} title="編輯常用問題"
                     className="flex items-center gap-1 text-xs font-sans text-[#B3B0A6] hover:text-[#5D5963] px-1.5 py-1"><Pencil className="w-3 h-3" />編輯</button>
+            {onClear && <button onClick={onClear} disabled={disabled} title="清除這台電腦上的對話紀錄"
+                                className="ml-auto flex items-center gap-1 text-xs font-sans text-[#B3B0A6] hover:text-[#BA8781] px-1.5 py-1 disabled:opacity-50"><Trash2 className="w-3 h-3" />清除對話</button>}
         </div>
     );
 }
@@ -135,18 +138,38 @@ function approvalRequest(p) {
 }
 
 // ---- 1. 對話 ----
+// 對話紀錄存在這台瀏覽器（每位老師分開），換頁、重新整理、明天再打開都還在；按「清除對話」才會刪掉
+const chatKey = () => `teatime_assistant_chat_${getActor()?.id || 'guest'}`;
+const MAX_SAVED = 60;
+const GREETING = { role: 'assistant', greeting: true, text: '有其他想知道的，直接問我：查學生成效、看課表、排課、整理繳費、傳訊息給家長都可以。下面是常用問題，點了就會問，也可以按「編輯」改成你常問的。' };
+function loadChat() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(chatKey()));
+        if (Array.isArray(saved)) return saved.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string');
+    } catch { /* 壞掉就當沒有 */ }
+    return [];
+}
+
 function Chat({ onStartClass, onNavigate }) {
-    // 第一則是助理主動傳的「今天」（規則查的，不經過 LLM）；第二則是打招呼
-    const [messages, setMessages] = useState([
-        { role: 'assistant', brief: true },
-        { role: 'assistant', text: '有其他想知道的，直接問我：查學生成效、看課表、排課、整理繳費、傳訊息給家長都可以。下面是常用問題，點了就會問，也可以按「編輯」改成你常問的。' },
-    ]);
+    // 第一則是助理主動傳的「今天」（規則查的，不經過 LLM，每次打開都重新查）；第二則是打招呼；後面接著以前的對話
+    const [messages, setMessages] = useState(() => [{ role: 'assistant', brief: true }, GREETING, ...loadChat()]);
     const [input, setInput] = useState('');
     const [busy, setBusy] = useState(false);
     const [approval, setApproval] = useState(null);
     const endRef = useRef(null);
 
     useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
+    // 回答完成才存（還在思考中的不存），只留最近 MAX_SAVED 則
+    useEffect(() => {
+        const keep = messages.filter(m => !m.brief && !m.greeting && !m.pending).slice(-MAX_SAVED);
+        try { localStorage.setItem(chatKey(), JSON.stringify(keep)); } catch { /* 存不了（無痕模式、空間滿）就算了 */ }
+    }, [messages]);
+    const clearChat = () => {
+        if (busy || !window.confirm('要清除和 AI 助理的對話紀錄嗎？')) return;
+        localStorage.removeItem(chatKey());
+        setMessages([{ role: 'assistant', brief: true }, GREETING]);
+    };
+    const hasHistory = messages.some(m => !m.brief && !m.greeting);
 
     const askApproval = (req) => new Promise(resolve => setApproval({ ...req, resolve }));
 
@@ -154,14 +177,22 @@ function Chat({ onStartClass, onNavigate }) {
         const q = (text ?? input).trim();
         if (!q || busy) return;
         setInput('');
+        // 「幫我排…課」：不讓 AI 猜，開排課單一次問清楚（不呼叫 LLM）
+        if (isScheduleRequest(q)) {
+            setMessages(m => [...m, { role: 'user', text: q }, { role: 'assistant', id: Date.now(), scheduleQ: q, scheduleOpen: true,
+                text: isWeeklyRequest(q)
+                    ? '好，我先查您的行事曆，看這段期間哪些時段有事，再幫您挑固定的上課時間：'
+                    : '好，我先查您的行事曆（TeaTime 的課和 Google 日曆），再請您填排課資料：' }]);
+            return;
+        }
         setBusy(true);
-        const history = messages.filter(m => m.text && !m.error).map(m => ({ role: m.role, content: m.text }));
+        const history = messages.filter(m => m.text && !m.error && !m.greeting).map(m => ({ role: m.role, content: m.text }));
         const turnId = Date.now();
         setMessages(m => [...m, { role: 'user', text: q }, { role: 'assistant', id: turnId, text: '', pending: true }]);
         const update = (patch) => setMessages(m => m.map(x => x.id === turnId ? { ...x, ...patch } : x));
 
         try {
-            let r = await postJson('/api/agent/chat', { message: q, actor: getActor(), history: history.slice(1) });
+            let r = await postJson('/api/agent/chat', { message: q, actor: getActor(), history });
             while (r.status === 'needs_approval') {
                 update({ steps: r.steps });
                 const approved = [];
@@ -184,7 +215,7 @@ function Chat({ onStartClass, onNavigate }) {
                     // 「今天」訊息自己分成好幾個對話框
                     <TodayBrief key={i} onStartClass={onStartClass} onNavigate={onNavigate} />
                 ) : (
-                    <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                    <div key={i} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
                         <div className={`max-w-[85%] ${m.role === 'user' ? 'bg-[#8299A8] text-white' : 'bg-[#F4F4F1] text-[#5D5963]'} rounded-2xl px-4 py-2.5`}>
                             {m.steps?.length > 0 && <Trace steps={m.steps} />}
                             {m.pending && !m.text ? <span className="text-sm font-sans text-[#B3B0A6]">思考中…</span> : (
@@ -192,12 +223,28 @@ function Chat({ onStartClass, onNavigate }) {
                             )}
                             {m.verification && <Verification checks={m.verification} />}
                         </div>
+                        {m.scheduleOpen && (
+                            <div className="w-full mt-2">
+                                <ScheduleCard question={m.scheduleQ} onDone={(result, followup) => setMessages(ms => [
+                                    ...ms.map(x => (x.id === m.id ? { ...x, scheduleOpen: false } : x)),
+                                    { role: 'assistant', id: Date.now(), text: result || '好，這次先不排。', ...(followup && { followup }) },
+                                ])} />
+                            </div>
+                        )}
+                        {m.followup && !m.followup.done && (
+                            <div className="w-full mt-2">
+                                <ScheduleFollowup followup={m.followup} onDone={(result) => setMessages(ms => [
+                                    ...ms.map(x => (x.id === m.id ? { ...x, followup: { ...x.followup, done: true } } : x)),
+                                    ...(result ? [{ role: 'assistant', text: result }] : []),
+                                ])} />
+                            </div>
+                        )}
                     </div>
                 ))}
                 <div ref={endRef} />
             </div>
             <div className="border-t border-[#E8E6E1] p-3">
-                <QuickPrompts disabled={busy} onPick={send} />
+                <QuickPrompts disabled={busy} onPick={send} onClear={hasHistory ? clearChat : null} />
                 <form className="flex gap-2" onSubmit={e => { e.preventDefault(); send(); }}>
                     <input value={input} onChange={e => setInput(e.target.value)} placeholder="例如：陳怡君最近表現怎麼樣？"
                            className="flex-1 border border-[#B3B0A6] rounded-lg px-3 py-2 text-sm font-sans focus:outline-none focus:border-[#8299A8]" />

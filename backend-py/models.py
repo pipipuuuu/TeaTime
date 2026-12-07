@@ -210,6 +210,9 @@ class MessageEntity(Base):
     text = Column(Text, nullable=False)
     channel = Column(String(30), default="LINE(mock)")
     sent_at = Column(DateTime, default=datetime.utcnow)
+    # 家長從 LINE 傳來的訊息：from_parent=True（每位教這個學生的老師各存一筆，各自記已讀）；舊資料是 NULL＝老師傳的
+    from_parent = Column(Boolean, nullable=True)
+    read_at = Column(DateTime, nullable=True)
 
 
 class AuditLogEntity(Base):
