@@ -1,0 +1,26 @@
+# ======================================================================
+# Render 免費方案的後端 15 分鐘沒人用就會睡著，學生第一次打開要等快一分鐘。
+# 這裡白天每 10 分鐘叫它一次（台灣時間 7:00–24:00；半夜讓它睡，免費時數比較夠用）。
+# 用的是 repo variable BACKEND_URL（和 deploy-frontend.yml 同一個）；沒設定就什麼都不做。
+# GitHub 的排程偶爾會晚幾分鐘，不影響。
+# ======================================================================
+name: Keep backend awake
+
+on:
+  schedule:
+    - cron: '*/10 23,0-15 * * *'   # UTC；= 台灣 7:00–23:59
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping backend
+        env:
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+        run: |
+          [ -n "$BACKEND_URL" ] || { echo "沒設定 BACKEND_URL，跳過"; exit 0; }
+          curl -fsS --max-time 120 "${BACKEND_URL%/}/" || echo "後端沒回應（可能正在部署）"

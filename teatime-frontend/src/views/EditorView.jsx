@@ -9,6 +9,8 @@
 import { useEffect, useState, useCallback, useRef, useMemo, Component } from 'react';
 import { createPortal } from 'react-dom';
 import { ExamService } from '../../services/api.js';
+import { friendlyError } from '../errors.js';
+import { confirmDialog } from '../../components/ConfirmDialog.jsx';
 import {
     FileDown, RefreshCw, Loader, AlertCircle,
     Eye, Code2, ListOrdered, Award, Bookmark, BookmarkCheck, GripVertical,
@@ -361,11 +363,11 @@ export default function EditorView({ initialExamIds = [] }) {
     };
 
     // ── 範本：儲存 / 套用 / 刪除 ──────────────────────────────────────
-    const saveTemplate = () => {
+    const saveTemplate = async () => {
         const name = templateName.trim();
         if (!name) return;
         if (templates.some(t => t.name === name)) {
-            if (!window.confirm(`範本「${name}」已存在，要覆蓋嗎？`)) return;
+            if (!(await confirmDialog(`範本「${name}」已存在，要覆蓋嗎？`, { okText: '覆蓋' }))) return;
         }
         const updated = templates.filter(t => t.name !== name);
         updated.push({ name, settings });
@@ -430,7 +432,7 @@ export default function EditorView({ initialExamIds = [] }) {
                 `TeaTime_${title}_學生版.docx`
             );
         } catch (err) {
-            setCompileError(err.message || 'Word 匯出失敗');
+            setCompileError(friendlyError(err, 'Word 匯出失敗'));
         } finally {
             setExportingDocx(false);
         }
@@ -454,7 +456,7 @@ export default function EditorView({ initialExamIds = [] }) {
             );
             showToast('已下載學生版與教師版 Word 各一份');
         } catch (err) {
-            setCompileError(err.message || 'Word 匯出失敗');
+            setCompileError(friendlyError(err, 'Word 匯出失敗'));
         } finally {
             setExportingDocx(false);
         }
@@ -510,7 +512,7 @@ export default function EditorView({ initialExamIds = [] }) {
             triggerDownload(url, `TeaTime_${settings.examTitle || '試卷'}.pdf`);
             setTimeout(() => URL.revokeObjectURL(url), 1000);
         } catch (err) {
-            setCompileError(err.message || 'PDF 編譯失敗，請確認 Typst 已安裝');
+            setCompileError(friendlyError(err, 'PDF 產生失敗，請稍後再試，或改用 Word 匯出。'));
         } finally {
             setCompiling(false);
         }

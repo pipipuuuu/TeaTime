@@ -355,6 +355,31 @@ def save_class_practice_result(class_id: str, items: list[dict], ctx: Context) -
         return {"results": p.results, **meta("calendar")}
 
 
+# 一次排很多堂時，主題、教材、地點可以之後再補（AI 助理排課單、或老師跟 AI 說「把那些課的主題改成…」）
+# 不改時間、不改學生，風險低，所以不用核准；只能改自己的課
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
+def update_class_info(class_ids: list[str], ctx: Context, title: Optional[str] = None, location: Optional[str] = None,
+                      material_id: Optional[str] = None, no_material: bool = False) -> dict:
+    """補上或修改幾堂課的主題（title）、實體課地點（location）、教材（material_id；no_material=true 表示不用教材）。
+    只會改有給的欄位，不會改時間。class_ids 用 list_classes 查。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        if material_id:
+            load_material(db, material_id)
+        rows = db.query(ClassEntity).filter(ClassEntity.id.in_(class_ids[:100]), ClassEntity.teacher_id == actor.id).all()
+        if not rows:
+            raise fail(NOT_FOUND, "找不到這些課", "先用 list_classes 查課程 ID")
+        for c in rows:
+            if title is not None and title.strip():
+                c.title = title.strip()[:200]
+            if location is not None and c.mode == "offline":
+                c.location = location.strip()[:200] or None
+            if material_id or no_material:
+                c.material_id, c.no_material = material_id or None, bool(no_material and not material_id)
+        db.commit()
+        names, mats = _names(db), _materials(db, rows)
+        return {"updated": len(rows), "classes": [_out(c, names, mats, True) for c in rows], **meta("calendar")}
+
+
 # 給星星助教做上課提醒：學生看得到所有老師的課
 @guard.tool(mcp, roles=TEACHER + STUDENT + PARENT)
 def get_upcoming_reminders(ctx: Context, student_id: Optional[str] = None, within_hours: int = 24) -> dict:

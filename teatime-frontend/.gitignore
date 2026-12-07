@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Cloudflare wrangler 本機暫存（部署用）
+.wrangler
+.dev.vars

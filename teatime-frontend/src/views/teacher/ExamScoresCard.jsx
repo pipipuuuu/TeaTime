@@ -9,6 +9,8 @@ import { Plus, Trash2, TrendingUp, TrendingDown, Minus, X } from 'lucide-react';
 import { callTool, refreshServer } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { Btn, ErrorBox, Loading, ToolBadge } from './ui.jsx';
+import { friendlyError } from '../../errors.js';
+import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
 
 // 科目顏色跟著科目走（不管篩選後剩幾科，數學永遠是藍色）。這 5 色用 dataviz 的驗證程式檢查過色盲可分辨；
 // 對比偏低的顏色旁邊一定有文字標籤（圖上直接標科目、下面有成績表），不只靠顏色辨認
@@ -134,7 +136,7 @@ function AddScores({ s, onClose, onSaved }) {
         for (const sub of filled) {
             try {
                 await callTool('records', 'record_exam_score', { student_id: s.id, subject: sub, ...f, exam_name: f.exam_name.trim(), full_score: full, score: Number(scores[sub]) });
-            } catch (e) { failed.push(`${sub}：${e.message}`); }
+            } catch (e) { failed.push(`${sub}：${friendlyError(e)}`); }
         }
         refreshServer('records');
         onSaved();
@@ -200,7 +202,7 @@ export default function ExamScoresCard({ s }) {
     }, [type, scores, prog.data]);
     const reload = () => { refreshServer('records'); prog.reload(); };
     const remove = async (r) => {
-        if (!window.confirm(`刪除「${r.examName}」的${r.subject}（${r.score} 分）？刪掉後要重新登記。`)) return;
+        if (!(await confirmDialog(`刪除「${r.examName}」的${r.subject}（${r.score} 分）？`, { detail: '刪掉後要重新登記。' }))) return;
         setDelError(null);
         try { await callTool('records', 'delete_exam_score', { score_id: r.id }); reload(); } catch (e) { setDelError(e); }
     };

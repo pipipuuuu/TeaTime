@@ -14,6 +14,9 @@ import { generateQuestions, generatePlans, MismatchError, strictChecks } from '.
 import { checkQuestions, answerText, SIMPLIFIED } from '../../homework/prompts.js';
 import { useAssignments, saveAssignment, deleteAssignment, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { deleteDraft } from '../../homework/drafts.js';
+import { friendlyError } from '../../errors.js';
+import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
+import { guessSubjectFromName } from '../../subjects.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const toLocalInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -76,7 +79,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                 if (!full.content?.trim()) throw new Error('這份教材讀不到文字（可能是掃描的圖片 PDF），請改用上傳');
                 setMat({ name: full.filename, text: full.content, subject: last.subject, materialId: last.material.id, fromClass: last });
             } catch (e) {
-                if (alive) setMatError(e.message || '讀取上課教材失敗');
+                if (alive) setMatError(friendlyError(e, '讀取上課教材失敗'));
             } finally {
                 if (alive) { setSource(s => ({ ...s, loading: false })); setReading(false); }
             }
@@ -94,10 +97,15 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
             fd.append('file', file);
             const res = await fetch('/api/materials/extract', { method: 'POST', body: fd });
             const body = await res.json().catch(() => null);
-            if (!res.ok) throw new Error(body?.detail || `讀取檔案失敗（${res.status}）`);
+            if (!res.ok) throw new Error(body?.detail || '讀取檔案失敗，請換一個檔案再試。');
             if (!body.content?.trim()) throw new Error('檔案裡沒有讀到文字（可能是掃描的圖片 PDF），請換一個檔案');
-            setMat({ name: file.name, text: body.content, subject, materialId: null, fromClass: null });
-        } catch (err) { setMatError(err.message); }
+            // 從檔名猜科目：學生有上這一科就直接選好；沒有上就提醒老師（科目只能選學生有上的）
+            const guess = guessSubjectFromName(file.name);
+            const sub = guess && subjects.includes(guess) ? guess : subject;
+            setSubject(sub);
+            setMat({ name: file.name, text: body.content, subject: sub, materialId: null, fromClass: null });
+            if (guess && !subjects.includes(guess)) setMatError(`這份教材看起來是${guess}，但${student.name}沒有上${guess}，作業科目先用「${sub}」，可以在上面改。`);
+        } catch (err) { setMatError(friendlyError(err)); }
         finally { setReading(false); }
     };
 
@@ -130,7 +138,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
         } catch (e) {
             setError({ message: e instanceof MismatchError
                 ? `教學重點和教材對不上：${e.message.replace(/[。.]$/, '')}。請確認教材，或修改教學重點。`
-                : `出題失敗：${e.message}` });
+                : `出題失敗：${friendlyError(e)}` });
         } finally { setBusy(''); }
     };
     const makePlans = async () => {
@@ -138,7 +146,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
         if (checks.blocks.length) return setError({ message: '題目還有問題，請先修正：' + checks.blocks.join(' ') });
         setBusy('AI 正在規劃每一題的教學方式，約 10～30 秒…');
         try { setPlans(await generatePlans({ ...ctx(), questions: qs }, retry)); }
-        catch (e) { setError({ message: `產生教學方式失敗：${e.message}` }); }
+        catch (e) { setError({ message: `產生教學方式失敗：${friendlyError(e)}` }); }
         finally { setBusy(''); }
     };
 
@@ -166,7 +174,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
         // 存到後端（records/publish_assignment），學生用自己的手機打開星星助教也收得到
         setPublishing(true);
         try { await saveAssignment(a); }
-        catch (e) { return setError({ message: `發布失敗：${e.message}` }); }
+        catch (e) { return setError({ message: `發布失敗：${friendlyError(e)}` }); }
         finally { setPublishing(false); }
         if (draft) deleteDraft(draft.id); // 發布了，草稿就不用留
         onPublished(a);
@@ -188,7 +196,12 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                                 {mat.fromClass
                                     ? `${fmtDate(mat.fromClass.start)} 上課用的教材・${mat.fromClass.subject}・${mat.fromClass.title}`
                                     : mat.fromDraft ? `${fmtDate(new Date(draft.createdAt).toISOString())} 下課時的教材・${mat.subject}`
-                                    : `上傳的檔案・${subject}`}・{mat.text.length.toLocaleString()} 字
+                                    : <>上傳的檔案・{subjects.length > 1 ? (
+                                        <select value={mat.subject || subject} onChange={e => { setSubject(e.target.value); setMat(m => ({ ...m, subject: e.target.value })); setMatError(''); }}
+                                            className="bg-transparent text-[#8299A8] underline decoration-dotted cursor-pointer focus:outline-none">
+                                            {subjects.map(s => <option key={s}>{s}</option>)}
+                                        </select>
+                                    ) : (mat.subject || subject)}</>}・{mat.text.length.toLocaleString()} 字
                             </div>
                         </div>
                         {!mat.fromClass && !mat.fromDraft && <button onClick={() => setMat(null)} className="text-xs font-sans text-[#8299A8] hover:underline">換一個</button>}
@@ -233,7 +246,12 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
 
             <Section n={4} title="題目" done={qs.length > 0 && !checks.blocks.length} hint={qs.length ? `共 ${qs.length} 題，可以直接修改` : ''}>
                 {!qs.length ? (
-                    <Btn onClick={makeQuestions} disabled={!!busy || !mat || !focus.trim()}><Sparkles className="w-4 h-4" />AI 依教材出題</Btn>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <Btn onClick={makeQuestions} disabled={!!busy || !mat || !focus.trim()}><Sparkles className="w-4 h-4" />AI 依教材出題</Btn>
+                        {!busy && (!mat || !focus.trim()) && (
+                            <span className="text-xs font-sans text-[#B3B0A6]">{!mat ? '要先在第 1 步準備教材' : '要先在第 2 步寫今天的教學重點'}</span>
+                        )}
+                    </div>
                 ) : (
                     <div className="space-y-3">
                         {qs.map((q, i) => <QuestionEditor key={i} q={q} i={i} onChange={p => setQ(i, p)} onDelete={() => { setQs(qs.filter((_, k) => k !== i)); setPlans([]); }} />)}
@@ -252,7 +270,10 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
 
             <Section n={5} title="學生寫錯時，星星助教怎麼教" done={plans.length > 0 && plans.length === qs.length}>
                 {!plans.length ? (
-                    <Btn onClick={makePlans} disabled={!!busy || !qs.length}><Sparkles className="w-4 h-4" />AI 規劃教學方式</Btn>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <Btn onClick={makePlans} disabled={!!busy || !qs.length}><Sparkles className="w-4 h-4" />AI 規劃教學方式</Btn>
+                        {!busy && !qs.length && <span className="text-xs font-sans text-[#B3B0A6]">要先在第 4 步出好題目</span>}
+                    </div>
                 ) : (
                     <div className="space-y-3">
                         {plans.map((p, i) => (
@@ -335,7 +356,7 @@ export function HomeworkHistory({ student }) {
     const [delError, setDelError] = useState(null);
     const now = Date.now();
     const remove = async (a) => {
-        if (!window.confirm(`刪除「${a.title}」？還沒開始，學生不會看到。`)) return;
+        if (!(await confirmDialog(`刪除「${a.title}」？`, { detail: '還沒開始，學生不會看到。' }))) return;
         setDelError(null);
         try { await deleteAssignment(a.id); } catch (e) { setDelError(e); }
     };

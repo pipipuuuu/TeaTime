@@ -1,0 +1,26 @@
+// ======================================================================
+// 檔案：teatime-frontend/wrangler.jsonc
+// 這是什麼：把前端（老師端 TeaTime + 星星助教 /ai-tutor/）放上 Cloudflare Workers，網址固定是
+//   https://teatime.<你的帳號>.workers.dev。做法和 YamaPass 一樣：dist/ 是網站，worker/index.js 在前面。
+//   /api/* 由 Worker 轉給後端（Render），所以瀏覽器只看到一個網址，不用處理跨網域。
+//   本機開發不用它（照舊 npm run dev）。部署：.github/workflows/deploy-frontend.yml；步驟在 DEPLOY.md
+// ======================================================================
+{
+  "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
+  "name": "teatime",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-09-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // React 的頁面都是同一個 index.html（老師端沒有分網址，重新整理也不會 404）
+    "not_found_handling": "single-page-application",
+    // 只有 /api/* 先進 Worker 轉給後端；其他檔案直接給
+    "run_worker_first": ["/api/*"]
+  },
+  // 後端網址（Render 給的 https://teatime-api-xxxx.onrender.com）。
+  // 部署時 GitHub Actions 會用 repo 的 variable BACKEND_URL 蓋掉這個值（--var），這裡留空就好
+  "vars": { "BACKEND_URL": "" },
+  "workers_dev": true,
+  "preview_urls": false
+}

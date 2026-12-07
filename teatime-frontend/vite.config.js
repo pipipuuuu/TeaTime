@@ -31,6 +31,8 @@ function pdfjsAssets() {
 export default defineConfig({
   plugins: [react(), tailwindcss(), pdfjsAssets()],
   server: {
+    // 用 cloudflared 把本機開給手機／同學測試時，網址是 xxx.trycloudflare.com：要允許，不然 Vite 會擋
+    allowedHosts: ['.trycloudflare.com'],
     proxy: {
       '/api': {
         // 後端位置：預設 8000（start.bat）；同時開第二套測試用後端時可以設 TEATIME_API 指到別的 port

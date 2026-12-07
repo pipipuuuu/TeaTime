@@ -131,10 +131,11 @@ function App() {
         setCurrentView('students');
     };
 
-    const handleNavigation = (view) => {
+    // focus：要直接打開哪位學生（例如 AI 助理首頁的「家長傳訊息給你」）
+    const handleNavigation = (view, focus = null) => {
         if (view === 'editor') setEditorExamIds([]);
         if (view === 'parents') setReportStudent(null);
-        if (view === 'students') setStudentFocus(null);
+        if (view === 'students') setStudentFocus(focus);
         setCurrentView(view);
         setMobileSidebarOpen(false);
     };

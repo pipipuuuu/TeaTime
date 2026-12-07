@@ -8,6 +8,7 @@ import { Btn, fmtTime } from './ui.jsx';
 import { fetchBusy, freeBusyConnected, loadCalendarStatus, pickDriveFiles } from '../../auth/google.js';
 import { MaterialService } from '../../../services/api.js';
 import { coreSubject } from '../../subjects.js';
+import { friendlyError } from '../../errors.js';
 
 const toDateInput = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -42,7 +43,7 @@ export default function NewClassForm({ student, onCancel, onSubmit, existing = [
             }
             setUpload({ busy: false, error: '' });
         } catch (err) {
-            setUpload({ busy: false, error: err.message || '從雲端選取失敗，請再試一次' });
+            setUpload({ busy: false, error: friendlyError(err, '從雲端選取失敗，請再試一次') });
         }
     };
     // 只先列這堂課科目的教材（教材的科目從檔名自動判斷）；其他科目的放在下面
@@ -150,7 +151,7 @@ export default function NewClassForm({ student, onCancel, onSubmit, existing = [
                 )}
                 {error && (
                     <div className="text-xs font-sans text-[#BA8781] bg-[#BA8781]/10 rounded-lg px-3 py-2">
-                        {error.message}{error.data?.hint && <div className="text-[#8299A8] mt-0.5">{error.data.hint}</div>}
+                        {friendlyError(error)}{error.data?.hint && <div className="text-[#8299A8] mt-0.5">{error.data.hint}</div>}
                     </div>
                 )}
                 {clash.length > 0 ? (

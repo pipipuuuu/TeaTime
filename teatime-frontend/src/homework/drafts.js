@@ -9,6 +9,7 @@
 // ======================================================================
 import { MaterialService } from '../../services/api.js';
 import { generateQuestions, generatePlans, MismatchError } from './ai.js';
+import { friendlyError } from '../errors.js';
 
 const K_DRAFTS = 'teatime.homeworkDrafts';
 export const DRAFTS_EVENT = 'teatime:drafts';
@@ -62,7 +63,7 @@ export async function createDraftAfterClass({ studentId, studentName, sessionId,
         const plans = await generatePlans({ subject, focus: d.focus, material: text, questions: q.questions });
         saveDraft({ ...d, title: q.title, questions: q.questions, plans, status: 'ready' });
     } catch (e) {
-        const msg = e instanceof MismatchError ? `教學重點和教材對不上：${e.message}` : (e.message || '出題失敗');
+        const msg = e instanceof MismatchError ? `教學重點和教材對不上：${friendlyError(e)}` : (friendlyError(e, '出題失敗'));
         saveDraft({ ...d, status: 'error', error: msg });
     }
 }

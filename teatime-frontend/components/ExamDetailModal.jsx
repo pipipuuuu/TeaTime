@@ -4,6 +4,7 @@
 // ======================================================================
 
 import { X, CheckCircle, BookOpen, Star, Calendar, Edit3, Trash2, Layout } from 'lucide-react';
+import { confirmDialog } from './ConfirmDialog.jsx';
 
 const BLOOM_COLORS = {
     '記憶': 'bg-blue-100 text-blue-700 border-blue-200',
@@ -204,7 +205,7 @@ export default function ExamDetailModal({ exam, onClose, onEdit, onDelete, onExp
                         編輯
                     </button>
                     <button
-                        onClick={() => { if (confirm('確定要刪除這道題目嗎？此動作無法復原。')) { onDelete(exam.id); onClose(); } }}
+                        onClick={async () => { if (await confirmDialog('確定要刪除這道題目嗎？', { detail: '刪除後沒辦法復原。' })) { onDelete(exam.id); onClose(); } }}
                         className="flex items-center gap-1.5 text-sm font-sans px-4 py-2 rounded-lg border border-[#BA8781] text-[#BA8781] hover:bg-[#BA8781] hover:text-white transition-colors"
                     >
                         <Trash2 className="w-4 h-4" />

@@ -83,7 +83,7 @@ async function requestToken(scope, what) {
     const email = signedInEmail();
     if (!email) throw new Error(`要先用 Google 登入 TeaTime，才能連接你的${what}（訪客模式不能連接）`);
     const clientId = await googleClientId();
-    if (!clientId) throw new Error('Google 還沒設定：請在 backend-py/.env 填入 GOOGLE_CLIENT_ID');
+    if (!clientId) throw new Error('Google 登入還沒開放，請聯絡系統管理員。');
     await loadGis();
     const r = await new Promise((resolve, reject) => {
         const client = window.google.accounts.oauth2.initTokenClient({
@@ -133,10 +133,10 @@ async function calendarApi(path, body) {
         headers: { 'Content-Type': 'application/json', ...sessionHeader() },
         body: body === undefined ? undefined : JSON.stringify(body),
     }).catch(() => null);
-    if (!res) throw new Error('連不到後端，請確認 backend-py 有在執行');
+    if (!res) throw new Error('連不到伺服器，請稍後再試。');
     const data = await res.json().catch(() => null);
     if (res.status === 409) calendar = { connected: false, email: null, owner: signedInEmail() }; // 授權被取消或失效
-    if (!res.ok) throw new Error(data?.detail || `Google 日曆（${res.status}）`);
+    if (!res.ok) throw new Error(data?.detail || 'Google 日曆暫時不能用，請稍後再試。');
     return data;
 }
 
@@ -157,7 +157,7 @@ export async function connectFreeBusy() {
     const email = signedInEmail();
     if (!email) throw new Error('要先用 Google 登入 TeaTime，才能連接你的 Google 日曆（訪客模式不能連接）');
     const clientId = await googleClientId();
-    if (!clientId) throw new Error('Google 還沒設定：請在 backend-py/.env 填入 GOOGLE_CLIENT_ID');
+    if (!clientId) throw new Error('Google 登入還沒開放，請聯絡系統管理員。');
     await loadGis();
     const code = await new Promise((resolve, reject) => {
         window.google.accounts.oauth2.initCodeClient({
@@ -186,9 +186,9 @@ async function googleErrorText(res, prefix, apiName) {
     const body = await res.json().catch(() => null);
     const err = body?.error || {};
     const reasons = [err.status, ...(err.details || []).map(d => d.reason), ...(err.errors || []).map(e => e.reason)].filter(Boolean).join(' ');
-    if (/SERVICE_DISABLED|accessNotConfigured/.test(reasons)) return `${prefix}：Google Cloud 專案還沒啟用 ${apiName}，請到「API 和服務 → 程式庫」啟用，等幾分鐘再試`;
+    if (/SERVICE_DISABLED|accessNotConfigured/.test(reasons)) console.warn('[TeaTime] Google API 還沒啟用：', apiName); return `${prefix}：這個功能還沒開放，請聯絡系統管理員`;
     if (/insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT/.test(reasons)) return `${prefix}：授權時沒有勾選需要的權限，請重新連接並勾選`;
-    return `${prefix}（${res.status}）${err.message ? `：${err.message}` : ''}`;
+    console.warn('[TeaTime] Google 錯誤：', res.status, err); return `${prefix}，請稍後再試`;
 }
 
 /** 讀老師在這段時間的忙碌時段：[{ start, end }]；還沒連接時回傳 null */
@@ -206,9 +206,9 @@ export async function signInWithGoogle(credential, role = 'teacher') {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ credential, role }),
     }).catch(() => null);
-    if (!res) throw new Error('連不到後端，請確認 backend-py 有在執行');
+    if (!res) throw new Error('連不到伺服器，請稍後再試。');
     const body = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(body?.detail || `Google 登入失敗（${res.status}）`);
+    if (!res.ok) throw new Error(body?.detail || 'Google 登入失敗，請稍後再試。');
     return body;
 }
 
@@ -220,7 +220,7 @@ const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 
 async function googleConfig() {
     const res = await fetch('/api/auth/config').catch(() => null);
-    if (!res?.ok) throw new Error('連不到後端，請確認 backend-py 有在執行');
+    if (!res?.ok) throw new Error('連不到伺服器，請稍後再試。');
     return res.json();
 }
 
@@ -255,8 +255,8 @@ const PICKABLE = ['application/pdf', DOCX, 'text/plain', 'text/markdown', GOOGLE
 // ---- 3. Google 雲端：打開檔案選擇器 ----
 export async function pickDriveFiles() {
     const { googleClientId: clientId, googleApiKey: apiKey, googleAppId: appId } = await googleConfig();
-    if (!clientId) throw new Error('Google 還沒設定：請在 backend-py/.env 填入 GOOGLE_CLIENT_ID');
-    if (!apiKey || !appId) throw new Error('Google 雲端還沒設定：請在 backend-py/.env 填入 GOOGLE_API_KEY 和 GOOGLE_CLOUD_PROJECT_NUMBER');
+    if (!clientId) throw new Error('Google 登入還沒開放，請聯絡系統管理員。');
+    if (!apiKey || !appId) throw new Error('Google 雲端功能還沒開放，請聯絡系統管理員。');
     const token = await driveAccessToken();
     await loadPicker();
     const { picker } = window.google;

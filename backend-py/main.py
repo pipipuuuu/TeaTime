@@ -21,7 +21,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from agent import host as agent_host
-from routers import agent, auth, exams, export, documents, typst, materials, google_calendar, line
+from routers import agent, auth, exams, export, documents, typst, materials, google_calendar, line, ai
 from mcp_servers import MCP_SERVERS
 from mcp_servers.seed import init_db
 
@@ -59,7 +59,40 @@ app.add_middleware(
 )
 
 # ---- 一般 REST API（不是 MCP）：出題、匯出、教材、AI 助理、登入、Google 日曆 ----
+# 錯誤處理：老師只看到一句中文，原始錯誤寫進後端紀錄
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as _StarletteHTTPException
+from fastapi.exceptions import RequestValidationError
+from services.errors import GENERIC, has_cjk as _has_cjk
+
+
+@app.exception_handler(_StarletteHTTPException)
+async def _http_error(request: Request, exc: _StarletteHTTPException):
+    # 各個 API 自己寫的中文原因照用（已經是給老師看的）；沒有中文的（英文、空的）換成一句話
+    detail = exc.detail if isinstance(exc.detail, str) else ""
+    fallback = "找不到資料。" if exc.status_code == 404 else GENERIC
+    msg = detail if _has_cjk(detail) else fallback
+    if msg != detail:
+        logging.getLogger("teatime").warning("HTTP %s %s：%r", exc.status_code, request.url.path, exc.detail)
+    return JSONResponse({"detail": msg, "message": msg}, status_code=exc.status_code, headers=getattr(exc, "headers", None))
+
+
+@app.exception_handler(RequestValidationError)
+async def _bad_request(request: Request, exc: RequestValidationError):
+    logging.getLogger("teatime").warning("送出的資料格式不對 %s：%s", request.url.path, exc.errors())
+    msg = "送出的資料格式不對，請重新整理頁面再試。"
+    return JSONResponse({"detail": msg, "message": msg}, status_code=422)
+
+
+@app.exception_handler(Exception)
+async def _unexpected_error(request: Request, exc: Exception):
+    logging.getLogger("teatime").exception("沒有處理到的錯誤：%s %s", request.method, request.url.path)
+    return JSONResponse({"detail": GENERIC, "message": GENERIC}, status_code=500)
+
+
 app.include_router(exams.router, prefix="/api/exams", tags=["exams"])
+app.include_router(ai.router, prefix="/api/ai", tags=["ai"])
 app.include_router(export.router, prefix="/api/export", tags=["export"])
 app.include_router(documents.router, prefix="/api/documents", tags=["documents"])
 app.include_router(typst.router, prefix="/api/typst", tags=["typst"])

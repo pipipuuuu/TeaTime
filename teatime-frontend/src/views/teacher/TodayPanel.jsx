@@ -14,7 +14,7 @@
 //   【第 6 週 P17】漸進揭露：先給摘要（幾則問題、最常錯什麼），要看細節再點開
 // ======================================================================
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Navigation, AlertTriangle, MessageCircle, TrendingDown, ChevronDown, ChevronUp, Wallet, ClipboardCheck, RefreshCw } from 'lucide-react';
+import { BookOpen, Navigation, AlertTriangle, MessageCircle, TrendingDown, ChevronDown, ChevronUp, Wallet, ClipboardCheck, RefreshCw, MessageSquare } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { Loading, ErrorBox, Btn, fmtTime, fmtDate, JoinButton, useNow } from './ui.jsx';
@@ -167,6 +167,15 @@ function StudentNotes({ c }) {
 // 待辦：下課後自動出好、等老師審的課後複習；7 天內到期或已經過期、還沒繳的學費
 function Todos({ onNavigate }) {
     const pay = useTool('notify', 'list_payment_status', {});
+    // 家長從 LINE 傳來、還沒看的訊息（在學生頁打開就算已讀）
+    const inbox = useTool('notify', 'list_parent_inbox', {});
+    const reloadInbox = inbox.reload;
+    useEffect(() => {
+        window.addEventListener('teatime:parent-read', reloadInbox);
+        const t = setInterval(reloadInbox, 60e3);
+        return () => { window.removeEventListener('teatime:parent-read', reloadInbox); clearInterval(t); };
+    }, [reloadInbox]);
+    const parentMsgs = inbox.data?.inbox || [];
     const [drafts, setDrafts] = useState(() => allDrafts());
     useEffect(() => {
         const on = () => setDrafts(allDrafts());
@@ -181,6 +190,23 @@ function Todos({ onNavigate }) {
     // 課後複習、學費是不同的事，各用一個對話框
     return (
         <>
+            {parentMsgs.length > 0 && (
+                <Bubble>
+                    <div className="text-sm font-sans">有 {parentMsgs.length} 位家長傳 LINE 給你：</div>
+                    <ul className="space-y-1.5 text-xs font-sans">
+                        {parentMsgs.map(p => (
+                            <li key={p.studentId}>
+                                <button onClick={() => onNavigate?.('students', p.studentId)}
+                                        className="w-full flex items-start gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-left text-[#5D5963] hover:bg-[#F4F4F1]">
+                                    <MessageSquare className="w-3.5 h-3.5 flex-shrink-0 mt-px text-[#8299A8]" />
+                                    <span className="min-w-0"><b>{p.parentName}（{p.studentName}）</b>{p.unread > 1 ? ` ${p.unread} 則` : ''}：
+                                        <span className="text-[#8299A8]">{p.messages.at(-1).text.slice(0, 40)}{p.messages.at(-1).text.length > 40 ? '…' : ''}</span></span>
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                </Bubble>
+            )}
             {toReview.length > 0 && (
                 <Bubble>
                     <div className="text-sm font-sans">有 {toReview.length} 份課後複習等你檢查：</div>

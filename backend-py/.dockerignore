@@ -1,0 +1,11 @@
+# 不要包進容器：本機的虛擬環境、資料庫、上傳的檔案、密碼
+.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+teatime.db
+*.db
+uploads/

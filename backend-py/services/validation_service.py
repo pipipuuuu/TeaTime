@@ -25,8 +25,17 @@ def similar_stem(a: str, b: str) -> bool:
         return False
     if SequenceMatcher(None, fa, fb).ratio() >= 0.75:
         return True
-    na, nb = re.findall(r"\d+", _flat_stem(a)), re.findall(r"\d+", _flat_stem(b))
+    # 數字都一樣（數學換句話問同一題）。填空編號 (1)(2)、①、第 3 課這類不是題目裡的數字，先拿掉，
+    # 不然兩題國文填充只要都有 (1)(2) 就會被當成重複。
+    na, nb = re.findall(r"\d+", _strip_labels(a)), re.findall(r"\d+", _strip_labels(b))
     return len(na) >= 2 and sorted(na) == sorted(nb)
+
+
+def _strip_labels(text: str) -> str:
+    t = _flat_stem(text)
+    t = re.sub(r"[（(]\s*\d{1,2}\s*[)）]", "", t)          # (1) （2）
+    t = re.sub(r"第\s*\d+\s*[課題章節回冊]", "", t)          # 第3課、第 2 題
+    return re.sub(r"(?<![\d.])\d{1,2}\s*[.、](?!\d)", "", t)  # 1. 2、 這種小題編號
 
 
 @dataclass

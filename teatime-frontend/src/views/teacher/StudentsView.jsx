@@ -11,7 +11,7 @@
 //   【第 11 週 P41】AI 成效分析：交給後端 AI 助理（Orchestrator）用 MCP 工具讀資料再回答
 // ======================================================================
 import { useEffect, useMemo, useState } from 'react';
-import { TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen } from 'lucide-react';
+import { TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen, Send } from 'lucide-react';
 import { callTool, refreshServer, getActor } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { STAR_TUTOR_URL } from '../LoginView.jsx';
@@ -19,9 +19,13 @@ import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, ApprovalDialog
 import NewClassForm from './NewClassForm.jsx';
 import ExamScoresCard from './ExamScoresCard.jsx';
 import ClassPrepDialog from './ClassPrepDialog.jsx';
+import { MaterialService } from '../../../services/api.js';
+import { coreSubject } from '../../subjects.js';
 import { HomeworkPublish, HomeworkHistory } from './HomeworkPanel.jsx';
 import { useAssignments, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { draftsOf, deleteDraft, DRAFT_STATUS, DRAFTS_EVENT } from '../../homework/drafts.js';
+import { friendlyError } from '../../errors.js';
+import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
 
 const TREND = {
     up: { icon: TrendingUp, text: '進步中', color: '#9CB39E' },
@@ -74,7 +78,7 @@ function LineBind({ s }) {
             setRes(await callTool('notify', 'create_line_bind_code', { student_id: s.id }));
             setState({ busy: false, error: '', copied: false });
         } catch (e) {
-            setState({ busy: false, error: e.message || '產生失敗，請再試一次', copied: false });
+            setState({ busy: false, error: friendlyError(e, '產生失敗，請再試一次'), copied: false });
         }
     };
     const copy = async () => {
@@ -97,13 +101,15 @@ function LineBind({ s }) {
                         <Btn variant="ghost" className="!py-1 !px-2.5 text-xs" onClick={copy}>
                             {state.copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}{state.copied ? '已複製' : '複製給家長'}
                         </Btn>
-                        {!res.lineConfigured && <div className="text-[11px] text-[#9A6B2F]">後端還沒設定 LINE 金鑰（backend-py/.env），家長綁好前訊息不會真的送出。</div>}
+                        {!res.lineConfigured && <div className="text-[11px] text-[#9A6B2F]">LINE 通知還沒開放，家長綁好前訊息不會真的送出。</div>}
                     </div>
                 )}
             </div>
         </div>
     );
 }
+
+const notYet = (s) => (s.link === 'pending' ? 2 : s.link === 'declined' ? 1 : 0);
 
 export default function StudentsView({ initialSelected = null, onStartClass, onDraftReport, teacherName = '老師' }) {
     const list = useTool('records', 'list_students', {});
@@ -127,7 +133,9 @@ export default function StudentsView({ initialSelected = null, onStartClass, onD
     const students = useMemo(() => all.filter(s =>
         (!grade || s.grade === grade) &&
         (!subject || s.subjects.includes(subject)) &&
-        (!keyword || [s.name, s.school].some(v => v?.includes(keyword)))), [all, grade, subject, keyword]);
+        (!keyword || [s.name, s.school].some(v => v?.includes(keyword))))
+        // 還沒接受邀請的排最前面（等待中 → 婉拒）；接受後就回到原本的順序（sort 是穩定的，其他人順序不變）
+        .sort((a, b) => notYet(b) - notYet(a)), [all, grade, subject, keyword]);
     const hasGrade = (g) => all.some(s => s.grade === g);
     const hasSubject = (sub) => all.some(s => s.subjects.includes(sub));
 
@@ -203,7 +211,8 @@ export default function StudentsView({ initialSelected = null, onStartClass, onD
 // 新增學生：輸入學生的 Gmail 寄邀請（records/invite_student）
 function AddStudent({ teacherName, onClose, onInvited }) {
     // 姓名、年級、學校不用填：用學生自己在星星助教填的資料
-    const [f, setF] = useState({ student_account: '', subjects: ['數學'], parent_name: '' });
+    // 科目不預設：老師自己選這位學生上哪幾科（沒選會提醒）
+    const [f, setF] = useState({ student_account: '', subjects: [], parent_name: '' });
     const [error, setError] = useState(null);
     const [sending, setSending] = useState(false);
     const [invite, setInvite] = useState(null);
@@ -236,7 +245,7 @@ function AddStudent({ teacherName, onClose, onInvited }) {
                         <label className="block text-xs font-sans text-[#8299A8]">學生的 Gmail（學生用這個 Google 帳號登入星星助教）
                             <input className={input} type="email" autoFocus value={f.student_account} onChange={set('student_account')} placeholder="例如：xiaohua@gmail.com" />
                         </label>
-                        <div className="text-xs font-sans text-[#8299A8]">上課科目
+                        <div className="text-xs font-sans text-[#8299A8]">上課科目（可以選好幾科）
                             <div className="flex flex-wrap gap-1.5 mt-1">
                                 {SUBJECTS.map(sub => (
                                     <button type="button" key={sub} onClick={() => toggleSubject(sub)}
@@ -304,7 +313,7 @@ function StudentDetail({ studentId, onStartClass, onDraftReport, onInviteCancell
     // 寄錯了：收回邀請（records/cancel_invite），學生的信箱也會看不到
     const cancelInvite = async () => {
         const what = s.link === 'declined' ? '把這筆婉拒的邀請從名單移除' : `收回寄給「${s.invite.to}」的邀請`;
-        if (!window.confirm(`確定要${what}嗎？之後想再邀請，重新按「新增學生」就可以。`)) return;
+        if (!(await confirmDialog(`確定要${what}嗎？`, { detail: '之後想再邀請，重新按「新增學生」就可以。', okText: '確定' }))) return;
         setCancel({ busy: true, error: null });
         try {
             await callTool('records', 'cancel_invite', { invite_id: s.invite.id });
@@ -342,6 +351,7 @@ function StudentDetail({ studentId, onStartClass, onDraftReport, onInviteCancell
                              onSaved={() => { refreshServer('records'); profile.reload(); }} />
                 <ScheduleCard s={s} linked={linked} onStartClass={onStartClass} />
             </div>
+            {linked && <ParentChatCard s={s} />}
             {linked ? (
                 <>
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -354,6 +364,72 @@ function StudentDetail({ studentId, onStartClass, onDraftReport, onInviteCancell
             ) : (
                 <div className="morandi-card p-5 text-sm font-sans text-[#B3B0A6] text-center">學生接受邀請後，這裡會出現 AI 分析和學習進度。</div>
             )}
+        </div>
+    );
+}
+
+// 卡片：和家長的 LINE 訊息（家長傳來的＋老師傳的）。打開就標成已讀；回覆要核准，真的綁 LINE 的家長每則用掉 1 則推播
+function ParentChatCard({ s }) {
+    const msgs = useTool('notify', 'list_messages', { student_id: s.id });
+    const [text, setText] = useState('');
+    const [approval, setApproval] = useState(null);
+    const [state, setState] = useState({ busy: false, error: null });
+    const list = (msgs.data?.messages || []).slice(-30);
+    const unread = list.filter(m => m.fromParent && !m.read).length;
+    const reload = msgs.reload;
+    // 家長的新訊息：每分鐘看一次
+    useEffect(() => { const t = setInterval(reload, 60e3); return () => clearInterval(t); }, [reload]);
+    useEffect(() => {
+        if (!unread) return;
+        callTool('notify', 'mark_parent_messages_read', { student_id: s.id })
+            .then(() => window.dispatchEvent(new Event('teatime:parent-read'))).catch(() => {});
+    }, [unread, s.id]);
+    const send = async () => {
+        const t = approval.args.text;
+        setApproval(null); setState({ busy: true, error: null });
+        try {
+            await callTool('notify', 'send_line_message', { student_id: s.id, text: t }, { approved: true });
+            setText(''); reload(); setState({ busy: false, error: null });
+        } catch (e) { setState({ busy: false, error: e }); }
+    };
+    const canSend = s.parent.lineLinked;
+    return (
+        <div className="morandi-card p-5">
+            <CardTitle right={unread > 0 && <span className="text-xs font-sans rounded-full bg-[#BA8781] text-white px-2 py-0.5">{unread} 則新訊息</span>}>
+                {s.parent.name}的 LINE 訊息
+            </CardTitle>
+            {msgs.loading && !msgs.data ? <Loading /> : (
+                <div className="space-y-2 max-h-80 overflow-auto pr-1">
+                    {list.length === 0 && <div className="text-sm font-sans text-[#B3B0A6] text-center py-3">還沒有訊息。家長綁定 LINE 後傳給官方帳號的訊息會出現在這裡。</div>}
+                    {list.map(m => (
+                        <div key={m.id} className={`flex ${m.fromParent ? 'justify-start' : 'justify-end'}`}>
+                            <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm font-sans ${m.fromParent ? 'bg-[#F4F4F1] text-[#5D5963]' : 'bg-[#8299A8] text-white'}`}>
+                                <div className="whitespace-pre-wrap">{m.text}</div>
+                                <div className={`text-[10px] mt-1 ${m.fromParent ? 'text-[#B3B0A6]' : 'text-white/70'}`}>
+                                    {fmtDate(m.at)} {fmtTime(m.at)}{m.kind === 'payment' ? '・繳費提醒' : ''}{m.channel === 'LINE(mock)' ? '・示範（沒有真的傳）' : ''}
+                                </div>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+            <ErrorBox error={msgs.error || state.error} />
+            {canSend ? (
+                <form className="mt-3 space-y-1.5" onSubmit={e => { e.preventDefault(); if (text.trim()) setApproval({
+                    server: 'notify', tool: 'send_line_message', args: { student_id: s.id, text: text.trim() },
+                    summary: `用 LINE 回覆${s.parent.name}，要送出嗎？` + (s.parent.lineReal ? '（會用掉 1 則推播，每月免費 200 則）' : ''), preview: text.trim() }); }}>
+                    <div className="flex gap-2">
+                        <textarea value={text} onChange={e => setText(e.target.value)} rows={2} maxLength={2000} placeholder={`回覆${s.parent.name}…`}
+                                  className="flex-1 border border-[#B3B0A6] rounded-lg px-3 py-2 text-sm font-sans resize-none focus:outline-none focus:border-[#8299A8]" />
+                        <Btn type="submit" disabled={state.busy || !text.trim()}><Send className="w-4 h-4" /></Btn>
+                    </div>
+                    <div className="text-[11px] font-sans text-[#B3B0A6]">
+                        {s.parent.lineReal ? '從這裡回覆會用 LINE 推播傳出，每則算 1 則（每月免費 200 則）；到 LINE 官方帳號的聊天室回覆不算則數。' : '這位家長是示範資料，訊息只存在 TeaTime，不會真的傳出。'}
+                    </div>
+                </form>
+            ) : <div className="mt-3 text-xs font-sans text-[#B3B0A6]">家長還沒綁定 LINE：在上面的學生資料按「產生 LINE 綁定碼」。</div>}
+            <div className="mt-2"><ToolBadge server="notify" tool="list_messages" /></div>
+            <ApprovalDialog request={approval} onApprove={send} onCancel={() => setApproval(null)} />
         </div>
     );
 }
@@ -408,7 +484,7 @@ function EditStudent({ s, onCancel, onSaved }) {
     const removed = s.subjects.filter(x => !subjects.includes(x));
     const save = async () => {
         if (!subjects.length) return setState({ busy: false, error: { message: '至少要留一個科目' } });
-        if (removed.length && !window.confirm(`拿掉「${removed.join('、')}」後，你就看不到這${removed.length > 1 ? '些' : ''}科以前的成績（資料不會刪，加回來就看得到）。確定嗎？`)) return;
+        if (removed.length && !(await confirmDialog(`拿掉「${removed.join('、')}」後，你就看不到這${removed.length > 1 ? '些' : ''}科以前的成績。`, { detail: '資料不會刪，加回來就看得到。', okText: '確定拿掉' }))) return;
         setState({ busy: true, error: null });
         try {
             await callTool('records', 'update_student', { student_id: s.id, subjects, parent_name: parent });
@@ -451,12 +527,57 @@ function classWhen(startIso, endIso) {
     return `${day}${fmtTime(startIso)}–${nextDay}${fmtTime(endIso)}（${Math.round((e - s) / 60000)} 分鐘）`;
 }
 
+// 一堂課補上／修改主題、教材、實體課地點（calendar/update_class_info，不改時間、不用核准）
+function ClassInfoEditor({ c, noTitle, onCancel, onSaved }) {
+    const [title, setTitle] = useState(noTitle ? '' : c.title);
+    const [material, setMaterial] = useState(c.noMaterial ? '__none__' : c.materialId ? String(c.materialId) : '');
+    const [location, setLocation] = useState(c.location || '');
+    const [materials, setMaterials] = useState([]);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState(null);
+    useEffect(() => { MaterialService.listMaterials().then(setMaterials).catch(() => setMaterials([])); }, []);
+    const mats = materials.filter(m => coreSubject(m.subject) === coreSubject(c.subject));
+    const save = async () => {
+        setBusy(true); setError(null);
+        try {
+            await callTool('calendar', 'update_class_info', {
+                class_ids: [c.id],
+                ...(title.trim() && { title: title.trim() }),
+                ...(c.mode === 'offline' && location.trim() && { location: location.trim() }),
+                ...(material === '__none__' ? { no_material: true } : material && { material_id: material }),
+            });
+            onSaved();
+        } catch (e) { setError(e); setBusy(false); }
+    };
+    const input = 'border border-[#B3B0A6] rounded-lg px-2.5 py-1.5 text-sm font-sans focus:outline-none focus:border-[#8299A8] bg-white w-full';
+    return (
+        <div className="mt-2 space-y-1.5 rounded-lg bg-[#F4F4F1] p-2.5">
+            <input className={input} value={title} maxLength={100} placeholder={`主題，例如：一元一次方程式（沒填就顯示「${c.subject}」）`} onChange={e => setTitle(e.target.value)} />
+            <select className={input} value={material} onChange={e => setMaterial(e.target.value)}>
+                <option value="">教材：先不選（當天會提醒你）</option>
+                <option value="__none__">不用教材（螢幕分享／口頭講解）</option>
+                {mats.map(m => <option key={m.id} value={String(m.id)}>{m.filename}{m.grade ? `［${m.grade}］` : ''}</option>)}
+            </select>
+            {c.mode === 'offline' && <input className={input} value={location} maxLength={200} placeholder="上課地點" onChange={e => setLocation(e.target.value)} />}
+            <ErrorBox error={error} />
+            <div className="flex justify-end gap-2">
+                <Btn variant="ghost" className="!py-1 text-xs" disabled={busy} onClick={onCancel}>取消</Btn>
+                <Btn className="!py-1 text-xs" disabled={busy || (!title.trim() && !material && !(c.mode === 'offline' && location.trim()))} onClick={save}>
+                    <Check className="w-3.5 h-3.5" />{busy ? '儲存中…' : '儲存'}</Btn>
+            </div>
+        </div>
+    );
+}
+
 // 卡片：接下來的課、新增課程（calendar/create_class，要核准）
 function ScheduleCard({ s, linked, onStartClass }) {
     // 從 4 小時前開始查，正在上的課也會列出來（已經結束的不列）
-    const range = useMemo(() => ({ date_from: new Date(Date.now() - 4 * 3600_000).toISOString(), date_to: new Date(Date.now() + 14 * 86400_000).toISOString(), student_id: s.id }), [s.id]);
+    // 預設列兩週；「之後全部」列一年內排好的課（一次排了好幾個月的，可以在這裡逐堂補主題、教材）
+    const [all, setAll] = useState(false);
+    const range = useMemo(() => ({ date_from: new Date(Date.now() - 4 * 3600_000).toISOString(), date_to: new Date(Date.now() + (all ? 366 : 14) * 86400_000).toISOString(), student_id: s.id }), [s.id, all]);
     const now = useNow();
     const upcoming = useTool('calendar', 'list_classes', linked ? range : null);
+    const [editing, setEditing] = useState(null); // 正在補主題／教材的那堂課 id
     const [form, setForm] = useState(false);
     const [approval, setApproval] = useState(null);
     const [notice, setNotice] = useState(null);
@@ -474,7 +595,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
             setForm(false);
             upcoming.reload();
         } catch (e) {
-            if (e.code === -32011) setSameDay({ args, message: e.message }); // 同一天已經有課 → 問要不要還是加
+            if (e.code === -32011) setSameDay({ args, message: friendlyError(e) }); // 同一天已經有課 → 問要不要還是加
             else setFormError(e); // 其他錯誤顯示在表單裡，老師改完可以直接再送
         }
     };
@@ -495,28 +616,53 @@ function ScheduleCard({ s, linked, onStartClass }) {
                     {notice && (notice.error ? <ErrorBox error={notice.error} /> :
                         <div className="text-sm font-sans rounded-lg px-3 py-2 mb-3 bg-[#9CB39E]/10 border border-[#9CB39E]/40 text-[#5D5963]">{notice.text}</div>)}
                     <ErrorBox error={upcoming.error} />
+                    <div className="flex gap-1.5 mb-2">
+                        {[[false, '兩週內'], [true, '之後全部（一年內）']].map(([v, t]) => (
+                            <button key={t} type="button" onClick={() => { setAll(v); setEditing(null); }}
+                                    className={`text-xs font-sans rounded-full px-3 py-1 border ${all === v ? 'bg-[#8299A8] border-[#8299A8] text-white' : 'border-[#B3B0A6] text-[#5D5963] hover:bg-[#F4F4F1]'}`}>{t}</button>
+                        ))}
+                        {classes.length > 0 && <span className="text-xs font-sans text-[#8299A8] self-center">共 {classes.length} 堂</span>}
+                    </div>
                     {upcoming.loading && !upcoming.data ? <Loading /> : classes.length === 0 ? (
-                        <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">兩週內沒有排課</div>
+                        <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">{all ? '一年內沒有排課' : '兩週內沒有排課'}</div>
                     ) : (
-                        <ul className="space-y-2">
-                            {classes.map(c => (
-                                <li key={c.id} className="flex items-center gap-3 rounded-lg border border-[#E8E6E1] px-3 py-2">
-                                    <CalendarDays className="w-4 h-4 text-[#8299A8] flex-shrink-0" />
-                                    <span className="flex-1 min-w-0 text-sm font-sans">
-                                        <span className="block text-[#5D5963] font-medium">{fmtDate(c.start)} {fmtTime(c.start)}–{fmtTime(c.end)}</span>
-                                        <span className="block text-xs text-[#8299A8] truncate">{c.subject}・{c.title}・{c.mode === 'online' ? '線上' : `實體${c.location ? `（${c.location}）` : ''}`}</span>
-                                    </span>
-                                    {c.mode === 'online' && (
-                                        <button type="button" onClick={() => setPrepFor({ ...c, studentName: s.name })} title="上課前放考卷、詳解版，做隨堂練習的答案卡"
-                                            className={`flex-shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-sans border ${c.prepItems ? 'border-[#9CB39E] text-[#6E8B71] bg-[#9CB39E]/10' : 'border-[#B3B0A6] text-[#5D5963] hover:bg-[#F4F4F1]'}`}>
-                                            <ClipboardList className="w-3.5 h-3.5" />{c.prepItems ? `已備課 ${c.prepItems} 題` : '備課'}
-                                        </button>
-                                    )}
-                                    {c.mode === 'online'
-                                        ? <JoinButton cls={c} now={now} className="!py-1 !px-2.5 text-xs flex-shrink-0" onJoin={() => onStartClass({ studentId: s.id, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })} />
-                                        : <MapPin className="w-4 h-4 text-[#B3B0A6]" />}
+                        <ul className={`space-y-2 ${all ? 'max-h-[28rem] overflow-auto pr-1' : ''}`}>
+                            {classes.map(c => {
+                                // 主題沒填時後端回傳的 title 就是科目名稱
+                                const noTitle = !c.title || c.title === c.subject;
+                                const noMat = !c.materialId && !c.noMaterial;
+                                return (
+                                <li key={c.id} className="rounded-lg border border-[#E8E6E1] px-3 py-2">
+                                    <div className="flex items-center gap-3">
+                                        <CalendarDays className="w-4 h-4 text-[#8299A8] flex-shrink-0" />
+                                        <span className="flex-1 min-w-0 text-sm font-sans">
+                                            <span className="block text-[#5D5963] font-medium">{fmtDate(c.start)} {fmtTime(c.start)}–{fmtTime(c.end)}</span>
+                                            <span className="block text-xs text-[#8299A8] truncate">{[c.subject, !noTitle && c.title, c.mode === 'online' ? '線上' : `實體${c.location ? `（${c.location}）` : ''}`,
+                                                c.materialTitle && `教材：${c.materialTitle}`, c.noMaterial && '不用教材'].filter(Boolean).join('・')}</span>
+                                            {(noTitle || noMat) && (
+                                                <span className="flex gap-1 mt-0.5">
+                                                    {noTitle && <span className="text-[10px] rounded-full px-1.5 bg-[#BA8781]/10 text-[#BA8781]">主題未填</span>}
+                                                    {noMat && <span className="text-[10px] rounded-full px-1.5 bg-[#F4F4F1] text-[#B3B0A6]">教材未選</span>}
+                                                </span>
+                                            )}
+                                        </span>
+                                        {c.mode === 'online' && (
+                                            <button type="button" onClick={() => setPrepFor({ ...c, studentName: s.name })} title="上課前放考卷、詳解版，做隨堂練習的答案卡"
+                                                className={`flex-shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-sans border ${c.prepItems ? 'border-[#9CB39E] text-[#6E8B71] bg-[#9CB39E]/10' : 'border-[#B3B0A6] text-[#5D5963] hover:bg-[#F4F4F1]'}`}>
+                                                <ClipboardList className="w-3.5 h-3.5" />{c.prepItems ? `已備課 ${c.prepItems} 題` : '備課'}
+                                            </button>
+                                        )}
+                                        <button type="button" onClick={() => setEditing(editing === c.id ? null : c.id)} title="填主題、教材" aria-label="填主題、教材"
+                                                className="text-[#8299A8] hover:text-[#5D5963] flex-shrink-0"><NotebookPen className="w-4 h-4" /></button>
+                                        {c.mode === 'online'
+                                            ? <JoinButton cls={c} now={now} className="!py-1 !px-2.5 text-xs flex-shrink-0" onJoin={() => onStartClass({ studentId: s.id, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })} />
+                                            : <MapPin className="w-4 h-4 text-[#B3B0A6]" />}
+                                    </div>
+                                    {editing === c.id && <ClassInfoEditor c={c} noTitle={noTitle} onCancel={() => setEditing(null)}
+                                                                          onSaved={() => { setEditing(null); upcoming.reload(); }} />}
                                 </li>
-                            ))}
+                                );
+                            })}
                         </ul>
                     )}
                     <div className="mt-3"><ToolBadge server="calendar" tool="list_classes" /></div>
@@ -605,9 +751,9 @@ function ClassHistory({ s, onClose }) {
 // AI 分析：交給後端的 AI 助理，它會用 MCP 工具讀這位學生的成績和錯題，再寫成給老師看的分析
 async function postJson(url, body) {
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
-    if (!res) throw new Error('連不到後端，確認 backend-py 有在執行');
+    if (!res) throw new Error('連不到伺服器，請稍後再試。');
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(data?.detail || `後端回應錯誤（HTTP ${res.status}）`);
+    if (!res.ok) throw new Error(data?.detail || '系統發生問題，請稍後再試。');
     return data;
 }
 
@@ -631,7 +777,7 @@ function AiAnalysisBlock({ s }) {
             const out = { text: r.answer || '（AI 沒有回覆內容）', at: new Date().toISOString() };
             setResult(out);
             try { sessionStorage.setItem(key, JSON.stringify(out)); } catch { /* 無痕模式 */ }
-        } catch (e) { setError({ message: e.message }); }
+        } catch (e) { setError({ message: friendlyError(e) }); }
         finally { setBusy(false); }
     };
 
@@ -697,7 +843,7 @@ function HomeworkCard({ s }) {
                                     {d.status === 'ready' ? '檢查並發布' : '補寫並出題'}
                                 </Btn>
                             )}
-                            <button onClick={() => { if (window.confirm('刪除這份草稿？學生不會看到它。')) deleteDraft(d.id); }}
+                            <button onClick={async () => { if (await confirmDialog('刪除這份草稿？', { detail: '學生不會看到它。' })) deleteDraft(d.id); }}
                                     aria-label="刪除草稿" className="text-[#B3B0A6] hover:text-[#BA8781] flex-shrink-0"><X className="w-4 h-4" /></button>
                         </div>
                     ))}

@@ -3,7 +3,7 @@
 # 這是什麼：組出題用的 system prompt／user prompt，以及要求 AI 回傳的 JSON Schema（結構化輸出）。
 # 對應課程（PPT）：【第 5 週 P14–P17】提示設計原則；【第 6 週 P26】提示是 AI 推理的橋樑
 # ======================================================================
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 
 from services.prompt_catalog import SUB_TYPES, GROUP_TYPES
 
@@ -28,14 +28,20 @@ class PromptService:
 ‧ 干擾選項需與正確選項形成有效鑑別
 ‧ explanation 請說明各正確選項的理由；若涉及計算或公式推導，請完整列出各步驟；並解釋錯誤選項常見迷思
 """,
-        "fill": """【填充題命題規範】
-‧ 題幹中每個填空以 ___ 標示（三條底線）
-‧ answers 陣列的順序對應題幹中從左到右的填空位置
-‧ 答案應精確，避免同義詞造成模糊評分
+        "fill": """【填充題命題規範】（參考國中段考卷的寫法）
+‧ 題目給的已知條件、數字、名詞都要完整寫出來，只把「要學生算出或寫出的答案」挖成 ___（三條底線）
+‧ 絕對不可以把已知條件挖空；數學、自然這類計算題，填空放在句末或「則……＝___」「……為 ___」的位置
+‧ 若下方另有子題型格式（例如國文字音字形、注釋、改錯字，英文字首填空），一律以子題型的格式為準
+‧ 一題以 1 個填空為原則，最多 3 個；要問好幾個答案時，用 (1)(2)(3) 分開問，例如「(1) 此函數為 ___ (2) 與 x 軸的交點為 ___」
+‧ 每個填空的答案必須唯一、可直接判斷對錯（數值、式子或字詞）；answers 陣列的數量和順序要和題幹的 ___ 完全對應
+‧ 好的例子：「已知等比數列首項 a₁＝128、公比 r＝－3/4，則 a₄＝___。」「直線 y＝－2x＋3 與 y＝x－5 交點的 x 坐標為 ___。」「「學而時習之，不亦說乎」中的「說」通「___」字。」
+‧ 錯誤示範（不可以這樣出）：「若 ___ 的 ___ 次方等於 ___，則 ___ 的 ___ 次方等於 ___。」——條件被挖空，學生不知道要算什麼
 ‧ explanation 說明各填空答案的來源與邏輯，若有推算或推導過程請完整列出
 """,
-        "calculation": """【計算題命題規範】
-‧ 題幹清楚給出已知條件與求解目標
+        "calculation": """【計算題命題規範】（參考國中段考、會考非選擇題的寫法）
+‧ 題幹清楚給出所有已知條件與一個明確的求解目標（或用 (1)(2) 分小題），數據要足夠算出唯一答案
+‧ 優先用生活情境或應用問題包裝（例如費率、速率、成本與回本、面積、排列規律），不要只是把數字直接代進公式；情境要合理、數字要能算得乾淨
+‧ 題幹要求學生寫出計算過程，不是只問答案
 ‧ solution_steps 詳列每個解題步驟（可用 \\n 換行），包含公式代入與數值運算
 ‧ answer 為最終答案（含適當單位）
 ‧ explanation 請說明解題核心概念，列出完整計算過程示例（公式→代入→化簡→答案），並指出常見錯誤與迷思
@@ -50,14 +56,21 @@ class PromptService:
 ‧ 正確答案唯一，只能是 A、B、C 或 D
 ‧ options 陣列包含 4 個字串，各以 A. / B. / C. / D. 開頭
 ‧ answer 欄填入單一字母（A/B/C/D）
-‧ 干擾選項需合理但明確錯誤，提供有效鑑別度
+‧ 干擾選項要「看起來可能對、但確定錯」：用同類別的概念、學生常見的迷思或易混淆的字詞，不可以用明顯無關、荒謬的選項（例如把「溫習」的干擾選項寫成「旅行」「玩耍」）
+‧ 不可以用拼錯的字當選項；英文選項必須都是真的單字或正確的文法形式
+‧ 只能有一個選項正確，其他選項不可以和正解同義或部分正確；把答案填回題目後，句子必須通順、文法正確
+‧ 四個選項要「同類、等長、難度相近」：詞性相同、長度差不多、難易差不多，不可以只有正解特別長、特別難或特別詳細
+‧ 題幹不可以洩漏答案：例如題幹寫 an、只有一個選項是母音開頭；或主詞單複數只配得上一個選項
+‧ 一題只考一個概念：文法題的四個選項只在要考的地方不同（例如只差時態），不要同時混考時態和單複數
+‧ 不要用一組反義詞或兩個同義詞當選項，也不要用「以上皆是／以上皆非」
+‧ 原則上用正面問法；真的要問「何者錯誤／不正確」時，把「不」字等否定詞用「」標出
 ‧ explanation 請說明正確答案的邏輯依據；若涉及計算或公式推導，請完整列出各步驟；並解釋其他選項錯誤的原因
 """,
     }
 
     TYPE_SUFFIX = {
         "multiple": "此為多選題，請確保正確答案為 2–4 個。explanation 請說明各選項正誤理由，若有計算推導請完整列出。\n",
-        "fill": "此為填充題，請在題幹中以 ___ 標示填空，並確保 answers 陣列順序對應。\n",
+        "fill": "此為填充題：已知條件要完整寫出，只把答案挖成 ___，一題 1 個填空為原則、最多 3 個並用 (1)(2) 分開，answers 數量與順序要和 ___ 對應；若下方有子題型格式，以子題型格式為準。\n",
         "calculation": "此為計算題，solution_steps 請逐步列出公式代入與數值計算過程；explanation 請另外說明解題思路、關鍵公式，並指出常見錯誤。answer 請含單位。\n",
         "short": "此為簡答題，請提供完整參考答案及可評分的要點清單。explanation 請說明評分重點與常見失分原因。\n",
         "single": "此為單選題，請確保唯一正確答案且鑑別度高。explanation 請說明正確答案理由，若有計算推導請完整列出，並解釋干擾選項的錯誤所在。\n",
@@ -81,8 +94,21 @@ class PromptService:
                 + "題組由一段共用題材（context）與數個小題（questions）組成，所有小題都必須依據題材作答，彼此考點不重複。\n"
                 + "只輸出符合指定 JSON 格式的內容，不要附加任何說明文字。")
 
+    @staticmethod
+    def avoid_block(avoid_stems: Optional[List[str]]) -> str:
+        """這份考卷前面已經出過的題目。出題是分很多次叫 AI 的（Cloudflare 一次只出 3 題），
+        每次 AI 都不記得前面出過什麼，所以把題幹帶進去，請它換別的考點，從源頭減少重複題。
+        最多列最近 30 題、每題截短到 50 字，避免提示詞太長。"""
+        stems = [t.strip() for t in (avoid_stems or []) if t and t.strip()][-30:]
+        if not stems:
+            return ""
+        listed = "\n".join(f"- {t[:50]}" for t in stems)
+        return ("\n【這份考卷已經出過以下題目】\n" + listed + "\n"
+                "請出考點和問法都不同的新題目，不要換句話說重複出；優先從教材裡還沒考過的段落、字詞或觀念出題。\n")
+
     def build_group_user_prompt(self, subject, grade, topic, group_type, sub_type, title,
-                                item_types, document_context, bloom_target, concise=False) -> str:
+                                item_types, document_context, bloom_target, concise=False,
+                                avoid_stems: Optional[List[str]] = None) -> str:
         parts = [f"請為{grade}{subject}學生出一個「{self.group_label(group_type, title)}」，主題為「{topic}」。\n"]
         if group_type in GROUP_TYPES:
             parts.append(GROUP_TYPES[group_type][1] + "\n")
@@ -107,6 +133,7 @@ class PromptService:
                      "‧ 小題的 stem 不要重複貼上題材全文，直接針對題材發問（可引用段落、句子或數據）\n")
         if concise:
             parts.append("‧ 回覆長度有限：context 控制在 250 字以內，每個 explanation 控制在 60 字以內\n")
+        parts.append(self.avoid_block(avoid_stems))
         if document_context:
             trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
             parts.append(f"\n【講義內容節錄，請依此設計題材與題目】\n{trimmed}\n")
@@ -129,7 +156,8 @@ class PromptService:
 
     def _intro(self, subject: str, grade: str) -> str:
         if grade in ("國一", "國二", "國三", "高一", "高二", "高三") and subject in ("國文", "數學", "英文", "自然科學", "社會"):
-            intro = f"你是一位台灣{grade}{subject}的資深命題教師，擅長仿照歷屆學測、統測、會考風格出題。\n\n"
+            style = "台灣國中段考與教育會考" if grade.startswith("國") else "台灣高中段考與學測、分科測驗"
+            intro = f"你是一位台灣{grade}{subject}的資深命題教師，擅長仿照{style}的風格出題，題目要像真的考卷。\n\n"
         else:
             intro = f"你是一位台灣{grade}「{subject}」課程的資深命題教師，題目要符合這門課的專業內容與用語。\n\n"
         return intro
@@ -137,7 +165,7 @@ class PromptService:
     def build_system_prompt(self, subject: str, grade: str, q_type: str = "single") -> str:
         intro = self._intro(subject, grade)
         rules = self.TYPE_RULES.get(q_type, self.TYPE_RULES["single"])
-        return intro + rules + "\n只輸出符合指定 JSON 格式的內容，不要附加任何說明文字。"
+        return intro + rules + "\n只輸出符合指定 JSON 格式的「題目內容」，不要輸出格式定義（schema）本身，也不要附加任何說明文字。"
 
     def build_user_prompt(
         self,
@@ -150,6 +178,7 @@ class PromptService:
         difficulty_level: int,
         bloom_target: Optional[str],
         sub_type: Optional[str] = None,
+        avoid_stems: Optional[List[str]] = None,
     ) -> str:
         diff_desc = self.DIFF_DESC.get(difficulty_level, "中等（理解與應用）")
         parts = [
@@ -160,6 +189,7 @@ class PromptService:
             parts.append(f"目標認知層次：{bloom_target}\n")
         parts.append(self.TYPE_SUFFIX.get(q_type, self.TYPE_SUFFIX["single"]))
         parts.append(self.sub_type_instruction(sub_type))
+        parts.append(self.avoid_block(avoid_stems))
         if document_context:
             trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
             parts.append(f"\n【講義內容節錄，請依此設計題目與選項】\n{trimmed}\n")
@@ -176,11 +206,12 @@ class PromptService:
         difficulty_level: int,
         bloom_target: Optional[str],
         sub_type: Optional[str] = None,
+        avoid_stems: Optional[List[str]] = None,
     ) -> str:
         diff_desc = self.DIFF_DESC.get(difficulty_level, "中等（理解與應用）")
         batch_suffix = {
             "multiple": "每道為多選題，正確答案為 2–4 個。explanation 請說明各選項正誤理由，若有計算推導請完整列出。\n",
-            "fill": "每道為填充題，題幹用 ___ 標示填空，answers 陣列順序對應。\n",
+            "fill": "每道為填充題：已知條件要完整寫出，只把答案挖成 ___，絕對不可以把條件挖空；一題 1 個填空為原則、最多 3 個並用 (1)(2) 分開，answers 數量與順序要和 ___ 對應；若下方有子題型格式，以子題型格式為準。\n",
             "calculation": "每道為計算題，solution_steps 逐步列出公式代入與數值計算；explanation 另說明解題思路與關鍵公式，並指出常見錯誤。answer 含單位。\n",
             "short": "每道為簡答題，提供完整參考答案及評分要點清單。explanation 說明評分重點與常見失分原因。\n",
             "single": "每道為單選題，唯一正確答案，鑑別度高。explanation 說明正確答案理由，若有計算推導請完整列出，並解釋干擾選項的錯誤所在。\n",
@@ -195,6 +226,7 @@ class PromptService:
         parts.append(batch_suffix.get(q_type, batch_suffix["single"]))
         parts.append(self.sub_type_instruction(sub_type))
         parts.append("各題目之間題幹與選項須有明顯差異，避免重複。\n")
+        parts.append(self.avoid_block(avoid_stems))
         if document_context:
             trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
             parts.append(f"\n【講義內容節錄，請依此設計題目與選項】\n{trimmed}\n")

@@ -9,6 +9,8 @@ import { Trash2, BookOpen, FileText, Loader, ChevronDown, ChevronUp, Cloud, Lock
 import { MaterialService } from '../services/api.js';
 import { pickDriveFiles } from '../src/auth/google.js';
 import { CORE_SUBJECTS, coreSubject } from '../src/subjects.js';
+import { friendlyError } from '../src/errors.js';
+import { confirmDialog } from './ConfirmDialog.jsx';
 
 const SUBJECT_OPTIONS = CORE_SUBJECTS;
 const GRADE_OPTIONS   = ['國一', '國二', '國三'];
@@ -149,7 +151,7 @@ export default function MaterialsView() {
             for (const f of files) added.push(await MaterialService.addDriveMaterial(f, subject, grade));
             if (added.length) setMaterials(prev => [...added, ...prev.filter(m => !added.some(a => a.id === m.id))]);
         } catch (e) {
-            setError(e.message);
+            setError(friendlyError(e));
         } finally {
             setImporting(false);
         }
@@ -169,7 +171,7 @@ export default function MaterialsView() {
                 setMaterials(prev => [m, ...prev]);
             }
         } catch (err) {
-            setError(err.message);
+            setError(friendlyError(err));
         } finally {
             setUploading(false);
         }
@@ -181,7 +183,7 @@ export default function MaterialsView() {
             const data = await MaterialService.listMaterials();
             setMaterials(data);
         } catch (e) {
-            setError(e.message);
+            setError(friendlyError(e));
         } finally {
             setLoading(false);
         }
@@ -195,7 +197,7 @@ export default function MaterialsView() {
             const m = await MaterialService.updateMaterial(id, patch);
             setMaterials(prev => prev.map(x => (x.id === id ? m : x)));
         } catch (e) {
-            setError(e.message);
+            setError(friendlyError(e));
         }
     };
     // 清單上方的科目、年級篩選（兩個可以一起用）
@@ -211,17 +213,17 @@ export default function MaterialsView() {
             const m = await MaterialService.attachMaterialFile(id, file);
             setMaterials(prev => prev.map(x => (x.id === id ? m : x)));
         } catch (e) {
-            setError(e.message);
+            setError(friendlyError(e));
         }
     };
 
     const handleDelete = async (id) => {
-        if (!window.confirm('確定要刪除這份教材嗎？')) return;
+        if (!(await confirmDialog('確定要刪除這份教材嗎？', { detail: '刪除後沒辦法復原。' }))) return;
         try {
             await MaterialService.deleteMaterial(id);
             setMaterials(prev => prev.filter(m => m.id !== id));
         } catch (e) {
-            setError(e.message);
+            setError(friendlyError(e));
         }
     };
 

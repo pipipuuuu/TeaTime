@@ -4,6 +4,7 @@
 // ======================================================================
 import React from 'react';
 import { ShieldCheck, X, Loader, AlertTriangle, Plug, Video } from 'lucide-react';
+import { friendlyError } from '../../errors.js';
 
 export function PageHeader({ title, desc, children }) {
     return (
@@ -19,7 +20,18 @@ export function PageHeader({ title, desc, children }) {
 
 // 標示這一塊畫面的資料是從哪個 MCP 工具來的（方便期末 Demo 時說明）
 // 顯示「這塊資料來自哪個 MCP server 的哪個工具」，讓老師（和評審）看得到資料來源（第 12 週 P52 透明度）
+// 「這塊資料是哪個 MCP 工具給的」標籤：老師用不到，預設不顯示。
+// 報告要展示 MCP 時，網址後面加 ?tools=1 打開（會記住）；加 ?tools=0 關掉。
+const SHOW_TOOLS = (() => {
+    try {
+        const q = new URLSearchParams(window.location.search).get('tools');
+        if (q === '1' || q === '0') localStorage.setItem('teatime_show_tools', q);
+        return localStorage.getItem('teatime_show_tools') === '1';
+    } catch { return false; }
+})();
+
 export function ToolBadge({ server, tool }) {
+    if (!SHOW_TOOLS) return null;
     return (
         <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[#8299A8] bg-[#F4F4F1] border border-[#E8E6E1] rounded-full px-2 py-0.5">
             <Plug className="w-3 h-3" />{server}/{tool}
@@ -38,7 +50,7 @@ export function ErrorBox({ error }) {
         <div className="flex items-start gap-2 text-sm font-sans text-[#BA8781] bg-[#BA8781]/10 border border-[#BA8781]/30 rounded-lg px-3 py-2">
             <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
             <div>
-                <div>{error.message}{error.code ? <span className="ml-1 font-mono text-xs">({error.code})</span> : null}</div>
+                <div>{friendlyError(error)}</div>
                 {error.data?.hint && <div className="text-xs text-[#5D5963]/70 mt-0.5">建議：{error.data.hint}</div>}
             </div>
         </div>
