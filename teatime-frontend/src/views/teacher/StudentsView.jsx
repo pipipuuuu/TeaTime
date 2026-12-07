@@ -18,6 +18,7 @@ import { STAR_TUTOR_URL } from '../LoginView.jsx';
 import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, ApprovalDialog, fmtDate, fmtTime, JoinButton, useNow } from './ui.jsx';
 import NewClassForm from './NewClassForm.jsx';
 import ExamScoresCard from './ExamScoresCard.jsx';
+import ClassPrepDialog from './ClassPrepDialog.jsx';
 import { HomeworkPublish, HomeworkHistory } from './HomeworkPanel.jsx';
 import { useAssignments, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { draftsOf, deleteDraft, DRAFT_STATUS, DRAFTS_EVENT } from '../../homework/drafts.js';
@@ -461,6 +462,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
     const [notice, setNotice] = useState(null);
     const [history, setHistory] = useState(false);
     const [formError, setFormError] = useState(null);
+    const [prepFor, setPrepFor] = useState(null); // 正在備課的那堂課
     const [sameDay, setSameDay] = useState(null); // server 說那天已經有課（表單沒查到的，例如兩週後）：再問老師一次
 
     const create = async (args = approval.args) => {
@@ -504,6 +506,12 @@ function ScheduleCard({ s, linked, onStartClass }) {
                                         <span className="block text-[#5D5963] font-medium">{fmtDate(c.start)} {fmtTime(c.start)}–{fmtTime(c.end)}</span>
                                         <span className="block text-xs text-[#8299A8] truncate">{c.subject}・{c.title}・{c.mode === 'online' ? '線上' : `實體${c.location ? `（${c.location}）` : ''}`}</span>
                                     </span>
+                                    {c.mode === 'online' && (
+                                        <button type="button" onClick={() => setPrepFor({ ...c, studentName: s.name })} title="上課前放考卷、詳解版，做隨堂練習的答案卡"
+                                            className={`flex-shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-sans border ${c.prepItems ? 'border-[#9CB39E] text-[#6E8B71] bg-[#9CB39E]/10' : 'border-[#B3B0A6] text-[#5D5963] hover:bg-[#F4F4F1]'}`}>
+                                            <ClipboardList className="w-3.5 h-3.5" />{c.prepItems ? `已備課 ${c.prepItems} 題` : '備課'}
+                                        </button>
+                                    )}
                                     {c.mode === 'online'
                                         ? <JoinButton cls={c} now={now} className="!py-1 !px-2.5 text-xs flex-shrink-0" onJoin={() => onStartClass({ studentId: s.id, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })} />
                                         : <MapPin className="w-4 h-4 text-[#B3B0A6]" />}
@@ -538,6 +546,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
                 </div>
             )}
             {history && <ClassHistory s={s} onClose={() => setHistory(false)} />}
+            {prepFor && <ClassPrepDialog cls={prepFor} onClose={() => setPrepFor(null)} onSaved={() => upcoming.reload()} />}
         </div>
     );
 }

@@ -411,6 +411,34 @@
   .st-room .vid.tile video.remote{object-fit:cover;border:2px solid rgba(255,255,255,.3);border-radius:12px}
   .st-room .vid.tile canvas{display:none}
   .st-room .self{position:absolute;right:22px;bottom:22px;width:min(32vw,200px);aspect-ratio:4/3;border-radius:12px;background:#000;object-fit:cover;border:2px solid rgba(255,255,255,.3)}
+  .st-room .rmbody{flex:1;min-height:0;display:flex}
+  .st-room .rmbody .stage{min-width:0}
+  .st-room .qcard{width:min(360px,42vw);flex:none;margin:12px 12px 12px 0;background:#FDFCF8;color:#3a3740;border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
+  .st-room .qcard.min .qbody,.st-room .qcard.min .qfoot{display:none}
+  .st-room .qcard.min{flex:none;height:auto;align-self:flex-start}
+  .st-room .qhead{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#eef2ff;color:#2f46a8;font-size:14px}
+  .st-room .qhead b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .st-room .qhead button{background:transparent;border:0;color:#2f46a8;font-size:12px;padding:2px 6px;min-width:0}
+  .st-room .qstar{display:flex;align-items:flex-end;gap:8px;padding:8px 12px 0}
+  .st-room .qstar img{width:52px;height:52px;flex:none;transition:transform .25s}
+  .st-room .qstar img.hop{transform:translateY(-6px) scale(1.06)}
+  .st-room .qstar .bub{background:#fff7dd;border:1.5px solid #f0d58a;border-radius:14px;border-bottom-left-radius:4px;padding:6px 10px;font-size:13px;line-height:1.5}
+  .st-room .qbody{flex:1;min-height:0;overflow-y:auto;padding:8px 12px 12px}
+  .st-room .qsec{font-weight:800;font-size:13px;color:#5D5963;margin:10px 0 6px}
+  .st-room .qitem{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px dashed #ece9e2}
+  .st-room .qitem .n{width:28px;flex:none;text-align:right;font-size:13px;color:#8299A8;font-variant-numeric:tabular-nums}
+  .st-room .qitem .opts{display:flex;gap:4px;flex-wrap:wrap}
+  .st-room .qitem .opts button{width:38px;min-width:0;height:34px;padding:0;border-radius:9px;background:#fff;border:1.5px solid #d9d5cc;color:#3a3740;font-weight:700}
+  .st-room .qitem .opts button[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+  .st-room .qitem input{flex:1;min-width:0;height:34px;font-size:15px;padding:4px 8px}
+  .st-room .qitem .mk{width:24px;flex:none;text-align:center;font-weight:800}
+  .st-room .qitem.ok .mk{color:var(--green)} .st-room .qitem.no .mk{color:#d4574e}
+  .st-room .qitem .key{font-size:12px;color:#d4574e;flex:none}
+  .st-room .qitem .tip{font-size:11px;color:var(--muted);flex:none}
+  .st-room .qfoot{display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid #ece9e2;font-size:13px;color:#5D5963}
+  .st-room .qfoot span{flex:1}
+  .st-room .qfoot button{min-width:0;padding:8px 14px}
+  @media (max-width:760px){.st-room .rmbody{flex-direction:column}.st-room .qcard{width:auto;height:50%;margin:0 12px 12px}.st-room .vid.tile{width:min(24vw,120px);left:16px;bottom:16px}}
   .st-room footer{display:flex;justify-content:center;gap:12px;padding:12px;border-top:1px solid rgba(255,255,255,.12)}
   .st-room footer button{background:rgba(255,255,255,.12);border-color:transparent;color:#fff;min-width:84px}
   .st-room footer button[aria-pressed="true"]{background:var(--blue)}
@@ -1071,13 +1099,13 @@
     room.className = "st-room";
     room.innerHTML = `
       <header><span class="live">上課</span><b>${esc(cls.subject)}・${esc(cls.title)}</b><span id="rmStatus" style="margin-left:auto;opacity:.75">連線中…</span></header>
-      <div class="stage">
+      <div class="rmbody"><div class="stage">
         <div class="wait" id="rmWait"><img src="star-idle.png" alt="" style="width:80px">等老師開始上課…<small>老師在 TeaTime 按「上課」後，就會自動連上</small></div>
         <div class="board" id="rmBoard" hidden><div class="page" id="rmPage"><h3 id="rmTitle"></h3><pre id="rmText"></pre></div></div><canvas class="ink" id="rmInk" hidden></canvas>
         <canvas class="doccv" id="rmDoc" hidden></canvas><div class="docnote" id="rmDocNote" hidden></div>
         <div class="vid" id="rmVid" hidden><video class="remote" id="rmRemote" autoplay playsinline></video><canvas id="rmScreenInk"></canvas></div>
         <video class="self" id="rmSelf" autoplay playsinline muted></video>
-      </div>
+      </div><aside class="qcard" id="rmQuiz" hidden></aside></div>
       <footer>
         <button type="button" class="icon" id="rmCam" aria-pressed="true" aria-label="鏡頭" title="鏡頭"><span class="on">${CAM_ON_SVG}</span><span class="off">${CAM_OFF_SVG}</span></button>
         <button type="button" class="icon" id="rmMic" aria-pressed="false" aria-label="麥克風" title="麥克風"><span class="on">${MIC_ON_SVG}</span><span class="off">${MIC_OFF_SVG}</span></button>
@@ -1089,7 +1117,8 @@
     const status = (t) => { $r("rmStatus").textContent = t; };
 
     const ch = new BroadcastChannel("teatime-class-" + cls.id);
-    let pc = null, local = null, pending = [];
+    let pc = null, local = null, pending = [], dc = null;
+    const dcSend = (m) => { if (dc?.readyState === "open") { dc.send(JSON.stringify(m)); return true; } return false; };
     const send = (m) => ch.postMessage({ ...m, role: "student" });
 
     const media = navigator.mediaDevices?.getUserMedia({ video: true, audio: true })
@@ -1102,7 +1131,7 @@
       }) || Promise.resolve(null);
 
     function closePeer() {
-      pc?.close(); pc = null; pending = [];
+      pc?.close(); pc = null; pending = []; dc = null; quizLink(false);
       $r("rmVid").hidden = true; $r("rmBoard").hidden = true; $r("rmInk").hidden = true; $r("rmDoc").hidden = true; $r("rmDocNote").hidden = true; $r("rmWait").hidden = false;
       board.stage = null;
     }
@@ -1214,6 +1243,120 @@
         $r("rmBoard").scrollTop = m.y * board.zoom;
       }
     }
+    // ---- 隨堂練習：老師發的答案卡。正確答案在老師那邊，這裡只有題號和題型；老師公布後才收到答案 ----
+    const quiz = { id: null, items: [], answers: {}, state: null, star: true, marks: {}, key: {}, min: false, said: {} };
+    const qEl = $r("rmQuiz");
+    const STAR_LINES = {
+      start: ["老師出題囉！一題一題慢慢寫，我陪你 ✨", "隨堂練習開始！先看清楚題目再作答喔"],
+      some: ["寫得很順喔，繼續加油！", "好棒，又寫好一題了 💪", "慢慢來，看清楚題目就對了"],
+      all: ["全部都寫好了！檢查一下，再按「寫完了」"],
+      right: ["答對了！🎉", "太棒了，答對！"],
+      wrong: ["沒關係，等一下老師會講解這題～", "這題再想想，錯了也是在學習喔"],
+    };
+    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    function starSay(text) {
+      if (!quiz.star) return;
+      const b = qEl.querySelector(".bub"), img = qEl.querySelector(".qstar img");
+      if (!b) return;
+      b.textContent = text;
+      img.src = "star-talk.png"; img.classList.add("hop");
+      clearTimeout(starSay.t); starSay.t = setTimeout(() => { img.src = "star-idle.png"; img.classList.remove("hop"); }, 2200);
+    }
+    const filled = () => quiz.items.filter((it) => String(quiz.answers[it.k] ?? "").trim()).length;
+    function quizLink(on) {
+      const f = qEl.querySelector(".qlink");
+      if (f) f.textContent = on ? "" : "（和老師斷線了，連回來會接著寫，答案不會不見）";
+    }
+    function sendAns(k) { dcSend({ t: "ans", id: quiz.id, k, v: quiz.answers[k] ?? "" }); }
+    function afterAnswer(k) {
+      sendAns(k);
+      const n = filled();
+      patchQuiz();
+      if (n === quiz.items.length) { if (!quiz.said.all) { quiz.said.all = 1; starSay(pick(STAR_LINES.all)); } }
+      else if (n % 3 === 0) starSay(pick(STAR_LINES.some));
+    }
+    function buildQuiz() {
+      const locked = quiz.state !== "open";
+      let html = `<div class="qhead">${quiz.star ? "" : "📝"}<b>${esc(quiz.title || "隨堂練習")}</b><span class="qprog"></span><button type="button" class="qmin">收起</button></div>`;
+      if (quiz.star) html += `<div class="qstar"><img src="star-idle.png" alt="星星助教"><div class="bub">準備好了嗎？</div></div>`;
+      html += `<div class="qbody">`;
+      let sec = null;
+      for (const it of quiz.items) {
+        if (it.sec !== sec) { sec = it.sec; html += `<div class="qsec">${esc(sec)}</div>`; }
+        const v = quiz.answers[it.k] ?? "";
+        html += `<div class="qitem" data-k="${esc(it.k)}"><span class="n">${esc(it.n)}.</span>`;
+        if (it.type === "choice") html += `<span class="opts">${["A", "B", "C", "D", "E"].map((L) => `<button type="button" data-v="${L}" aria-pressed="${v === L}"${locked ? " disabled" : ""}>${L}</button>`).join("")}</span><span style="flex:1"></span>`;
+        else html += `<input type="text" value="${esc(v)}" placeholder="${it.type === "manual" ? "寫下你的答案（老師批改）" : "答案"}"${locked ? " disabled" : ""}>`;
+        html += `<span class="key"></span><span class="mk"></span></div>`;
+      }
+      html += `</div><div class="qfoot"><span><span class="qcount"></span><span class="qlink"></span></span><button type="button" class="qdone">寫完了</button></div>`;
+      qEl.innerHTML = html;
+      qEl.classList.toggle("min", quiz.min);
+      qEl.querySelector(".qmin").addEventListener("click", () => { quiz.min = !quiz.min; qEl.classList.toggle("min", quiz.min); qEl.querySelector(".qmin").textContent = quiz.min ? "答案卡" : "收起"; });
+      qEl.querySelectorAll(".qitem").forEach((row) => {
+        const k = row.dataset.k;
+        row.querySelectorAll(".opts button").forEach((b) => b.addEventListener("click", () => {
+          if (quiz.state !== "open") return;
+          quiz.answers[k] = quiz.answers[k] === b.dataset.v ? "" : b.dataset.v;
+          afterAnswer(k);
+        }));
+        const inp = row.querySelector("input");
+        if (inp) {
+          let t = 0;
+          inp.addEventListener("input", () => { quiz.answers[k] = inp.value; clearTimeout(t); t = setTimeout(() => sendAns(k), 600); patchQuiz(); });
+          inp.addEventListener("change", () => { clearTimeout(t); quiz.answers[k] = inp.value; afterAnswer(k); });
+        }
+      });
+      qEl.querySelector(".qdone").addEventListener("click", () => {
+        if (!dcSend({ t: "quizDone", id: quiz.id })) { starSay("現在和老師斷線了，連回來再按一次喔"); return; }
+        qEl.querySelector(".qdone").textContent = "已告訴老師 ✓";
+        starSay(filled() < quiz.items.length ? "好，已經告訴老師你寫完了（還有題目空著喔）" : "好，已經告訴老師你寫完了！");
+      });
+      patchQuiz();
+    }
+    // 只更新答案、對錯、進度（不重建：正在打字的格子才不會被打斷）
+    function patchQuiz() {
+      const locked = quiz.state !== "open";
+      qEl.querySelectorAll(".qitem").forEach((row) => {
+        const k = row.dataset.k, v = quiz.answers[k] ?? "", mk = quiz.marks[k];
+        row.querySelectorAll(".opts button").forEach((b) => { b.setAttribute("aria-pressed", String(v === b.dataset.v)); b.disabled = locked; });
+        const inp = row.querySelector("input");
+        if (inp) { if (document.activeElement !== inp && inp.value !== v) inp.value = v; inp.disabled = locked; }
+        row.classList.toggle("ok", mk === true); row.classList.toggle("no", mk === false);
+        row.querySelector(".mk").textContent = mk === true ? "✓" : mk === false ? "✗" : "";
+        row.querySelector(".key").textContent = mk === false && quiz.key[k] ? `答案 ${quiz.key[k]}` : "";
+      });
+      const n = filled();
+      qEl.querySelector(".qprog").textContent = `${n}/${quiz.items.length}`;
+      qEl.querySelector(".qcount").textContent = quiz.state === "revealed" ? "老師公布答案了" : `已寫 ${n} 題，共 ${quiz.items.length} 題`;
+    }
+    function onQuiz(m) {
+      dcSend({ t: "quizAck", id: m.id });
+      if (m.state === "closed") {
+        if (quiz.id === m.id && !qEl.hidden) { starSay("老師收回題目了，辛苦了！"); setTimeout(() => { if (quiz.state === "closed") qEl.hidden = true; }, 2500); }
+        quiz.state = "closed";
+        return;
+      }
+      const fresh = quiz.id !== m.id;
+      const prevMarks = quiz.marks, prevState = quiz.state;
+      if (fresh) Object.assign(quiz, { id: m.id, answers: {}, said: {}, min: false });
+      // 老師那邊的答案是準的；這邊斷線時寫的（老師還沒收到）補傳過去
+      const mine = quiz.answers;
+      quiz.answers = { ...(m.answers || {}) };
+      for (const [k, v] of Object.entries(mine)) if (String(v).trim() && quiz.answers[k] !== v) { quiz.answers[k] = v; sendAns(k); }
+      Object.assign(quiz, { items: m.items || [], state: m.state, star: m.star !== false, title: m.title, marks: m.marks || {}, key: m.key || {} });
+      qEl.hidden = false;
+      if (fresh || !qEl.querySelector(".qitem")) buildQuiz(); else patchQuiz();
+      if (fresh) { starSay(pick(STAR_LINES.start)); return; }
+      if (m.state === "revealed" && prevState !== "revealed") {
+        const graded = Object.values(quiz.marks), ok = graded.filter((x) => x === true).length;
+        starSay(graded.length ? (ok / graded.length >= 0.8 ? `太厲害了！答對 ${ok} 題 🌟` : `答對 ${ok} 題，錯的老師會帶你看，加油！`) : "老師公布答案了，對一下吧！");
+        return;
+      }
+      // 剛對完答案的那一題（立刻對答案模式／老師按了對錯）
+      for (const [k, v] of Object.entries(quiz.marks)) if (prevMarks[k] !== v) { starSay(pick(v ? STAR_LINES.right : STAR_LINES.wrong)); break; }
+    }
+
     ch.onmessage = async ({ data }) => {
       if (data.role !== "teacher") return;
       if (data.type === "join") { send({ type: "join" }); status("老師在教室裡"); }
@@ -1223,7 +1366,12 @@
         pc = new RTCPeerConnection();
         pc.onicecandidate = (e) => { if (e.candidate) send({ type: "ice", candidate: e.candidate.toJSON() }); };
         pc.ontrack = (e) => { const v = $r("rmRemote"); v.srcObject = e.streams[0] || new MediaStream([e.track]); $r("rmVid").hidden = false; $r("rmWait").hidden = true; };
-        pc.ondatachannel = (e) => { e.channel.onmessage = (msg) => { try { onBoard(JSON.parse(msg.data)); } catch { /* 格式不對就略過 */ } }; };
+        pc.ondatachannel = (e) => {
+          dc = e.channel;
+          dc.onmessage = (msg) => { let m; try { m = JSON.parse(msg.data); } catch { return; /* 格式不對就略過 */ } if (m.t === "quiz") onQuiz(m); else onBoard(m); };
+          dc.onclose = () => quizLink(false);
+          dc.onopen = () => quizLink(true);
+        };
         pc.onconnectionstatechange = () => { if (pc) status({ connected: "已連線", connecting: "連線中…", disconnected: "連線中斷", failed: "連線失敗" }[pc.connectionState] || ""); };
         local?.getTracks().forEach((t) => pc.addTrack(t, local));
         await pc.setRemoteDescription(data.sdp);

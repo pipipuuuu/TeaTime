@@ -26,7 +26,7 @@ from typing import Literal, Optional
 from mcp.server.mcpserver import Context, MCPServer
 from sqlalchemy import false
 
-from models import ClassEntity, MaterialEntity, StudentEntity, TeacherEntity
+from models import AttemptEntity, ClassEntity, ClassPrepEntity, MaterialEntity, StudentEntity, TeacherEntity
 
 from .common import (INVALID_PARAMS, NOT_FOUND, SAME_DAY_CLASS, TAIPEI, TIME_CONFLICT, db_session, fail, iso, load_material, meta, parse_time, to_taipei, utcnow)
 from .security import PARENT, STUDENT, TEACHER, ToolGuard, student_of, visible_subjects
@@ -112,6 +112,11 @@ def list_classes(date_from: str, date_to: str, ctx: Context, student_id: Optiona
                 .order_by(ClassEntity.start_at).all())
         mats = _materials(db, rows)
         classes = [_out(c, names, mats, actor.role == "teacher") for c in rows]
+        if actor.role == "teacher" and rows:  # 有沒有備好隨堂練習（幾題）
+            preps = {p.class_id: p for p in db.query(ClassPrepEntity).filter(ClassPrepEntity.class_id.in_([c.id for c in rows]))}
+            for c in classes:
+                p = preps.get(c["id"])
+                c["prepItems"] = sum(len(s.get("items") or []) for s in (p.data or {}).get("sections") or []) if p else 0
     extra = {}
     if include_google_busy and actor.role == "teacher":
         gb = _google_busy(actor.id, start, end)
@@ -249,6 +254,105 @@ def set_class_material(class_id: str, ctx: Context, material_id: Optional[str] =
         c.no_material = bool(no_material and not material_id)
         db.commit()
         return {"class": _out(c, _names(db), _materials(db, [c]), True), **meta("calendar")}
+
+
+# ---- 備課：隨堂練習的答案卡＋老師的詳解版 ----
+# 答案和詳解只在老師這邊：學生在課堂上只收到題號和題型，作答後由老師那邊對答案（學生沒辦法偷看答案）
+PREP_TYPES = ("choice", "fill", "manual")  # 選擇題／填充題（程式對答案）／老師批改（例如國字注音、問答）
+
+
+def _own_class(db, actor, class_id: str) -> ClassEntity:
+    c = db.get(ClassEntity, class_id)
+    if not c or c.teacher_id != actor.id:
+        raise fail(NOT_FOUND, f"找不到課程 {class_id}", "先用 list_classes 查課程 ID")
+    return c
+
+
+def _clean_prep(prep: dict) -> dict:
+    """只留需要的欄位，檢查題型、題數，避免存進奇怪的東西。"""
+    if not isinstance(prep, dict):
+        raise fail(INVALID_PARAMS, "prep 要是物件")
+    sections, total = [], 0
+    for sec in prep.get("sections") or []:
+        items = []
+        for it in (sec or {}).get("items") or []:
+            t = it.get("type") or "choice"
+            if t not in PREP_TYPES:
+                raise fail(INVALID_PARAMS, f"題型 {t} 不對", "只能是 choice、fill、manual")
+            pos = it.get("pos") if isinstance(it.get("pos"), dict) else None
+            items.append({"n": str(it.get("n", "")).strip()[:10] or str(len(items) + 1), "type": t,
+                          "answer": str(it.get("answer") or "").strip()[:200],
+                          "pos": {"page": int(pos.get("page", 0)), "y": float(pos.get("y", 0)), "x": float(pos.get("x", 0))} if pos else None})
+        total += len(items)
+        sections.append({"name": str((sec or {}).get("name") or "").strip()[:40], "items": items})
+    if total > 300:
+        raise fail(INVALID_PARAMS, "題目太多了（最多 300 題）")
+    opts = prep.get("options") or {}
+    return {"title": str(prep.get("title") or "").strip()[:80],
+            "examMaterialId": prep.get("examMaterialId") or None, "keyMaterialId": prep.get("keyMaterialId") or None,
+            "posMaterialId": prep.get("posMaterialId") or None,  # 題目位置（pos）是在哪一份 PDF 上找到的
+            "sections": sections,
+            "options": {"star": opts.get("star", True) is not False, "instantCheck": bool(opts.get("instantCheck", False))}}
+
+
+@guard.tool(mcp, roles=TEACHER)
+def get_class_prep(class_id: str, ctx: Context) -> dict:
+    """讀一堂課的備課：考卷、詳解版、答案卡（含正確答案）和隨堂練習結果。只有開課的老師看得到。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        _own_class(db, actor, class_id)
+        p = db.get(ClassPrepEntity, class_id)
+        return {"prep": p.data if p else None, "results": p.results if p else None, **meta("calendar")}
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
+def save_class_prep(class_id: str, prep: dict, ctx: Context) -> dict:
+    """存一堂課的備課（整份覆蓋）。prep：title、examMaterialId（給學生寫的考卷）、keyMaterialId（老師的詳解版）、
+    sections（[{name, items:[{n, type: choice/fill/manual, answer, pos:{page,x,y}}]}]）、options（star、instantCheck）。
+    只影響老師自己的備課，學生要等上課老師按「發給學生」才會收到題目，所以不用核准。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        c = _own_class(db, actor, class_id)
+        data = _clean_prep(prep)
+        for mid in (data["examMaterialId"], data["keyMaterialId"]):
+            if mid:
+                load_material(db, mid)  # 找不到教材會丟 NOT_FOUND
+        p = db.get(ClassPrepEntity, class_id) or ClassPrepEntity(class_id=class_id, teacher_id=actor.id)
+        p.data, p.updated_at = data, utcnow()
+        db.add(p)
+        # 這堂課還沒選教材的話，用考卷當上課教材（學生上課看到的就是考卷）
+        if data["examMaterialId"] and not c.material_id:
+            c.material_id, c.no_material = data["examMaterialId"], False
+        db.commit()
+        return {"prep": data, **meta("calendar")}
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
+def save_class_practice_result(class_id: str, items: list[dict], ctx: Context) -> dict:
+    """存隨堂練習的結果，同時寫進學生的學習紀錄（成績、錯的題目）。同一堂課再存一次會更新同一筆，不會多一筆。
+    items：[{key（例如「選擇題 3」）, answer（學生的答案）, correct（true／false／null 還沒批改）}]。分數用程式算。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        c = _own_class(db, actor, class_id)
+        p = db.get(ClassPrepEntity, class_id)
+        if not p:
+            raise fail(NOT_FOUND, "這堂課還沒有備課", "先用 save_class_prep 存答案卡")
+        rows = [{"key": str(i.get("key", ""))[:40], "answer": str(i.get("answer") or "")[:200],
+                 "correct": i.get("correct") if i.get("correct") in (True, False) else None} for i in items[:300]]
+        graded = [r for r in rows if r["correct"] is not None]
+        score = round(100 * sum(r["correct"] for r in graded) / len(graded)) if graded else 0
+        # 學習紀錄的「錯的觀念」記大題名稱（例如「國字注音」），不記「選擇題 3」這種題號
+        wrong = list(dict.fromkeys(r["key"].rsplit(" ", 1)[0] for r in graded if not r["correct"]))
+        old = p.results or {}
+        a = db.get(AttemptEntity, old.get("attemptId")) if old.get("attemptId") else None
+        if graded:
+            unit = f"{p.data.get('title') or c.title or c.subject}（隨堂練習）"
+            if a is None:
+                a = AttemptEntity(student_id=c.student_id, subject=c.subject, unit=unit, score=score, source="class-practice")
+                db.add(a)
+            a.score, a.unit, a.wrong_topics = score, unit, wrong[:10]
+            db.flush()
+        p.results = {"items": rows, "score": score, "wrongKeys": [r["key"] for r in graded if not r["correct"]], "graded": len(graded), "total": len(rows),
+                     "attemptId": a.id if a else None, "savedAt": iso(utcnow())}
+        db.commit()
+        return {"results": p.results, **meta("calendar")}
 
 
 # 給星星助教做上課提醒：學生看得到所有老師的課

@@ -5,6 +5,7 @@
 // ======================================================================
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { segmentsFromItems } from './answerKey.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -41,6 +42,15 @@ export async function openDoc(blob, mime = blob.type, name = '') {
                 await task.promise;
                 return c;
             },
+            // 每頁的文字和位置（備課時找題號、答案用；掃描成圖片的 PDF 會是空的）
+            async textPages() {
+                const out = [];
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const tc = await (await pdf.getPage(i)).getTextContent();
+                    out.push({ ...sizes[i - 1], segs: segmentsFromItems(tc.items, sizes[i - 1].h) });
+                }
+                return out;
+            },
             close() { task?.cancel?.(); pdf.destroy(); },
         };
     }
@@ -59,6 +69,7 @@ export async function openDoc(blob, mime = blob.type, name = '') {
                 ctx.drawImage(img, 0, 0, w, h);
                 return c;
             },
+            async textPages() { return []; },
             close() { img.close(); },
         };
     }

@@ -5,11 +5,12 @@
 //   records/start_class_session、end_class_session（記錄上課時間和備忘錄）
 //   records/get_student_profile（學生資料）
 //   library/search_materials、get_material（從教材庫打開教材）
+//   calendar/get_class_prep、save_class_practice_result（隨堂練習：備課的答案卡、把結果存進學習紀錄）
 // 視訊本身用 WebRTC，不是 MCP（MCP 適合「工具和資料」，不適合即時影音串流）。
 // 按「確定下課」後，會用這堂課的教材＋備忘錄寫的教學重點，在背景產生課後複習草稿（homework/drafts.js），老師審過才發布。
 // ======================================================================
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MonitorUp, BookOpen, Loader2, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Lasso, Trash2, FolderOpen, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { MonitorUp, BookOpen, Loader2, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Lasso, Trash2, FolderOpen, PanelRightClose, PanelRightOpen, ClipboardCheck, KeyRound, X } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { MaterialService } from '../../../services/api.js';
@@ -19,6 +20,8 @@ import { createDraftAfterClass } from '../../homework/drafts.js';
 import { drawStroke, inPolygon } from '../../classroom/ink.js';
 import { openDoc, canShowAsPages } from '../../classroom/doc.js';
 import PageStage from '../../classroom/PageStage.jsx';
+import PracticePanel from '../../classroom/PracticePanel.jsx';
+import ClassPrepDialog from './ClassPrepDialog.jsx';
 
 // 上課視訊頁。
 // 畫面主要顯示「教材」或「老師分享的畫面」。
@@ -58,6 +61,8 @@ function startSession(classId, studentId) {
 export default function ClassroomView({ studentId, classId, materialId, noMaterial = false, onExit }) {
     const profile = useTool('records', 'get_student_profile', { student_id: studentId });
     const mats = useTool('library', 'search_materials', { query: '*' });
+    const prepTool = useTool('calendar', 'get_class_prep', classId ? { class_id: classId } : null);
+    const prep = prepTool.data?.prep || null;
 
     const [session, setSession] = useState(null);
     const [error, setError] = useState(null);
@@ -76,6 +81,17 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     const [micStream, setMicStream] = useState(null);
     const [remoteStream, setRemoteStream] = useState(null);
     const [peerState, setPeerState] = useState('waiting');
+    const [dcOpen, setDcOpen] = useState(false); // 和學生的資料通道（板面、隨堂練習）通了沒
+
+    // ---- 隨堂練習 ----
+    const [practiceOpen, setPracticeOpen] = useState(false);
+    const [prepDialog, setPrepDialog] = useState(false);
+    const practiceApi = useRef(null);
+    const [keyDoc, setKeyDoc] = useState(null);       // 老師的詳解版（只在老師這邊顯示）
+    const [keyOpen, setKeyOpen] = useState(false);
+    const [keyPage, setKeyPage] = useState(0);
+    const [keyErr, setKeyErr] = useState(null);
+    const keyApi = useRef(null), keyJump = useRef(null);
 
     const screenRef = useRef(null);
     const camRef = useRef(null);
@@ -117,7 +133,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
         const ch = new BroadcastChannel(`teatime-class-${room}`);
         const send = (m) => ch.postMessage({ ...m, role: 'teacher' });
         let pending = [];
-        const closePeer = () => { pcRef.current?.close(); pcRef.current = null; pending = []; setRemoteStream(null); };
+        const closePeer = () => { pcRef.current?.close(); pcRef.current = null; pending = []; setRemoteStream(null); setDcOpen(false); };
         const call = async () => {
             closePeer();
             const pc = new RTCPeerConnection();
@@ -126,7 +142,10 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             pc.addTransceiver('audio', { direction: 'sendrecv' });
             const dc = pc.createDataChannel('board');
             dcRef.current = dc;
-            dc.onopen = () => sendBoardStateRef.current();
+            dc.onopen = () => { setDcOpen(true); sendBoardStateRef.current(); practiceApi.current?.resend(); };
+            dc.onclose = () => { if (dcRef.current === dc) setDcOpen(false); };
+            // 學生傳回來的：隨堂練習的答案
+            dc.onmessage = (e) => { try { practiceApi.current?.onMessage(JSON.parse(e.data)); } catch { /* 看不懂的訊息 */ } };
             syncTracks();
             pc.onicecandidate = (e) => { if (e.candidate) send({ type: 'ice', candidate: e.candidate.toJSON() }); };
             pc.ontrack = (e) => setRemoteStream(e.streams[0] || new MediaStream([e.track]));
@@ -447,6 +466,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
 
     const endClass = async () => {
         try {
+            await practiceApi.current?.save().catch(() => {}); // 隨堂練習還沒存的，下課時存進學習紀錄
             const r = await callTool('records', 'end_class_session', { session_id: session.id, note });
             hangUpRef.current();
             screenStream?.getTracks().forEach(t => t.stop());
@@ -463,6 +483,43 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             });
         } catch (e) { setError(e); }
     };
+
+    // 打開隨堂練習時才讀詳解版（只在老師的瀏覽器，不傳給學生）
+    const keyId = prep?.keyMaterialId || null;
+    useEffect(() => {
+        if (!practiceOpen || !keyId || keyDoc?.id === keyId) return;
+        let alive = true;
+        setKeyErr(null);
+        (async () => {
+            const meta = (await MaterialService.listMaterials()).find(m => m.id === keyId);
+            if (!meta) throw new Error('詳解版已經從教材庫刪掉了');
+            const f = await MaterialService.getMaterialFile(keyId, meta);
+            if (!f) throw new Error('詳解版沒有原始檔');
+            const d = await openDoc(f.blob, f.mimeType, f.filename || meta.filename);
+            if (!d) throw new Error('詳解版不是 PDF 或圖片');
+            if (!alive) { d.close(); return; }
+            setKeyPage(0);
+            setKeyDoc({ id: keyId, doc: d, title: meta.filename }); // 舊的那份在下面的 effect 關掉
+        })().catch(e => alive && setKeyErr(e.message));
+        return () => { alive = false; };
+    }, [practiceOpen, keyId]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => () => keyDoc?.doc.close(), [keyDoc]);
+    // 詳解打開後，跳到剛剛點的那一題
+    useEffect(() => {
+        if (keyOpen && keyDoc && keyJump.current) { const j = keyJump.current; keyJump.current = null; keyApi.current?.goTo(j.page, j.y); }
+    }, [keyOpen, keyDoc]);
+    const posOn = prep?.posMaterialId || keyId || prep?.examMaterialId;
+    const examShown = !!material?.doc && material.material_id === prep?.examMaterialId;
+    const jumpKey = (pos) => {
+        if (!pos) return;
+        if (posOn === keyId && keyId) {
+            if (keyOpen && keyDoc) keyApi.current?.goTo(pos.page, pos.y);
+            else { keyJump.current = pos; setKeyOpen(true); }
+        } else if (examShown) pageApi.current?.goTo(pos.page, pos.y);
+    };
+    // 學生的畫面也跳到這一題：位置是在考卷上找的，或詳解版和考卷頁數一樣（同一份卷子的學生版／教師版）
+    const canShowStudent = examShown && (posOn === prep?.examMaterialId || (!!keyDoc && keyDoc.doc.pages === material.doc.pages));
+    const showStudent = (pos) => { setStage('material'); pageApi.current?.goTo(pos.page, pos.y); };
 
     const mm = String(Math.floor(elapsed / 60)).padStart(2, '0');
     const ss = String(elapsed % 60).padStart(2, '0');
@@ -567,6 +624,20 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                         </div>
                     ) : <MaterialPlaceholder state={matState} hasMaterials={!!mats.data?.materials?.length} loadingList={mats.loading}
                                              onLoad={() => loadMaterial(matId, true)} noMaterial={noMaterial && !matId} />}
+                    {/* 詳解版：只有老師看得到（不傳給學生） */}
+                    {keyOpen && (
+                        <div className="absolute z-20 top-2 right-2 bottom-2 w-[min(680px,85%)] rounded-xl overflow-hidden shadow-2xl ring-2 ring-[#E0B85C]/70 flex flex-col bg-[#45424A]">
+                            <div className="flex items-center gap-2 px-3 py-1.5 bg-[#E0B85C] text-[#2F2D33] text-xs font-sans font-medium">
+                                <KeyRound className="w-3.5 h-3.5" /><span className="flex-1 truncate">詳解（只有你看得到）{keyDoc ? `・${keyDoc.title}` : ''}</span>
+                                <button onClick={() => setKeyOpen(false)} aria-label="關掉詳解" className="p-0.5 rounded hover:bg-black/10"><X className="w-4 h-4" /></button>
+                            </div>
+                            <div className="flex-1 min-h-0">
+                                {keyDoc ? <PageStage doc={keyDoc.doc} title={keyDoc.title} page={keyPage} keys={false} apiRef={keyApi}
+                                                     onPage={p => setKeyPage(Math.max(0, Math.min(keyDoc.doc.pages - 1, p)))} pen={false} />
+                                    : <div className="h-full flex items-center justify-center text-sm font-sans text-white/70 px-4 text-center">{keyErr ? `讀不到詳解版：${keyErr}` : <Loader2 className="w-6 h-6 animate-spin" />}</div>}
+                            </div>
+                        </div>
+                    )}
                     {/* 視訊欄收起來時，學生的畫面縮成右上角的小窗 */}
                     {!sideOpen && (
                         <button onClick={() => setSideOpen(true)} title="打開視訊欄"
@@ -576,6 +647,13 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                             <span className="absolute bottom-0.5 left-1.5 text-[10px] font-sans text-white/80">{studentName}</span>
                         </button>
                     )}
+                </div>
+
+                {/* 隨堂練習 */}
+                <div className={`${practiceOpen ? 'flex' : 'hidden'} flex-col h-80 md:h-auto md:w-72 flex-shrink-0`}>
+                    <PracticePanel classId={classId} prep={prep} linkOpen={dcOpen} studentName={studentName} send={boardSend} apiRef={practiceApi}
+                                   onJump={jumpKey} onShowStudent={showStudent} canShowStudent={canShowStudent}
+                                   hasKey={!!keyId} keyOpen={keyOpen} onToggleKey={() => setKeyOpen(v => !v)} onOpenPrep={() => setPrepDialog(true)} />
                 </div>
 
                 {/* 右側：鏡頭 */}
@@ -609,6 +687,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
               <div className="flex items-center gap-3 px-3 mx-auto flex-shrink-0">
                 <CtrlBtn active={stage === 'material'} onClick={() => setStage('material')} icon={BookOpen} label="教材" />
                 <CtrlBtn active={stage === 'screen'} onClick={shareScreen} icon={MonitorUp} label="分享畫面" />
+                <CtrlBtn active={practiceOpen} onClick={() => setPracticeOpen(v => !v)} icon={ClipboardCheck} label="隨堂練習" />
                 <CtrlBtn active={pen} onClick={() => setPen(v => !v)} icon={Pencil} label="畫筆" />
                 {pen && (
                     <div className="flex items-center gap-1.5 bg-white/10 rounded-full px-2 py-1">
@@ -637,6 +716,10 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                 )}
               </div>
             </div>
+            {prepDialog && (
+                <ClassPrepDialog cls={{ id: classId, studentName, subject: profile.data?.student?.subjects?.[0] || '', title: '', materialId: matId || null }}
+                                 onClose={() => setPrepDialog(false)} onSaved={() => prepTool.reload()} />
+            )}
         </div>
     );
 }

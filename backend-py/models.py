@@ -147,6 +147,18 @@ class ClassEntity(Base):
     student_seen = Column(Boolean, nullable=True)
 
 
+class ClassPrepEntity(Base):
+    """一堂課的備課（Calendar server 管）：考卷、老師的詳解版、答案卡、這堂課星星助教要做的事，和隨堂練習的結果。
+    答案和詳解只有老師拿得到；學生在課堂上只會收到題號和題型（老師那邊對答案）。"""
+    __tablename__ = "class_preps"
+
+    class_id = Column(String(40), primary_key=True)
+    teacher_id = Column(String(20), nullable=False, index=True)
+    data = Column(JSON, nullable=False, default=dict)      # 考卷、詳解版、答案卡（sections）、options
+    results = Column(JSON, nullable=True)                  # 隨堂練習結果（學生的答案、對錯、分數）
+    updated_at = Column(DateTime, default=datetime.utcnow)  # UTC
+
+
 class AttemptEntity(Base):
     """一次作業的成績。分數由星星助教用程式對答案算出來，再用 records/record_attempt 寫進來。"""
     __tablename__ = "attempts"

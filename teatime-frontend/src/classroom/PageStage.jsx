@@ -15,7 +15,9 @@ const PEN_SIZE = 0.004;       // 筆寬（頁寬的比例）
 const STUDENT_W = 1800;       // 傳給學生的頁面寬度（px）
 const CHUNK = 60000;          // data channel 一則訊息的大小上限內，一次傳一段
 
-export default function PageStage({ doc, title, page, onPage, pen, penColor, penMode, send, apiRef }) {
+// send 不給（例如老師自己看的詳解版）就什麼都不傳；keys=false 不接鍵盤（同一頁有兩個 PageStage 時只讓主畫面接）
+const noSend = () => {};
+export default function PageStage({ doc, title, page, onPage, pen, penColor, penMode, send = noSend, apiRef, keys = true }) {
     const boxRef = useRef(null), pageCv = useRef(null), inkCv = useRef(null);
     const view = useRef({ s: 0, x: 0, y: 0 });       // s：頁面顯示寬度（px）；x, y：頁面左上角在框裡的位置
     const ink = useRef({});                            // 每頁的筆跡 { 頁碼: [筆跡...] }
@@ -55,7 +57,14 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
         ctx.clearRect(0, 0, c.clientWidth, c.clientHeight);
         (ink.current[live.current.page] || []).forEach(st => drawStroke(ctx, { ...st, size: Math.max(1.2, st.size * s) }, toScreen));
         drawLasso(ctx, lasso.current, toScreen);
+        // 跳到某一題時，那一行亮一下（PDF 文字的位置是字的底線，所以往上多畫一點）
+        const m = mark.current;
+        if (m && m.page === live.current.page) {
+            const [x0, y0] = toScreen(0, m.y - 0.032), [x1, y1] = toScreen(1, m.y + 0.01);
+            ctx.fillStyle = 'rgba(255, 200, 60, 0.28)'; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        }
     };
+    const mark = useRef(null);
     const drawPage = () => {
         const c = pageCv.current;
         if (!c) return;
@@ -150,7 +159,22 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
         live.current.send({ t: 'clear', stage: 'doc', page: p });
         drawInk();
     };
-    if (apiRef) apiRef.current = { sendState, clearInk };
+    // 跳到第 p 頁、y 那一行（y 用頁寬 = 1 的單位），那一行放在畫面上方一點、亮一下
+    const pendingY = useRef(null);
+    const showY = (y) => {
+        // 用「頁寬」對齊，題目才看得清楚
+        const v = view.current, { H } = boxSize();
+        v.s = fitS('width'); v.x = PAD; setFitMode('width');
+        v.y = H * 0.2 - y * v.s;
+        mark.current = { page: live.current.page, y };
+        clearTimeout(mark.timer); mark.timer = setTimeout(() => { mark.current = null; drawInk(); }, 2500);
+        changed();
+    };
+    const goTo = (p, y) => {
+        if (p !== live.current.page) { pendingY.current = y; onPage(p); }
+        else if (y != null) showY(y);
+    };
+    if (apiRef) apiRef.current = { sendState, clearInk, goTo };
 
     // 換教材：筆跡、快取清掉
     useEffect(() => {
@@ -160,6 +184,7 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
     useEffect(() => {
         const mode = fitMode || (ratio > 1 ? 'width' : 'page');
         applyFit(mode);
+        if (pendingY.current != null) { showY(pendingY.current); pendingY.current = null; }
         ensureBitmap(true);
         sendState();
     }, [doc, page]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -173,6 +198,7 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
 
     // 鍵盤：← → 翻頁，+ − 縮放，0 整頁
     useEffect(() => {
+        if (!keys) return;
         const onKey = (e) => {
             if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
             const p = live.current.page;
@@ -186,7 +212,7 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [doc, onPage]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [doc, onPage, keys]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ---- 滑鼠、觸控、觸控筆 ----
     const ptrs = useRef(new Map());
