@@ -94,8 +94,12 @@ LINE Developers Console → Messaging API → **Webhook URL** 改成
 智能出題的「課本單元」目錄在 `backend-py/curriculum/catalog_115.json`（只有書名、單元名稱和雲端硬碟檔案 ID，沒有課本內容）。
 課本和試卷的文字第一次被用到時才從公開的雲端硬碟資料夾下載，存在資料庫的 `curriculum_files` 表，之後就不用再下載。
 
-- 想先全部下載好（約 730 個檔案、要一兩個小時），在你電腦的 `backend-py` 資料夾、`.env` 設成線上的 `DATABASE_URL` 後執行：
-  `.venv\Scripts\python.exe -m curriculum.prefetch`（可加 `--subject 數學 --grade 國二` 只下載一部分）
+- 線上要先全部下載好（約 730 個檔案），不然老師第一次選到大單元要等一分多鐘，Render 免費方案的記憶體也可能不夠：
+  1. `backend-py/.env` 加一行 `ONLINE_DATABASE_URL=`，值和 Render 的 `DATABASE_URL` 一樣（Supabase 連線字串）。
+     **不要**改 `DATABASE_URL`，不然你本機的後端也會連到線上資料庫。
+  2. 在 `backend-py` 資料夾執行 `.venv\Scripts\python.exe -m curriculum.prefetch --online`。
+     本機已經下載過的會直接複製上去，其他的下載後線上、本機兩邊都存；中斷了再跑一次會從沒做完的地方繼續。
+  - 只想下載到本機：拿掉 `--online`。可加 `--subject 數學 --grade 國二` 只下載一部分
 - 新學年要更新目錄：`.venv\Scripts\python.exe -m curriculum.build_catalog --year 116`，再把 `store.py` 的 `SCHOOL_YEAR` 改成新的年度
 
 ## 本機資料要搬上去？
