@@ -17,6 +17,7 @@ import { useTool } from '../../mcp/useTool.js';
 import { MaterialService } from '../../../services/api.js';
 import { coreSubject } from '../../subjects.js';
 import { ApprovalDialog, Btn } from './ui.jsx';
+import { friendlyError } from '../../errors.js';
 
 const NO_MATERIAL = '__none__';
 const WEEK = '日一二三四五六';
@@ -203,7 +204,7 @@ export default function ScheduleCard({ question, onDone }) {
                 if (r.askedTime?.free === null) problems.push('讀不到 Google 日曆，請自己確認');
                 rows.push({ ...o, end, problems, pick: problems.length === 0, sameDay: same.length > 0 });
             } catch (e) {
-                rows.push({ ...o, end, problems: [`查不到：${e.message}`], pick: false });
+                rows.push({ ...o, end, problems: [`查不到：${friendlyError(e)}`], pick: false });
             }
         }
         setChecks(rows); setBusy(false);
@@ -232,7 +233,7 @@ export default function ScheduleCard({ question, onDone }) {
                     allow_google_busy: true, allow_same_day: true,
                 }, { approved: true }).then(res => ids.push(res.class.id));
                 done.push(r);
-            } catch (e) { failed.push(`${md(r.start)} ${pad(r.start.getHours())}:${pad(r.start.getMinutes())}：${e.message}`); }
+            } catch (e) { failed.push(`${md(r.start)} ${pad(r.start.getHours())}:${pad(r.start.getMinutes())}：${friendlyError(e)}`); }
         }
         setBusy(false);
         const when = (r) => `${md(r.start)} ${pad(r.start.getHours())}:${pad(r.start.getMinutes())}–${pad(r.end.getHours())}:${pad(r.end.getMinutes())}`;
@@ -260,7 +261,7 @@ export default function ScheduleCard({ question, onDone }) {
             setDayBusy(x => ({ ...x, [d]: 'loading' }));
             scanBusy(d, d)
                 .then(r => setDayBusy(x => ({ ...x, [d]: { spans: busyByDate([d], r.list)[d] || [], google: r.google } })))
-                .catch(e => setDayBusy(x => ({ ...x, [d]: { error: e.message } })));
+                .catch(e => setDayBusy(x => ({ ...x, [d]: { error: friendlyError(e) } })));
         }
     }, [dayList.join()]); // eslint-disable-line react-hooks/exhaustive-deps
     const dayChecking = dayList.some(d => !dayBusy[d] || dayBusy[d] === 'loading');
@@ -516,7 +517,7 @@ function WeeklyPlanner({ init, students, onDone, onPickDates }) {
     const runScan = async () => {
         if (!allDates.length) return;
         setScanning(true); setScanError('');
-        try { setScan(await scanBusy(p.from, p.to)); } catch (e) { setScanError(e.message); setScan(null); }
+        try { setScan(await scanBusy(p.from, p.to)); } catch (e) { setScanError(friendlyError(e)); setScan(null); }
         setScanning(false);
     };
     useEffect(() => { runScan(); }, [p.from, p.to]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -551,7 +552,7 @@ function WeeklyPlanner({ init, students, onDone, onPickDates }) {
                     ...(location && { location }), allow_google_busy: true, allow_same_day: true,
                 }, { approved: true });
                 done.push(day);
-            } catch (err) { failed.push(`${mdOf(day)}：${err.message}`); }
+            } catch (err) { failed.push(`${mdOf(day)}：${friendlyError(err)}`); }
         }
         setBusy(false);
         const t = span(useTime, p.minutes);
@@ -707,7 +708,7 @@ export function ScheduleFollowup({ followup, onDone }) {
             const what = [v.title.trim() && `主題「${v.title.trim()}」`, v.material && (v.material === NO_MATERIAL ? '不用教材' : `教材「${mats.find(m => String(m.id) === v.material)?.filename}」`),
                 v.location.trim() && `地點「${v.location.trim()}」`].filter(Boolean);
             onDone(`已幫這 ${ids.length} 堂課補上${what.join('、')}。`);
-        } catch (e) { setError(e.message); setBusy(false); }
+        } catch (e) { setError(friendlyError(e)); setBusy(false); }
     };
     const input = 'border border-[#B3B0A6] rounded-lg px-2.5 py-1.5 text-sm font-sans focus:outline-none focus:border-[#8299A8] bg-white w-full';
     return (

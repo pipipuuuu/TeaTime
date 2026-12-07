@@ -20,6 +20,7 @@ import { PageHeader, Btn, ApprovalDialog, ErrorBox } from './ui.jsx';
 import TodayBrief from './TodayPanel.jsx';
 import { friendlyError } from '../../errors.js';
 import ScheduleCard, { isScheduleRequest, isWeeklyRequest, ScheduleFollowup } from './ScheduleCard.jsx';
+import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
 
 // 老師的 AI 助理：MCP 整合的核心。真正的工作在後端（backend-py/agent/）：
 //   tools/list 探索 → LLM 決定呼叫哪些工具 → 攔截檢查 → tools/call（同一步的工具一起跑）
@@ -164,8 +165,8 @@ function Chat({ onStartClass, onNavigate }) {
         const keep = messages.filter(m => !m.brief && !m.greeting && !m.pending).slice(-MAX_SAVED);
         try { localStorage.setItem(chatKey(), JSON.stringify(keep)); } catch { /* 存不了（無痕模式、空間滿）就算了 */ }
     }, [messages]);
-    const clearChat = () => {
-        if (busy || !window.confirm('要清除和 AI 助理的對話紀錄嗎？')) return;
+    const clearChat = async () => {
+        if (busy || !(await confirmDialog('要清除和 AI 助理的對話紀錄嗎？', { okText: '清除' }))) return;
         localStorage.removeItem(chatKey());
         setMessages([{ role: 'assistant', brief: true }, GREETING]);
     };
