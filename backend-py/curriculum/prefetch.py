@@ -26,7 +26,7 @@ from sqlalchemy.orm import sessionmaker
 from database import SessionLocal
 from models import CurriculumFileEntity
 
-from .drive import DriveError, download, extract_text
+from .drive import PREFETCH_MAX_BYTES, DriveError, download, extract_text
 from .store import cached_ids, units
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,7 +36,7 @@ def _work(job: tuple[str, str, str]) -> tuple[str, str, str, str | None, str | N
     """（子行程）下載＋抽文字。回傳 (drive_id, kind, name, text, 錯誤訊息)。"""
     drive_id, kind, name = job
     try:
-        return drive_id, kind, name, extract_text(download(drive_id)), None
+        return drive_id, kind, name, extract_text(download(drive_id, max_bytes=PREFETCH_MAX_BYTES)), None
     except DriveError as e:
         return drive_id, kind, name, None, f"失敗：{e}"
     except Exception as e:   # 單一檔案壞掉（PDF 格式怪）不影響其他檔案

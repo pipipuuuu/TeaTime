@@ -15,7 +15,8 @@ import requests
 
 UA = {"User-Agent": "Mozilla/5.0 (TeaTime curriculum importer)"}
 _ENTRY = re.compile(r'<div class="flip-entry" id="entry-([^"]+)".*?<a href="([^"]+)".*?flip-entry-title">([^<]*)<', re.S)
-MAX_BYTES = 80 * 1024 * 1024   # 一個檔案最多 80MB（課本一課大約 5–15MB）
+MAX_BYTES = 80 * 1024 * 1024   # 網站上現場下載：一個檔案最多 80MB（課本一課大約 5–15MB，Render 記憶體有限）
+PREFETCH_MAX_BYTES = 400 * 1024 * 1024   # 在自己電腦跑預先下載：放寬到 400MB（少數整章的大檔）
 
 
 class DriveError(Exception):
@@ -38,7 +39,7 @@ def list_folder(folder_id: str, retries: int = 3) -> list[dict]:
     return []
 
 
-def download(file_id: str, retries: int = 3) -> bytes:
+def download(file_id: str, retries: int = 3, max_bytes: int = MAX_BYTES) -> bytes:
     """下載公開檔案。Google 回的是網頁（例如「下載次數過多」）而不是檔案時，丟 DriveError。"""
     url = "https://drive.usercontent.google.com/download"
     for attempt in range(retries):
@@ -49,7 +50,7 @@ def download(file_id: str, retries: int = 3) -> bytes:
             buf = io.BytesIO()
             for chunk in r.iter_content(1 << 16):
                 buf.write(chunk)
-                if buf.tell() > MAX_BYTES:
+                if buf.tell() > max_bytes:
                     raise DriveError("檔案太大，沒有下載")
             data = buf.getvalue()
             if data[:5] == b"%PDF-" or data[:2] == b"PK":
