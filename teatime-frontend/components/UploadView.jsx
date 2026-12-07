@@ -181,15 +181,19 @@ export default function UploadView({ setCurrentView }) {
         }
         try {
             const full = await MaterialService.getMaterialContent(mat.id);
+            // 教材庫的科目叫「自然」，出題頁的範本叫「自然科學」
+            const subj = full.subject === '自然' ? '自然科學' : full.subject;
             setSelectedMaterial(mat);
             setScanResult(full.content || '');
             setStatus('configuring');
             setFormData(prev => ({
                 ...prev,
-                subject: full.subject || prev.subject,
+                subject: subj || prev.subject,
                 grade:   full.grade   || prev.grade,
                 topic:   full.filename.replace(/\.[^.]+$/, ''),
             }));
+            // 教材帶了科目：試卷結構也換成該科的段考範本（和手動點科目一樣），不然會停在數學範本
+            if (subj && SUBJECT_SECTIONS[subj]) setTypeCfg(defaultSections(subj));
         } catch (e) {
             setError(e.message);
         }
