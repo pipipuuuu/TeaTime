@@ -23,12 +23,13 @@ import PageStage from '../../classroom/PageStage.jsx';
 import PracticePanel from '../../classroom/PracticePanel.jsx';
 import ClassPrepDialog from './ClassPrepDialog.jsx';
 import { friendlyError } from '../../errors.js';
+import { openSignal, iceServers } from '../../classroom/signal.js';
 
 // 上課視訊頁。
 // 畫面主要顯示「教材」或「老師分享的畫面」。
 // 和學生的視訊用 WebRTC：學生從星星助教 APP 按「加入視訊」，兩邊用同一堂課的 id 當教室。
-// 連線訊號（offer／answer／ICE）目前用 BroadcastChannel 傳，所以要在同一台電腦、同一個瀏覽器開兩個視窗；
-// 之後換成伺服器轉送（例如 Cloudflare Worker）就能跨裝置。視訊本身不需要是 MCP server；
+// 連線訊號（offer／answer／ICE）透過後端 /api/rtc 轉送（classroom/signal.js），老師和學生在不同裝置也能連上；
+// 連線用 STUN（後端有設 Cloudflare TURN 時也用 TURN）。視訊本身是兩台裝置直接連，不需要是 MCP server；
 // MCP 只負責記錄上課（records/start_class_session、end_class_session）。
 //
 // 畫筆：老師在教材或分享的畫面上畫，學生看得到。教材用固定寬度（PAGE_W）排版再縮放，
@@ -131,13 +132,18 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     // 等學生從星星助教 APP 加入；學生一加入就由老師這邊發起連線
     const room = classId || studentId;
     useEffect(() => {
-        const ch = new BroadcastChannel(`teatime-class-${room}`);
+        const ch = openSignal(room, { onError: (e) => setError({ message: `視訊連線訊號傳不出去：${e.message}` }) });
         const send = (m) => ch.postMessage({ ...m, role: 'teacher' });
-        let pending = [];
+        const ice = iceServers();
+        // 每次發起連線編一個號碼（cid）：學生回的 answer／ICE 不是這一次的就不理（兩邊差不多同時進教室時會發起兩次）
+        let pending = [], cid = 0;
         const closePeer = () => { pcRef.current?.close(); pcRef.current = null; pending = []; setRemoteStream(null); setDcOpen(false); };
         const call = async () => {
             closePeer();
-            const pc = new RTCPeerConnection();
+            const my = ++cid;
+            const iceList = await ice;
+            if (my !== cid) return; // 等的時候學生又加入一次：用新的那次
+            const pc = new RTCPeerConnection({ iceServers: iceList });
             pcRef.current = pc;
             pc.addTransceiver('video', { direction: 'sendrecv' });
             pc.addTransceiver('audio', { direction: 'sendrecv' });
@@ -148,19 +154,22 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             // 學生傳回來的：隨堂練習的答案
             dc.onmessage = (e) => { try { practiceApi.current?.onMessage(JSON.parse(e.data)); } catch { /* 看不懂的訊息 */ } };
             syncTracks();
-            pc.onicecandidate = (e) => { if (e.candidate) send({ type: 'ice', candidate: e.candidate.toJSON() }); };
+            pc.onicecandidate = (e) => { if (e.candidate) send({ type: 'ice', cid: my, candidate: e.candidate.toJSON() }); };
             pc.ontrack = (e) => setRemoteStream(e.streams[0] || new MediaStream([e.track]));
             pc.onconnectionstatechange = () => setPeerState(pc.connectionState);
             setPeerState('connecting');
             const offer = await pc.createOffer();
             await pc.setLocalDescription(offer);
-            send({ type: 'offer', sdp: { type: offer.type, sdp: offer.sdp } });
+            if (my !== cid) return;
+            send({ type: 'offer', cid: my, sdp: { type: offer.type, sdp: offer.sdp } });
         };
         ch.onmessage = async ({ data }) => {
             if (data.role !== 'student') return;
             const pc = pcRef.current;
             if (data.type === 'join') call();
+            else if (data.cid !== undefined && data.cid !== cid) return; // 舊的那次連線回來的
             else if (data.type === 'answer' && pc) {
+                if (pc.signalingState !== 'have-local-offer') return;
                 await pc.setRemoteDescription(data.sdp);
                 for (const c of pending.splice(0)) await pc.addIceCandidate(c).catch(() => {});
             } else if (data.type === 'ice' && pc) {

@@ -1100,8 +1100,52 @@
 
   /* ======================= online class (WebRTC) ======================= */
   // 學生和 TeaTime 老師端的上課頁（ClassroomView）用同一堂課的 id 當教室。
-  // 連線訊號（offer／answer／ICE）目前用 BroadcastChannel 傳，所以老師和學生要在同一台電腦、同一個瀏覽器開兩個視窗；
-  // 之後換成 Cloudflare Worker 之類的伺服器轉送，就能跨裝置上課。
+  // 連線訊號（offer／answer／ICE）透過後端 /api/rtc 轉送，老師和學生在不同裝置也能連上；
+  // 寫法和老師端 teatime-frontend/src/classroom/signal.js 一樣（用法同 BroadcastChannel）。
+  const rtcMeta = (user) => ({ "teatime/actor": actorOf(user), ...(user.session && { "teatime/session": user.session }) });
+  async function rtcPost(user, path, body) {
+    const res = await fetch(`/api/rtc/${path}`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ meta: rtcMeta(user), ...body }) });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw Object.assign(new Error(err.detail || `連線訊號 ${res.status}`), { status: res.status });
+    }
+    return res.json();
+  }
+  // 連線要用的 STUN／TURN（後端給；拿不到就用公開的 STUN）
+  const rtcIce = (user) => rtcPost(user, "ice", {}).then((r) => r.iceServers)
+    .catch(() => [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }]);
+  function openSignal(room, user, onError) {
+    const sender = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now();
+    const path = encodeURIComponent(room);
+    let closed = false, after = 0;
+    const ch = {
+      onmessage: null,
+      postMessage(msg) { rtcPost(user, `${path}/send`, { sender, msg }).catch((e) => { if (!closed) onError?.(e); }); },
+      close() { closed = true; },
+    };
+    (async () => {
+      let fails = 0;
+      while (!closed) {
+        try {
+          const r = await rtcPost(user, `${path}/poll`, { sender, after });
+          fails = 0;
+          after = r.seq;
+          for (const { msg } of r.msgs) {
+            if (closed) break;
+            try { await ch.onmessage?.({ data: msg }); } catch (e) { console.warn("[上課連線] 處理訊號失敗", msg?.type, e); }
+          }
+        } catch (e) {
+          if (closed) break;
+          if (e.status === 401 || e.status === 403) { onError?.(e); break; }
+          fails += 1; // 後端剛睡醒、網路斷一下：等一下再試
+          await new Promise((r) => setTimeout(r, Math.min(10000, 1000 * fails)));
+        }
+      }
+    })();
+    return ch;
+  }
+
   // ---- 視訊教室（WebRTC，和老師端 ClassroomView 用同一堂課的 id 當教室）----
   function openClassroom(cls, user) {
     if (!cls) return;
@@ -1126,8 +1170,10 @@
     const $r = (id) => room.querySelector("#" + id);
     const status = (t) => { $r("rmStatus").textContent = t; };
 
-    const ch = new BroadcastChannel("teatime-class-" + cls.id);
-    let pc = null, local = null, pending = [], dc = null, ended = false;
+    const ch = openSignal(cls.id, user, (e) => status(e.status === 403 ? "這不是你的課，進不了教室" : `連不上教室：${e.message}`));
+    const ice = rtcIce(user);
+    // cid：老師這次發起連線的編號，舊的那次的 ICE 不要用
+    let pc = null, local = null, pending = [], dc = null, ended = false, cid;
     const dcSend = (m) => { if (dc?.readyState === "open") { dc.send(JSON.stringify(m)); return true; } return false; };
     const send = (m) => ch.postMessage({ ...m, role: "student" });
 
@@ -1375,9 +1421,13 @@
       if (data.type === "join") { send({ type: "join" }); status("老師在教室裡"); }
       else if (data.type === "offer") {
         closePeer();
+        cid = data.cid;
+        const my = cid;
         await media;
-        pc = new RTCPeerConnection();
-        pc.onicecandidate = (e) => { if (e.candidate) send({ type: "ice", candidate: e.candidate.toJSON() }); };
+        const iceList = await ice;
+        if (my !== cid) return; // 等的時候老師又重新發起了一次
+        pc = new RTCPeerConnection({ iceServers: iceList });
+        pc.onicecandidate = (e) => { if (e.candidate) send({ type: "ice", cid: my, candidate: e.candidate.toJSON() }); };
         pc.ontrack = (e) => { const v = $r("rmRemote"); v.srcObject = e.streams[0] || new MediaStream([e.track]); $r("rmVid").hidden = false; $r("rmWait").hidden = true; };
         pc.ondatachannel = (e) => {
           dc = e.channel;
@@ -1391,8 +1441,10 @@
         for (const c of pending.splice(0)) await pc.addIceCandidate(c).catch(() => {});
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        send({ type: "answer", sdp: { type: answer.type, sdp: answer.sdp } });
+        if (my !== cid) return;
+        send({ type: "answer", cid: my, sdp: { type: answer.type, sdp: answer.sdp } });
       } else if (data.type === "ice") {
+        if (data.cid !== undefined && data.cid !== cid) return; // 舊的那次連線的
         if (pc?.remoteDescription) await pc.addIceCandidate(data.candidate).catch(() => {});
         else pending.push(data.candidate);
       } else if (data.type === "leave") { if (!ended) { closePeer(); status("老師離開教室了"); } }

@@ -22,7 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from mcp.server.transport_security import TransportSecuritySettings
 
 from agent import host as agent_host
-from routers import agent, auth, exams, export, documents, typst, materials, google_calendar, line, ai
+from routers import agent, auth, exams, export, documents, typst, materials, google_calendar, line, ai, rtc
 from mcp_servers import MCP_SERVERS
 from mcp_servers.seed import init_db
 
@@ -116,6 +116,7 @@ app.include_router(agent.router, prefix="/api/agent", tags=["agent"])
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(google_calendar.router, prefix="/api/google/calendar", tags=["google-calendar"])
 app.include_router(line.router, prefix="/api/line", tags=["line"])
+app.include_router(rtc.router, prefix="/api/rtc", tags=["rtc"])  # 線上上課的連線訊號（跨裝置視訊）
 # ---- MCP server：/api/mcp/calendar/mcp、/api/mcp/records/mcp …… ----
 for _id, _app in MCP_APPS.items():
     app.mount(f"/api/mcp/{_id}", _app)
