@@ -48,7 +48,7 @@ class AIService:
         self._lock = threading.Lock()
         self.api_url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.model}:generateContent?key="
+            f"{self.model}:generateContent"
         )
         logger.info("AIService 初始化：provider=%s, throttle=%dms", self.provider, self.throttle_ms)
 
@@ -166,10 +166,11 @@ class AIService:
         self._throttle("gemini")
         try:
             resp = requests.post(
-                self.api_url + self.api_key,
+                self.api_url,
                 json=body,
                 timeout=timeout,
-                headers={"Content-Type": "application/json"},
+                # key 放在標頭（Google 建議的方式）：新格式（AQ. 開頭）和舊格式（AIza 開頭）都能用，也不會出現在網址和 log 裡
+                headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key},
             )
             self._last_call = time.time() * 1000
 
