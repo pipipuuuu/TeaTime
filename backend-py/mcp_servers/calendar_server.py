@@ -26,7 +26,8 @@ from typing import Literal, Optional
 from mcp.server.mcpserver import Context, MCPServer
 from sqlalchemy import false
 
-from models import AttemptEntity, ClassEntity, ClassPrepEntity, MaterialEntity, StudentEntity, TeacherEntity
+from models import (AttemptEntity, ClassEntity, ClassPrepEntity, ClassSessionEntity, MaterialEntity, StudentEntity,
+                    TeacherEntity)
 
 from .common import (INVALID_PARAMS, NOT_FOUND, SAME_DAY_CLASS, TAIPEI, TIME_CONFLICT, db_session, fail, iso, load_material, meta, parse_time, to_taipei, utcnow)
 from .security import PARENT, STUDENT, TEACHER, ToolGuard, student_of, visible_subjects
@@ -112,6 +113,17 @@ def list_classes(date_from: str, date_to: str, ctx: Context, student_id: Optiona
                 .order_by(ClassEntity.start_at).all())
         mats = _materials(db, rows)
         classes = [_out(c, names, mats, actor.role == "teacher") for c in rows]
+        # 老師已經按「下課」的課：endedAt 是下課時間（課表上的時間還沒到也算下課了）。
+        # 之後又重新開始上課（有還沒結束的上課紀錄）就不算。星星助教用這個決定能不能加入視訊、下一堂課是哪堂
+        if rows:
+            sess = db.query(ClassSessionEntity).filter(ClassSessionEntity.class_id.in_([c.id for c in rows])).all()
+            open_ids = {s.class_id for s in sess if s.ended_at is None}
+            ended = {}
+            for s in sess:
+                if s.ended_at and s.class_id not in open_ids and (s.class_id not in ended or s.ended_at > ended[s.class_id]):
+                    ended[s.class_id] = s.ended_at
+            for c in classes:
+                c["endedAt"] = iso(ended[c["id"]]) if c["id"] in ended else None
         if actor.role == "teacher" and rows:  # 有沒有備好隨堂練習（幾題）
             preps = {p.class_id: p for p in db.query(ClassPrepEntity).filter(ClassPrepEntity.class_id.in_([c.id for c in rows]))}
             for c in classes:

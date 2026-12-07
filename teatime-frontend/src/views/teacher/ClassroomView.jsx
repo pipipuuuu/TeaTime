@@ -169,7 +169,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             } else if (data.type === 'leave') { closePeer(); setPeerState('left'); }
         };
         send({ type: 'join' });
-        hangUpRef.current = () => { send({ type: 'leave' }); closePeer(); };
+        // 按「下課」傳 end：學生那邊會關掉教室、回首頁重新讀課表（重疊的下一堂課才進得去）；其他離開傳 leave
+        hangUpRef.current = (type = 'leave') => { send({ type }); closePeer(); };
         return () => { send({ type: 'leave' }); ch.close(); closePeer(); };
     }, [room, syncTracks]);
     // 學生的畫面可能在視訊欄或小窗：每次掛上去都接上同一個串流
@@ -469,7 +470,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
         try {
             await practiceApi.current?.save().catch(() => {}); // 隨堂練習還沒存的，下課時存進學習紀錄
             const r = await callTool('records', 'end_class_session', { session_id: session.id, note });
-            hangUpRef.current();
+            hangUpRef.current('end');
             screenStream?.getTracks().forEach(t => t.stop());
             camStream?.getTracks().forEach(t => t.stop());
             micStream?.getTracks().forEach(t => t.stop());

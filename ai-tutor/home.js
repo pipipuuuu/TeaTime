@@ -68,6 +68,10 @@
   const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const sameDay = (a, b) => a.toDateString() === b.toDateString();
   const endOf = (c) => new Date(c.start.getTime() + c.minutes * 60e3);
+  // 已經下課：老師按了「下課」（endedAt），或課表上的下課時間過了
+  const isOver = (c, now = new Date()) => !!c.endedAt || endOf(c) <= now;
+  // 線上課當天就能先進教室等；跨過半夜還在上的課也能進
+  const canJoin = (c, now = new Date()) => c.mode === "online" && !isOver(c, now) && (sameDay(c.start, now) || c.start <= now);
   function fmtWhen(d) {
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const diff = Math.round((new Date(d).setHours(0, 0, 0, 0) - today) / 86400e3);
@@ -106,7 +110,8 @@
   // 目前登入的學生的資料：課表、成效、邀請、老師。online = 有連到後端
   let data = { key: null, loading: false, online: false, classes: [], perf: null, invites: [], teachers: [] };
   const toClass = (c) => ({ id: c.id, subject: c.subject, title: c.title, mode: c.mode, teacherName: c.teacherName,
-    location: c.location || "", isNew: !!c.isNew, start: new Date(c.start), minutes: Math.round((new Date(c.end) - new Date(c.start)) / 60e3) });
+    location: c.location || "", isNew: !!c.isNew, start: new Date(c.start), minutes: Math.round((new Date(c.end) - new Date(c.start)) / 60e3),
+    endedAt: c.endedAt ? new Date(c.endedAt) : null });
   const toPerf = (p) => ({ subjects: p.subjects || [],
     history: p.history.map((h) => ({ date: new Date(h.date), subject: h.subject, unit: h.unit, score: h.score, wrong: h.wrongTopics || [] })) });
 
@@ -185,7 +190,7 @@
   });
 
   // ---- 老師排了新的課：首頁出現通知卡片；有開通知權限的話也跳系統通知（每堂課只跳一次）----
-  const newClasses = () => myClasses().filter((c) => c.isNew && endOf(c) > new Date());
+  const newClasses = () => myClasses().filter((c) => c.isNew && !isOver(c));
   async function notifyNewClasses() {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     const sent = store.get(K_NOTIFIED, []);
@@ -659,8 +664,10 @@
   // ---- 首頁 ----
   function renderHome(body, user) {
     const now = new Date();
-    const next = myClasses().find((c) => endOf(c) > now);
-    const joinable = next && next.mode === "online" && sameDay(next.start, now);
+    const upcoming = myClasses().filter((c) => !isOver(c, now));
+    // 正在上的課可能不只一堂（排課時間重疊）：全部列出來，每堂都能加入；沒有在上的就顯示下一堂
+    const onNow = upcoming.filter((c) => c.start <= now);
+    const shown = onNow.length ? onNow : upcoming.slice(0, 1);
     const todo = homework().filter((h) => h.state === "todo" || h.state === "review");
     const first = user.name.length > 2 ? user.name.slice(-2) : user.name;
     const newInvites = invitesFor().filter((i) => i.status === "pending");
@@ -681,15 +688,15 @@
         </section>` : ""}
 
       <section class="card">
-        <h3>下一堂課</h3>
-        ${next ? `
+        <h3>${onNow.length ? "現在的課" : "下一堂課"}</h3>
+        ${shown.length ? shown.map((c) => `
           <div class="st-next">
             <div>
-              <div class="when">${fmtWhen(next.start)}–${hhmm(endOf(next))}</div>
-              <div class="sub">${esc(next.teacherName || "")} ${esc(next.subject)}・${esc(next.title)}・${next.mode === "online" ? "線上" : "實體"}</div>
+              <div class="when">${fmtWhen(c.start)}–${hhmm(endOf(c))}</div>
+              <div class="sub">${esc(c.teacherName || "")} ${esc(c.subject)}・${esc(c.title)}・${c.mode === "online" ? "線上" : "實體"}</div>
             </div>
-            ${next.mode === "online" ? `<button type="button" class="primary" id="stJoin"${joinable ? "" : " disabled"}>加入視訊</button>` : ""}
-          </div>`
+            ${c.mode === "online" ? `<button type="button" class="primary" data-join="${esc(c.id)}"${canJoin(c, now) ? "" : " disabled"}>加入視訊</button>` : ""}
+          </div>`).join("")
           : `<div class="hint">最近沒有排課，好好休息～</div>`}
       </section>
 
@@ -722,7 +729,7 @@
           : `<div class="hint">還沒有加入老師的課程。老師寄邀請給你之後，打開右上角的信箱按「接受」就可以了。</div>`}
       </section>`;
 
-    body.querySelector("#stJoin")?.addEventListener("click", () => openClassroom(next, user));
+    body.querySelectorAll("[data-join]").forEach((b) => b.addEventListener("click", () => openClassroom(shown.find((c) => c.id === b.dataset.join), user)));
     body.querySelector("#stSeenNew")?.addEventListener("click", () => markSeen(user, fresh.map((c) => c.id)));
     body.querySelector("#stOpenInbox")?.addEventListener("click", () => { page = "inbox"; render(); window.scrollTo(0, 0); });
     body.querySelectorAll("[data-hw]").forEach((b) => b.addEventListener("click", () => window.tutorOpenHomework?.(b.dataset.hw)));
@@ -997,7 +1004,7 @@
     const classes = myClasses();
     const canNotify = "Notification" in window;
     const granted = canNotify && Notification.permission === "granted";
-    const next = classes.find((c) => endOf(c) > new Date());
+    const next = classes.find((c) => !isOver(c));
 
     body.innerHTML = `
       <div class="st-hello"><h2>行事曆</h2></div>
@@ -1057,14 +1064,14 @@
         <div class="st-dialog-head"><b>${d.getMonth() + 1} 月 ${d.getDate()} 日（${"日一二三四五六"[d.getDay()]}）</b>
           <button type="button" id="stDayClose" class="st-x" aria-label="關閉">✕</button></div>
         ${list.length ? list.map((c) => {
-          const joinable = c.mode === "online" && sameDay(c.start, now) && endOf(c) > now;
+          const joinable = canJoin(c, now);
           return `<div class="st-dcls"><div class="strip" style="background:${modeColor(c)}"></div>
             <div class="in">
               <div class="top"><b>${esc(c.teacherName || "老師")}</b><span class="tag" style="background:${modeColor(c)}">${esc(c.subject)}</span></div>
               <div>${esc(c.title)}</div>
               <div class="m">🕒 ${hhmm(c.start)} – ${hhmm(endOf(c))}　${c.mode === "online" ? "💻 線上" : "📍 實體"}</div>
               ${c.mode === "online" ? `<div style="text-align:right">${joinable ? `<button type="button" class="primary" data-join="${c.id}">加入視訊</button>`
-                : endOf(c) <= now ? `<span class="m">已經下課了</span>` : `<span class="m">上課當天就可以加入視訊</span>`}</div>` : ""}
+                : isOver(c, now) ? `<span class="m">已經下課了</span>` : `<span class="m">上課當天就可以加入視訊</span>`}</div>` : ""}
             </div></div>`;
         }).join("") : `<div class="hint" style="text-align:center;padding:16px 0">這天沒有課</div>`}
       </div></div>`;
@@ -1120,7 +1127,7 @@
     const status = (t) => { $r("rmStatus").textContent = t; };
 
     const ch = new BroadcastChannel("teatime-class-" + cls.id);
-    let pc = null, local = null, pending = [], dc = null;
+    let pc = null, local = null, pending = [], dc = null, ended = false;
     const dcSend = (m) => { if (dc?.readyState === "open") { dc.send(JSON.stringify(m)); return true; } return false; };
     const send = (m) => ch.postMessage({ ...m, role: "student" });
 
@@ -1388,7 +1395,14 @@
       } else if (data.type === "ice") {
         if (pc?.remoteDescription) await pc.addIceCandidate(data.candidate).catch(() => {});
         else pending.push(data.candidate);
-      } else if (data.type === "leave") { closePeer(); status("老師離開教室了"); }
+      } else if (data.type === "leave") { if (!ended) { closePeer(); status("老師離開教室了"); } }
+      else if (data.type === "end" && !ended) {
+        ended = true;
+        // 老師按了「下課」：關掉教室回首頁，重新讀課表（這堂會變成已下課，重疊的下一堂就能加入）
+        closePeer(); status("老師下課了");
+        $r("rmWait").innerHTML = `<img src="star-talk.png" alt="" style="width:80px">下課囉，辛苦了！<small>馬上回到首頁</small>`;
+        setTimeout(() => { leave(); reload(); }, 2000);
+      }
     };
     send({ type: "join", name: user.name });
     status("等老師開始上課");
@@ -1402,13 +1416,17 @@
     };
     $r("rmCam").addEventListener("click", (e) => toggle(e.currentTarget, "video"));
     $r("rmMic").addEventListener("click", (e) => toggle(e.currentTarget, "audio"));
-    $r("rmLeave").addEventListener("click", () => {
+    let left = false;
+    function leave() {
+      if (left) return;
+      left = true;
       send({ type: "leave" });
       ch.close(); closePeer(); ro.disconnect();
       local?.getTracks().forEach((t) => t.stop());
       room.remove();
       document.body.style.overflow = "";
-    });
+    }
+    $r("rmLeave").addEventListener("click", leave);
   }
 
   /* ======================= boot ======================= */
