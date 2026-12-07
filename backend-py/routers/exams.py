@@ -16,6 +16,7 @@ from database import get_db
 from schemas import ExamGenerateReq, ExamUpdateReq, ExamOut
 from services.exam_service import ExamService
 from services.errors import user_message
+from routers.owner import current_teacher
 
 router = APIRouter()
 _service = ExamService()
@@ -26,33 +27,36 @@ def _to_out(exam) -> dict:
 
 
 @router.get("")
-def get_all_exams(db: Session = Depends(get_db)):
-    return [_to_out(e) for e in _service.get_all_exams(db)]
+def get_all_exams(db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
+    return [_to_out(e) for e in _service.get_all_exams(db, teacher)]
 
 
 @router.get("/{exam_id}")
-def get_exam(exam_id: uuid.UUID, db: Session = Depends(get_db)):
+def get_exam(exam_id: uuid.UUID, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
     try:
-        return _to_out(_service.get_exam_by_id(exam_id, db))
+        return _to_out(_service.get_exam_by_id(exam_id, db, teacher))
     except ValueError:
         raise HTTPException(status_code=404)
 
 
 @router.post("/generate")
-def generate_exam(req: ExamGenerateReq, db: Session = Depends(get_db)):
+def generate_exam(req: ExamGenerateReq, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
     try:
-        exams = ExamService().generate_and_save(req, db)
+        service = ExamService()
+        service.teacher_id = teacher
+        exams = service.generate_and_save(req, db)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=user_message(e, "出題失敗，請稍後再試。"))
     return [_to_out(e) for e in exams]
 
 
 @router.post("/generate-stream")
-async def generate_exam_stream(req: ExamGenerateReq, db: Session = Depends(get_db)):
+async def generate_exam_stream(req: ExamGenerateReq, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
     loop = asyncio.get_event_loop()
     queue: asyncio.Queue = asyncio.Queue()
 
     service = ExamService()      # 每次出題各自一份：多位老師同時出題時，取消、標記的題目、錯誤原因不會互相干擾
+    service.teacher_id = teacher
     cancel = threading.Event()   # 前端按「取消出題」會中斷連線，這裡收到就叫出題的執行緒停下來
 
     def sync_work():
@@ -79,25 +83,25 @@ async def generate_exam_stream(req: ExamGenerateReq, db: Session = Depends(get_d
 
 
 @router.put("/{exam_id}")
-def update_exam(exam_id: uuid.UUID, req: ExamUpdateReq, db: Session = Depends(get_db)):
+def update_exam(exam_id: uuid.UUID, req: ExamUpdateReq, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
     try:
-        return _to_out(_service.update_exam(exam_id, req, db))
+        return _to_out(_service.update_exam(exam_id, req, db, teacher))
     except ValueError as e:
         raise HTTPException(status_code=400, detail=user_message(e, "儲存失敗，請稍後再試。"))
 
 
 @router.delete("/{exam_id}", status_code=204)
-def delete_exam(exam_id: uuid.UUID, db: Session = Depends(get_db)):
+def delete_exam(exam_id: uuid.UUID, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
     try:
-        _service.delete_exam(exam_id, db)
+        _service.delete_exam(exam_id, db, teacher)
     except ValueError:
         raise HTTPException(status_code=404)
 
 
 @router.post("/{exam_id}/improve")
-def improve_exam(exam_id: uuid.UUID, db: Session = Depends(get_db)):
+def improve_exam(exam_id: uuid.UUID, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
     try:
-        suggestion = ExamService().suggest_improvement(exam_id, db)
+        suggestion = ExamService().suggest_improvement(exam_id, db, teacher)
         return {"suggestion": suggestion}
     except ValueError:
         raise HTTPException(status_code=404)

@@ -66,11 +66,15 @@ class ExamService:
 
     # ── 公開 API ─────────────────────────────────────────────────────────────
 
-    def get_all_exams(self, db: Session) -> List[ExamEntity]:
-        return db.query(ExamEntity).order_by(ExamEntity.created_at.desc()).all()
+    # 出題的是哪位老師：存題目時記下來（router／MCP 建立 ExamService 後設定）
+    teacher_id: Optional[str] = None
 
-    def get_exam_by_id(self, exam_id: uuid.UUID, db: Session) -> ExamEntity:
-        exam = db.query(ExamEntity).filter(ExamEntity.id == exam_id).first()
+    def get_all_exams(self, db: Session, teacher: str) -> List[ExamEntity]:
+        return db.query(ExamEntity).filter(ExamEntity.teacher_id == teacher).order_by(ExamEntity.created_at.desc()).all()
+
+    def get_exam_by_id(self, exam_id: uuid.UUID, db: Session, teacher: str) -> ExamEntity:
+        # 別人的題目當作不存在
+        exam = db.query(ExamEntity).filter(ExamEntity.id == exam_id, ExamEntity.teacher_id == teacher).first()
         if not exam:
             raise ValueError("題目不存在")
         return exam
@@ -126,8 +130,8 @@ class ExamService:
         finally:
             self._cancel = None
 
-    def update_exam(self, exam_id: uuid.UUID, req: ExamUpdateReq, db: Session) -> ExamEntity:
-        exam = self.get_exam_by_id(exam_id, db)
+    def update_exam(self, exam_id: uuid.UUID, req: ExamUpdateReq, db: Session, teacher: str) -> ExamEntity:
+        exam = self.get_exam_by_id(exam_id, db, teacher)
         if req.title is not None:
             exam.title = req.title
         if req.bloomLevel is not None:
@@ -141,13 +145,13 @@ class ExamService:
         db.refresh(exam)
         return exam
 
-    def delete_exam(self, exam_id: uuid.UUID, db: Session):
-        exam = self.get_exam_by_id(exam_id, db)
+    def delete_exam(self, exam_id: uuid.UUID, db: Session, teacher: str):
+        exam = self.get_exam_by_id(exam_id, db, teacher)
         db.delete(exam)
         db.commit()
 
-    def suggest_improvement(self, exam_id: uuid.UUID, db: Session) -> str:
-        exam = self.get_exam_by_id(exam_id, db)
+    def suggest_improvement(self, exam_id: uuid.UUID, db: Session, teacher: str) -> str:
+        exam = self.get_exam_by_id(exam_id, db, teacher)
         q_type = exam.question_type or "single"
         ans = exam.answer_text
         if q_type == "multiple" and exam.answers_data:
@@ -754,6 +758,7 @@ class ExamService:
     ) -> ExamEntity:
         exam = ExamEntity()
         exam.id = uuid.uuid4()
+        exam.teacher_id = self.teacher_id
         exam.subject = req.subject
         exam.grade = req.grade
         exam.topic = req.topic

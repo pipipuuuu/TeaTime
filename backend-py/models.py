@@ -28,6 +28,8 @@ class MaterialEntity(Base):
     __tablename__ = "materials"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # 哪位老師的教材：每位老師只看得到自己上傳／匯入的（舊資料是 NULL，啟動時用排課紀錄補上）
+    teacher_id = Column(String(40), nullable=True, index=True)
     filename = Column(String(500), nullable=False)
     subject = Column(String(50), nullable=True)
     grade = Column(String(50), nullable=True)
@@ -46,6 +48,8 @@ class ExamEntity(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), nullable=True)
+    # 哪位老師出的題：智能出題的題庫每位老師只看得到自己的（舊資料是 NULL，誰都看不到）
+    teacher_id = Column(String(40), nullable=True, index=True)
     title = Column(String, nullable=True)
     subject = Column(String(50), nullable=True)
     grade = Column(String(50), nullable=True)

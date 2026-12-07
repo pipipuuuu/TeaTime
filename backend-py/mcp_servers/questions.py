@@ -190,19 +190,20 @@ def generate_questions(material_id: str, range: str, ctx: Context, count: int = 
     """依教材的某個範圍出單選題，並用 validate_question 的規則逐題檢查；只有通過檢查的題目會留在題庫，沒過的列在 rejected（附原因）。
     range 必填（課次、課名或觀念），只把那部分教材交給 AI，避免像 System 1 一樣只看到被截斷的片段。
     題目會存進題庫（智能出題頁看得到）。"""
-    with guard.check(ctx):
+    with guard.check(ctx) as actor:
         if not range.strip():
             raise fail(INVALID_PARAMS, "range 必填", "先用 library 的 list_lessons 看有哪幾課，例如填「第3課」或「論語選」")
         if not 1 <= count <= 20:
             raise fail(INVALID_PARAMS, "count 要在 1 到 20 之間")
         scope = _scope(material_id, range)
         with db_session() as db:
-            m = load_material(db, material_id)
+            m = load_material(db, material_id, actor.id)  # 只能用自己的教材出題
             req = ExamGenerateReq(subject=subject or m.subject, grade=grade or m.grade, topic=range, questionCount=count,
                                   documentContext=m.content, materialRange=range, difficultyLevel=difficulty,
                                   questionTypes=[{"type": "single", "count": count}])
             skipped: List[dict] = []
             exam_svc = ExamService()   # 每次出題各自一份，多位老師同時出題時不會互相干擾
+            exam_svc.teacher_id = actor.id
             try:
                 saved = exam_svc.generate_and_save(req, db, skipped)  # 重複題在存之前就擋掉了（skipped）
             except Exception as e:
@@ -254,10 +255,13 @@ def recommend_practice(ctx: Context, student_id: Optional[str] = None, count: in
             me = student_of(db, actor)
             student_id = me.id if me else "-"
         topics = _weak_topics(db, student_id, visible_subjects(db, actor, student_id))[:count]
+        # 題庫只找這位學生的老師出的題（老師：自己出的；學生：教自己的老師出的）
+        from .library import _owners
+        owners = _owners(db, actor)
         questions, missing = [], []
         for t in topics:
             row = (db.query(ExamEntity)
-                   .filter(ExamEntity.is_valid.isnot(False),
+                   .filter(ExamEntity.is_valid.isnot(False), ExamEntity.teacher_id.in_(owners),
                            (ExamEntity.stem_text.contains(t)) | (ExamEntity.topic.contains(t)))
                    .order_by(ExamEntity.created_at.desc()).first())
             if row:

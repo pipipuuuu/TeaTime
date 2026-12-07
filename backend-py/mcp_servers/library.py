@@ -27,11 +27,11 @@ from typing import Optional
 
 from mcp.server.mcpserver import Context, MCPServer
 
-from models import MaterialEntity
+from models import EnrollmentEntity, MaterialEntity
 from services.range_service import list_lessons as split_lessons, select_range
 
-from .common import INVALID_PARAMS, RANGE_NOT_FOUND, db_session, fail, load_material, material_text, meta
-from .security import STUDENT, TEACHER, ToolGuard
+from .common import INVALID_PARAMS, NOT_FOUND, RANGE_NOT_FOUND, db_session, fail, load_material, material_text, meta
+from .security import STUDENT, TEACHER, ToolGuard, student_of
 
 # 【第 10 週 P12 上下文載入瓶頸】一次最多回 12000 字，超過就分頁
 MAX_PAGE = 12000  # get_material 一次最多回多少字
@@ -44,6 +44,23 @@ mcp = MCPServer(
 guard = ToolGuard("library")
 
 
+# 【第 9 週 P20 情境式授權】看得到誰的教材：老師只看自己的；學生看教自己的老師的
+def _owners(db, actor) -> list[str]:
+    if actor.role == "teacher":
+        return [actor.id]
+    me = student_of(db, actor)
+    if not me:
+        return []
+    return [r.teacher_id for r in db.query(EnrollmentEntity.teacher_id).filter(EnrollmentEntity.student_id == me.id).distinct()]
+
+
+def _load(db, actor, material_id: str) -> MaterialEntity:
+    m = load_material(db, material_id)
+    if m.teacher_id not in _owners(db, actor):  # 別人的教材：當作找不到，不透露有這份
+        raise fail(NOT_FOUND, f"找不到教材 {material_id}", "先呼叫 search_materials 取得正確的 material_id")
+    return m
+
+
 def _summary(m: MaterialEntity) -> dict:
     return {"id": str(m.id), "title": m.filename, "subject": m.subject, "grade": m.grade, "chars": len(m.content or ""),
             "source": m.source or "upload"}
@@ -54,11 +71,12 @@ def _summary(m: MaterialEntity) -> dict:
 def search_materials(query: str, ctx: Context, subject: Optional[str] = None) -> dict:
     """用關鍵字或科目搜尋教材。query 可以是課名（論語選）、課次（第3課）、觀念（一元一次方程式），填 * 列出全部。
     每份教材會附上 matched：在哪幾課找到這個關鍵字。"""
-    with guard.check(ctx), db_session() as db:
+    with guard.check(ctx) as actor, db_session() as db:
         q = (query or "").strip()
         if not q:
             raise fail(INVALID_PARAMS, "query 不能是空的", "想列出全部教材請填 *")
-        rows = db.query(MaterialEntity).order_by(MaterialEntity.created_at.desc()).all()
+        rows = (db.query(MaterialEntity).filter(MaterialEntity.teacher_id.in_(_owners(db, actor)))
+                .order_by(MaterialEntity.created_at.desc()).all())
         out = []
         for m in rows:
             if subject and m.subject != subject:
@@ -76,8 +94,8 @@ def search_materials(query: str, ctx: Context, subject: Optional[str] = None) ->
 @guard.tool(mcp, roles=TEACHER + STUDENT)
 def list_lessons(material_id: str, ctx: Context) -> dict:
     """列出一份教材分成哪幾課（課次、課名、字數），讓 AI 決定要讀哪一課。"""
-    with guard.check(ctx), db_session() as db:
-        m = load_material(db, material_id)
+    with guard.check(ctx) as actor, db_session() as db:
+        m = _load(db, actor, material_id)
         lessons = split_lessons(material_text(m))
         return {"material": _summary(m), "lessons": lessons,
                 **meta("library", note="" if lessons else "這份教材沒有「第 N 課」標題，請用觀念關鍵字當 range")}
@@ -89,11 +107,11 @@ def list_lessons(material_id: str, ctx: Context) -> dict:
 def get_material(material_id: str, ctx: Context, range: str = "", offset: int = 0, max_chars: int = 6000) -> dict:
     """讀取教材內容。range 填課次、課名或觀念（例如「第3課」「論語選」），只回那部分；留空回整份。
     內容比 max_chars 長時會分頁：truncated 為 true，用 next_offset 再呼叫一次讀下一頁。"""
-    with guard.check(ctx), db_session() as db:
+    with guard.check(ctx) as actor, db_session() as db:
         if offset < 0 or max_chars <= 0:
             raise fail(INVALID_PARAMS, "offset 不能是負數，max_chars 要大於 0")
         max_chars = min(max_chars, MAX_PAGE)
-        m = load_material(db, material_id)
+        m = _load(db, actor, material_id)
         text, found, missing = material_text(m), [], []
         if range.strip():
             r = select_range(text, range)

@@ -69,6 +69,7 @@ def init_db() -> None:
     _add_missing_columns()
     with db_session() as db:
         _seed(db)
+        _claim_old_materials(db)
 
 
 # 舊的 teatime.db 少了新欄位時自動補上（不用刪資料庫重來）
@@ -85,6 +86,26 @@ def _add_missing_columns() -> None:
                     ddl = col.type.compile(dialect=engine.dialect)
                     conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN {col.name} {ddl}'))
                     log.info("資料表 %s 新增欄位 %s", table.name, col.name)
+
+
+# 以前的教材沒記是哪位老師的（大家都看得到彼此的教材）：用「哪位老師的課用過這份教材」補上。
+# 只有一位老師用過才補；沒人用過或好幾位都用過的就維持沒有主人（誰都看不到），請老師重新上傳。
+def _claim_old_materials(db) -> None:
+    from models import ClassEntity, MaterialEntity
+    orphans = {str(m.id): m for m in db.query(MaterialEntity).filter(MaterialEntity.teacher_id.is_(None))}
+    if not orphans:
+        return
+    users: dict[str, set] = {}
+    for mid, tid in db.query(ClassEntity.material_id, ClassEntity.teacher_id).filter(ClassEntity.material_id.in_(list(orphans))):
+        if tid:
+            users.setdefault(mid, set()).add(tid)
+    claimed = 0
+    for mid, tids in users.items():
+        if len(tids) == 1:
+            orphans[mid].teacher_id = next(iter(tids))
+            claimed += 1
+    db.commit()
+    log.info("舊教材補上老師：%d 份；%d 份找不到是誰的", claimed, len(orphans) - claimed)
 
 
 def _utc(local: datetime) -> datetime:

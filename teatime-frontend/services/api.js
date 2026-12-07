@@ -4,6 +4,14 @@
 //          MCP 的呼叫在 src/mcp/client.js。
 // ======================================================================
 import { safeFetch as fetch } from '../src/errors.js';
+import { getActor } from '../src/mcp/client.js';
+
+// 教材、智能出題的題庫是每位老師自己的：呼叫時帶上「我是誰」（Google 登入憑證；訪客示範帶老師 id）
+const who = () => {
+    const a = getActor() || {};
+    return a.session ? { 'X-TeaTime-Session': a.session } : { 'X-TeaTime-Teacher': String(a.id || '') };
+};
+const mfetch = (url, opts = {}) => fetch(url, { ...opts, headers: { ...(opts.headers || {}), ...who() } });
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '/api').replace(/\/$/, '');
 
@@ -21,13 +29,13 @@ const handleResponse = async (res) => {
 
 export const ExamService = {
     getAllExams: async () => {
-        const res = await fetch(`${API_BASE_URL}/exams`);
+        const res = await mfetch(`${API_BASE_URL}/exams`);
         await handleResponse(res);
         return res.json();
     },
 
     getExam: async (id) => {
-        const res = await fetch(`${API_BASE_URL}/exams/${id}`);
+        const res = await mfetch(`${API_BASE_URL}/exams/${id}`);
         await handleResponse(res);
         return res.json();
     },
@@ -44,7 +52,7 @@ export const ExamService = {
     },
 
     generateExam: async (req) => {
-        const res = await fetch(`${API_BASE_URL}/exams/generate`, {
+        const res = await mfetch(`${API_BASE_URL}/exams/generate`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(req),
@@ -54,7 +62,7 @@ export const ExamService = {
     },
 
     updateExam: async (id, data) => {
-        const res = await fetch(`${API_BASE_URL}/exams/${id}`, {
+        const res = await mfetch(`${API_BASE_URL}/exams/${id}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data),
@@ -64,7 +72,7 @@ export const ExamService = {
     },
 
     deleteExam: async (id) => {
-        const res = await fetch(`${API_BASE_URL}/exams/${id}`, {
+        const res = await mfetch(`${API_BASE_URL}/exams/${id}`, {
             method: 'DELETE',
         });
         await handleResponse(res);
@@ -82,7 +90,7 @@ export const ExamService = {
 
     // signal：AbortController 的 signal，按「取消出題」時中斷連線，後端收到就停止出題
     generateExamStream: async (payload, onProgress, onDone, signal) => {
-        const res = await fetch(`${API_BASE_URL}/exams/generate-stream`, {
+        const res = await mfetch(`${API_BASE_URL}/exams/generate-stream`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
@@ -172,7 +180,7 @@ export const ExamService = {
 
     // #8 AI 修題建議
     improveExam: async (id) => {
-        const res = await fetch(`${API_BASE_URL}/exams/${id}/improve`, {
+        const res = await mfetch(`${API_BASE_URL}/exams/${id}/improve`, {
             method: 'POST',
         });
         await handleResponse(res);
@@ -196,7 +204,7 @@ function driveDownload(id, m) {
 
 export const MaterialService = {
     listMaterials: async () => {
-        const res = await fetch(`${API_BASE_URL}/materials`);
+        const res = await mfetch(`${API_BASE_URL}/materials`);
         await handleResponse(res);
         return res.json();
     },
@@ -206,7 +214,7 @@ export const MaterialService = {
         fd.append('file', file);
         fd.append('subject', subject);
         fd.append('grade', grade);
-        const res = await fetch(`${API_BASE_URL}/materials/upload`, {
+        const res = await mfetch(`${API_BASE_URL}/materials/upload`, {
             method: 'POST',
             body: fd,
         });
@@ -217,7 +225,7 @@ export const MaterialService = {
     // Google 雲端的教材：後端只有檔案 ID，內容由瀏覽器用老師的授權下載、交給後端轉成文字（不存），
     // 讀過的放在這個分頁的記憶體裡，關掉分頁就沒了
     getMaterialContent: async (id) => {
-        const res = await fetch(`${API_BASE_URL}/materials/${id}/content`);
+        const res = await mfetch(`${API_BASE_URL}/materials/${id}/content`);
         await handleResponse(res);
         const m = await res.json();
         if (m.source !== 'drive') return m;
@@ -225,7 +233,7 @@ export const MaterialService = {
             const { blob, filename } = await driveDownload(id, m);
             const fd = new FormData();
             fd.append('file', blob, filename);
-            const r = await fetch(`${API_BASE_URL}/materials/extract`, { method: 'POST', body: fd });
+            const r = await mfetch(`${API_BASE_URL}/materials/extract`, { method: 'POST', body: fd });
             await handleResponse(r);
             driveTextCache.set(id, (await r.json()).content || '');
         }
@@ -239,7 +247,7 @@ export const MaterialService = {
             const { blob, filename } = await driveDownload(id, meta);
             return { blob, filename, mimeType: meta.mimeType || blob.type };
         }
-        const res = await fetch(`${API_BASE_URL}/materials/${id}/file`);
+        const res = await mfetch(`${API_BASE_URL}/materials/${id}/file`);
         if (res.status === 404) return null;
         await handleResponse(res);
         const blob = await res.blob();
@@ -250,14 +258,14 @@ export const MaterialService = {
     attachMaterialFile: async (id, file) => {
         const fd = new FormData();
         fd.append('file', file);
-        const res = await fetch(`${API_BASE_URL}/materials/${id}/file`, { method: 'POST', body: fd });
+        const res = await mfetch(`${API_BASE_URL}/materials/${id}/file`, { method: 'POST', body: fd });
         await handleResponse(res);
         return res.json();
     },
 
     // 從 Google 雲端匯入：只把檔名和檔案 ID 記到教材庫
     addDriveMaterial: async (file, subject = '', grade = '') => {
-        const res = await fetch(`${API_BASE_URL}/materials/drive`, {
+        const res = await mfetch(`${API_BASE_URL}/materials/drive`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ fileId: file.id, name: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes, subject, grade }),
@@ -268,7 +276,7 @@ export const MaterialService = {
 
     // 改教材的科目、年級（檔名猜錯時）
     updateMaterial: async (id, patch) => {
-        const res = await fetch(`${API_BASE_URL}/materials/${id}`, {
+        const res = await mfetch(`${API_BASE_URL}/materials/${id}`, {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
         });
         await handleResponse(res);
@@ -276,7 +284,7 @@ export const MaterialService = {
     },
 
     deleteMaterial: async (id) => {
-        const res = await fetch(`${API_BASE_URL}/materials/${id}`, { method: 'DELETE' });
+        const res = await mfetch(`${API_BASE_URL}/materials/${id}`, { method: 'DELETE' });
         await handleResponse(res);
     },
 };

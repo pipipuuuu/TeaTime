@@ -225,7 +225,7 @@ def create_class(student_id: str, subject: str, start: str, end: str, ctx: Conte
                 raise fail(TIME_CONFLICT, f"你的 Google 日曆這段時間是忙碌（{'、'.join(b['timeTaipei'] for b in busy)}）",
                            "不要排：告訴老師那時候 Google 日曆有事，請老師換一個時間")
         if material_id:
-            load_material(db, material_id)  # 找不到教材會丟 NOT_FOUND
+            load_material(db, material_id, actor.id)  # 找不到教材會丟 NOT_FOUND
         c = ClassEntity(id="c" + uuid.uuid4().hex[:10], teacher_id=actor.id, student_id=student_id, subject=subject,
                         title=title or subject, start_at=s, end_at=e, mode=mode, material_id=material_id or None,
                         no_material=bool(no_material and not material_id),
@@ -261,7 +261,7 @@ def set_class_material(class_id: str, ctx: Context, material_id: Optional[str] =
         if not c or c.teacher_id != actor.id:
             raise fail(NOT_FOUND, f"找不到課程 {class_id}", "先用 list_classes 查課程 ID")
         if material_id:
-            load_material(db, material_id)  # 找不到教材會丟 NOT_FOUND
+            load_material(db, material_id, actor.id)  # 找不到教材會丟 NOT_FOUND
         c.material_id = material_id or None
         c.no_material = bool(no_material and not material_id)
         db.commit()
@@ -326,7 +326,7 @@ def save_class_prep(class_id: str, prep: dict, ctx: Context) -> dict:
         data = _clean_prep(prep)
         for mid in (data["examMaterialId"], data["keyMaterialId"]):
             if mid:
-                load_material(db, mid)  # 找不到教材會丟 NOT_FOUND
+                load_material(db, mid, actor.id)  # 找不到教材會丟 NOT_FOUND
         p = db.get(ClassPrepEntity, class_id) or ClassPrepEntity(class_id=class_id, teacher_id=actor.id)
         p.data, p.updated_at = data, utcnow()
         db.add(p)
@@ -376,7 +376,7 @@ def update_class_info(class_ids: list[str], ctx: Context, title: Optional[str] =
     只會改有給的欄位，不會改時間。class_ids 用 list_classes 查。"""
     with guard.check(ctx) as actor, db_session() as db:
         if material_id:
-            load_material(db, material_id)
+            load_material(db, material_id, actor.id)
         rows = db.query(ClassEntity).filter(ClassEntity.id.in_(class_ids[:100]), ClassEntity.teacher_id == actor.id).all()
         if not rows:
             raise fail(NOT_FOUND, "找不到這些課", "先用 list_classes 查課程 ID")

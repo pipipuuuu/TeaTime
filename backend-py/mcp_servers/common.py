@@ -104,12 +104,13 @@ def material_text(m: MaterialEntity) -> str:
     return m.content or ""
 
 
-def load_material(db, material_id: str) -> MaterialEntity:
+def load_material(db, material_id: str, teacher_id: str | None = None) -> MaterialEntity:
+    """teacher_id 有給的話，只找得到這位老師的教材（別人的當作不存在）。"""
     try:
         uid = UUID(str(material_id))
     except ValueError:
         raise fail(INVALID_PARAMS, f"教材 ID 格式不對：{material_id}", "先呼叫 search_materials 取得正確的 material_id")
     m = db.query(MaterialEntity).filter(MaterialEntity.id == uid).first()
-    if not m:
+    if not m or (teacher_id is not None and m.teacher_id != teacher_id):
         raise fail(NOT_FOUND, f"找不到教材 {material_id}", "先呼叫 search_materials 取得正確的 material_id")
     return m

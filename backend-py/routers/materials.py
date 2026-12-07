@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from models import MaterialEntity
 from services.scan_service import ScanService
+from routers.owner import current_teacher
 
 logger = logging.getLogger(__name__)
 from services.errors import user_message
@@ -28,6 +29,14 @@ FILE_DIR = Path(__file__).resolve().parent.parent / "uploads" / "materials"
 # 上課可以直接顯示的格式：PDF 和圖片；Word、文字檔上課時顯示轉出來的文字
 VIEW_EXTS = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg",
              ".jpeg": "image/jpeg", ".webp": "image/webp"}
+
+
+def _mine(db: Session, material_id: UUID, teacher: str) -> MaterialEntity:
+    """只找得到自己的教材；別人的一律當作不存在（不透露有這份）。"""
+    m = db.query(MaterialEntity).filter(MaterialEntity.id == material_id, MaterialEntity.teacher_id == teacher).first()
+    if not m:
+        raise HTTPException(status_code=404, detail="教材不存在")
+    return m
 
 
 def _original(m: MaterialEntity) -> Path | None:
@@ -90,8 +99,8 @@ def _material_out(m: MaterialEntity) -> dict:
 
 
 @router.get("")
-def list_materials(db: Session = Depends(get_db)):
-    items = db.query(MaterialEntity).order_by(MaterialEntity.created_at.desc()).all()
+def list_materials(db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
+    items = db.query(MaterialEntity).filter(MaterialEntity.teacher_id == teacher).order_by(MaterialEntity.created_at.desc()).all()
     # 以前匯入、還沒有科目的教材，順便從檔名猜一次
     changed = False
     for m in items:
@@ -122,10 +131,8 @@ def _rescan_if_old(m: MaterialEntity, db: Session):
 
 
 @router.get("/{material_id}/content")
-def get_material_content(material_id: UUID, db: Session = Depends(get_db)):
-    m = db.query(MaterialEntity).filter(MaterialEntity.id == material_id).first()
-    if not m:
-        raise HTTPException(status_code=404, detail="教材不存在")
+def get_material_content(material_id: UUID, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
+    m = _mine(db, material_id, teacher)
     _rescan_if_old(m, db)
     return {"id": str(m.id), "filename": m.filename, "subject": m.subject, "grade": m.grade,
             "content": m.content or "", "source": m.source or "upload",
@@ -133,9 +140,9 @@ def get_material_content(material_id: UUID, db: Session = Depends(get_db)):
 
 
 @router.get("/{material_id}/file")
-def get_material_file(material_id: UUID, db: Session = Depends(get_db)):
+def get_material_file(material_id: UUID, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
     """原始檔（PDF／圖片），上課頁用來照原本的版面顯示。舊教材當初沒留原檔，會回 404，上課頁改顯示文字。"""
-    m = db.query(MaterialEntity).filter(MaterialEntity.id == material_id).first()
+    m = db.query(MaterialEntity).filter(MaterialEntity.id == material_id, MaterialEntity.teacher_id == teacher).first()
     p = _original(m) if m else None
     if not p:
         raise HTTPException(status_code=404, detail="這份教材沒有原始檔")
@@ -153,14 +160,14 @@ class DriveMaterialReq(BaseModel):
 
 # Google 雲端的教材：只記檔名和雲端檔案 ID，內容不存在後端（老師的檔案留在老師的雲端）
 @router.post("/drive")
-def add_drive_material(req: DriveMaterialReq, db: Session = Depends(get_db)):
+def add_drive_material(req: DriveMaterialReq, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
     """從 Google 雲端匯入：只記檔名和 Drive 檔案 ID，不下載、不存內容。同一個檔案匯入兩次回傳原本那筆。"""
     if not req.fileId.strip():
         raise HTTPException(status_code=400, detail="缺少 Google 雲端檔案 ID")
-    old = db.query(MaterialEntity).filter(MaterialEntity.drive_file_id == req.fileId).first()
+    old = db.query(MaterialEntity).filter(MaterialEntity.drive_file_id == req.fileId, MaterialEntity.teacher_id == teacher).first()
     if old:
         return _material_out(old)
-    mat = MaterialEntity(filename=req.name or "未命名", subject=req.subject or guess_subject(req.name),
+    mat = MaterialEntity(teacher_id=teacher, filename=req.name or "未命名", subject=req.subject or guess_subject(req.name),
                          grade=req.grade or guess_grade(req.name),
                          content=None, file_size=req.sizeBytes, source="drive",
                          drive_file_id=req.fileId, mime_type=req.mimeType or None)
@@ -192,6 +199,7 @@ async def upload_material(
     subject: str = Form(""),
     grade: str = Form(""),
     db: Session = Depends(get_db),
+    teacher: str = Depends(current_teacher),
 ):
     raw = await file.read()
     size = len(raw)
@@ -208,6 +216,7 @@ async def upload_material(
         content = ""
 
     mat = MaterialEntity(
+        teacher_id=teacher,
         filename=file.filename or "unknown",
         subject=subject or guess_subject(file.filename or ""),
         grade=grade or guess_grade(file.filename or ""),
@@ -227,10 +236,8 @@ async def upload_material(
 
 # 舊教材當初只存了文字：老師補上原始 PDF／圖片，上課時就能照原本的版面顯示
 @router.post("/{material_id}/file")
-async def attach_material_file(material_id: UUID, file: UploadFile = File(...), db: Session = Depends(get_db)):
-    m = db.query(MaterialEntity).filter(MaterialEntity.id == material_id).first()
-    if not m:
-        raise HTTPException(status_code=404, detail="教材不存在")
+async def attach_material_file(material_id: UUID, file: UploadFile = File(...), db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
+    m = _mine(db, material_id, teacher)
     if m.source == "drive":
         raise HTTPException(status_code=400, detail="雲端教材會直接從 Google 雲端讀原始檔，不用補")
     ext = Path(file.filename or "").suffix.lower()
@@ -261,11 +268,9 @@ class MaterialPatch(BaseModel):
 
 
 @router.patch("/{material_id}")
-def update_material(material_id: UUID, req: MaterialPatch, db: Session = Depends(get_db)):
+def update_material(material_id: UUID, req: MaterialPatch, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
     """老師在教材庫改科目或年級（檔名猜錯的時候）。"""
-    m = db.query(MaterialEntity).filter(MaterialEntity.id == material_id).first()
-    if not m:
-        raise HTTPException(status_code=404, detail="教材不存在")
+    m = _mine(db, material_id, teacher)
     if req.subject is not None:
         m.subject = req.subject or None
     if req.grade is not None:
@@ -275,10 +280,8 @@ def update_material(material_id: UUID, req: MaterialPatch, db: Session = Depends
 
 
 @router.delete("/{material_id}")
-def delete_material(material_id: UUID, db: Session = Depends(get_db)):
-    m = db.query(MaterialEntity).filter(MaterialEntity.id == material_id).first()
-    if not m:
-        raise HTTPException(status_code=404, detail="教材不存在")
+def delete_material(material_id: UUID, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
+    m = _mine(db, material_id, teacher)
     if p := _original(m):
         p.unlink(missing_ok=True)
     db.delete(m)
