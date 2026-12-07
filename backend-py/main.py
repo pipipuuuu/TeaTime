@@ -19,6 +19,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from mcp.server.transport_security import TransportSecuritySettings
 
 from agent import host as agent_host
 from routers import agent, auth, exams, export, documents, typst, materials, google_calendar, line, ai
@@ -29,10 +30,25 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname
 
 init_db()  # 建表、補新欄位、放示範資料
 
+allowed_origins = [o.strip() for o in os.getenv("APP_CORS_ALLOWED_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
+
+
+def _mcp_transport_security() -> TransportSecuritySettings:
+    """MCP 的 Host／Origin 白名單（防 DNS rebinding）。
+    SDK 預設只認 localhost，部署到 Render 後 Host 是 teatime-api.onrender.com、Origin 是前端網址，會被擋成 421。
+    所以加上：Render 自動給的 RENDER_EXTERNAL_HOSTNAME、MCP_ALLOWED_HOSTS（逗號分隔，可不填）、CORS 允許的前端網址。"""
+    hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*", "127.0.0.1", "localhost"]
+    extra = [os.getenv("RENDER_EXTERNAL_HOSTNAME", "")] + os.getenv("MCP_ALLOWED_HOSTS", "").split(",")
+    hosts += [h.strip() for h in extra if h.strip()]
+    origins = ["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*"] + allowed_origins
+    return TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts, allowed_origins=origins)
+
+
 # 每個 MCP server 掛在 /api/mcp/<id>/mcp（Streamable HTTP），瀏覽器（老師端、家長頁、星星助教）直接連。
 # 要先建好 app，lifespan 才拿得到 session_manager。
 # 【第 6 週 P31】每個 MCP server 變成一個 HTTP app。stateless_http：每個請求獨立，不用記 session
-MCP_APPS = {_id: _server.streamable_http_app(stateless_http=True, json_response=True)
+MCP_APPS = {_id: _server.streamable_http_app(stateless_http=True, json_response=True,
+                                             transport_security=_mcp_transport_security())
             for _id, _server in MCP_SERVERS.items()}
 
 
@@ -49,7 +65,6 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="TeaTime API", version="2.0.0", lifespan=lifespan)
 
-allowed_origins = os.getenv("APP_CORS_ALLOWED_ORIGINS", "http://localhost:5173").split(",")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
