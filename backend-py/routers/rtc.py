@@ -9,7 +9,6 @@
 # 限制：訊號存在記憶體，後端只能跑一個程序（Render 免費方案本來就是一個）。
 # ======================================================================
 import asyncio
-import itertools
 import logging
 import os
 import time
@@ -26,12 +25,12 @@ from mcp_servers.security import actor_from_meta, student_of, teacher_subjects
 router = APIRouter()
 log = logging.getLogger(__name__)
 
-KEEP_SECONDS = 30      # 訊號只留 30 秒：剛進教室的人收得到對方剛剛送的，不會收到很久以前的舊連線
+KEEP_SECONDS = 30      # 訊號只留 30 秒（對方連線慢、輪詢剛好斷一下時還收得到）
 MAX_PER_ROOM = 300
 WAIT_SECONDS = 20      # 長輪詢最多等多久（Cloudflare、Render 都不會在這之前切斷）
 AUTH_CACHE_SECONDS = 300
 
-_seq = itertools.count(1)
+_last_seq = 0
 _rooms: dict[str, deque] = {}            # room → deque[(seq, time, sender, msg)]
 _waiters: dict[str, asyncio.Condition] = {}
 _auth_ok: dict[tuple, float] = {}        # (身分, room) → 驗過的時間
@@ -84,7 +83,9 @@ async def send(room: str, req: SignalReq):
         raise HTTPException(400, "沒有訊號內容")
     q = _rooms.setdefault(room, deque())
     _prune(q)
-    seq = next(_seq)
+    global _last_seq
+    _last_seq += 1
+    seq = _last_seq
     q.append((seq, time.time(), req.sender, req.msg))
     cond = _cond(room)
     async with cond:
@@ -94,9 +95,11 @@ async def send(room: str, req: SignalReq):
 
 @router.post("/{room}/poll")
 async def poll(room: str, req: SignalReq):
-    """收對方送的訊號（seq 比 after 新、不是自己送的）。沒有新的就等最多 20 秒。
-    after=0：剛進教室，只拿最近 30 秒內的。回傳的 seq 下次當 after 帶回來。"""
+    """收對方送的訊號（seq 比 after 新、不是自己送的）。沒有新的就等最多 20 秒。回傳的 seq 下次當 after 帶回來。
+    after<0：剛進教室，馬上回目前的 seq、不給舊訊號（之前那次連線的 offer、離開、下課會讓新連線一直重來）。"""
     _authorize(req.meta, room)
+    if req.after < 0:
+        return {"msgs": [], "seq": _last_seq}
     deadline = time.monotonic() + WAIT_SECONDS
     cond = _cond(room)
     while True:

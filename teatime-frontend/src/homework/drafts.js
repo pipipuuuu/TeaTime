@@ -42,6 +42,8 @@ export const DRAFT_STATUS = {
  * 沒寫教學重點就不出題（AI 會亂猜重點），草稿標成 needFocus 讓老師補寫。
  */
 export async function createDraftAfterClass({ studentId, studentName, sessionId, classId, subject, focus, materialId, materialTitle, materialText }) {
+    // 同一堂課只出一份（下課按了好幾次、或重新整理後又按一次，都不會多出一樣的草稿）
+    if (sessionId && read().some(x => x.sessionId === sessionId)) return;
     const d = {
         id: 'd' + Date.now(), studentId, studentName, sessionId, classId, createdAt: Date.now(),
         subject, focus: (focus || '').trim(), materialId: materialId || null, fileName: materialTitle || '',

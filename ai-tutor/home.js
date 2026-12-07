@@ -133,7 +133,8 @@
   }
 
   // 【第 10 週 P59 平行】4 個工具一起呼叫；【第 12 週 P32 優雅降級】有的失敗也不影響其他的
-  async function loadData(user) {
+  let lastSig = "";
+  async function loadData(user, quiet = false) {
     const key = user.account;
     data = { ...data, key, loading: true };
     window.starStudentId = null; // 換帳號時先清掉，讀到成效後再設定（作業只顯示發給自己的）
@@ -152,7 +153,7 @@
     const online = inv.status === "fulfilled";
     const demo = !online && user.guest ? OFFLINE_DEMO : null;
     data = {
-      key, loading: false, online,
+      key, loading: false, online, loadedAt: Date.now(),
       classes: cal.status === "fulfilled" ? cal.value.classes.map(toClass) : demo?.classes || [],
       perf: perf.status === "fulfilled" ? toPerf(perf.value) : demo?.perf || null,
       invites: online ? inv.value.invites : [],
@@ -160,7 +161,11 @@
       exams: exam.status === "fulfilled" ? exam.value : null, // 學校段考、模考（老師登記的）
     };
     if (hw.status === "fulfilled") syncHomework(user, hw.value);
-    render();
+    // 背景重新讀（切回視窗、每分鐘）時，內容沒變就不重畫：重畫會把正要按的按鈕換掉，按了沒反應、畫面也會閃
+    const sig = JSON.stringify([data.classes, data.perf, data.invites, data.teachers, data.exams]);
+    const same = quiet && sig === lastSig;
+    lastSig = sig;
+    if (!same) render();
     notifyNewClasses();
   }
 
@@ -212,6 +217,13 @@
     try { await mcp(user, "calendar", "mark_classes_seen", { class_ids: ids }); } catch { /* 下次打開還會再出現，不影響使用 */ }
   }
   const reload = () => { data.key = null; render(); };
+  // 在背景重新讀課表（不先清空畫面）：上課中、剛讀過（15 秒內）、正在讀就不讀
+  function softReload() {
+    const u = store.get(K_USER, null);
+    if (!u || !(u.guest || u.profileOk) || data.loading || data.key !== u.account) return;
+    if (document.querySelector(".st-room") || Date.now() - (data.loadedAt || 0) < 15e3) return;
+    loadData(u, true);
+  }
   const myClasses = () => [...data.classes].sort((a, b) => a.start - b.start);
 
   // 作業交卷時（index.html 的 submitHomework 會發這個事件），把分數和錯的觀念寫回 records server
@@ -417,7 +429,7 @@
   .st-room .vid.tile canvas{display:none}
   /* 老師關了鏡頭：不要停在關掉前的最後一個畫面 */
   .st-room .vid.camoff video.remote{visibility:hidden}
-  .st-room .vid.camoff::after{content:"老師關閉了鏡頭";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#2b2a30;color:rgba(255,255,255,.75);font-size:14px;border-radius:12px}
+  .st-room .vid.camoff::after{content:"老師沒有開鏡頭";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#2b2a30;color:rgba(255,255,255,.75);font-size:14px;border-radius:12px}
   .st-room .self{position:absolute;right:22px;bottom:22px;width:min(32vw,200px);aspect-ratio:4/3;border-radius:12px;background:#000;object-fit:cover;border:2px solid rgba(255,255,255,.3)}
   .st-room .rmbody{flex:1;min-height:0;display:flex}
   .st-room .rmbody .stage{min-width:0}
@@ -454,6 +466,13 @@
   .st-room footer .icon svg{width:22px;height:22px}
   .st-room footer .icon[aria-pressed="true"] .off,.st-room footer .icon[aria-pressed="false"] .on{display:none}
   .st-room footer .leave{background:var(--accent)}
+  .st-room footer .hand{font-size:22px;line-height:1}
+  .st-room footer .hand[aria-pressed="true"]{background:#E5D298;animation:stHand 1.2s ease-in-out infinite}
+  .st-room footer button:disabled{opacity:.4}
+  @keyframes stHand{50%{transform:translateY(-3px)}}
+  .st-room .self{cursor:pointer;transition:width .2s}
+  .st-room .self.mini{width:min(16vw,72px)}
+  .st-room .self.off{opacity:.35}
   `;
 
   /* ======================= auth ======================= */
@@ -1118,14 +1137,27 @@
   function openSignal(room, user, onError) {
     const sender = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now();
     const path = encodeURIComponent(room);
-    let closed = false, after = 0;
+    // after=-1：先問目前排到第幾號，之後只收進教室之後老師送的（之前那次連線留下的舊 offer、離開、下課不收）。
+    // 問到之前先不送，老師回得快時才不會漏掉
+    let closed = false, after = -1, ready;
+    const started = new Promise((r) => { ready = r; });
     const ch = {
       onmessage: null,
-      postMessage(msg) { rtcPost(user, `${path}/send`, { sender, msg }).catch((e) => { if (!closed) onError?.(e); }); },
-      close() { closed = true; },
+      sender,
+      postMessage(msg) { started.then(() => rtcPost(user, `${path}/send`, { sender, msg })).catch((e) => { if (!closed) onError?.(e); }); },
+      close() { closed = true; ready(); },
     };
     (async () => {
       let fails = 0;
+      while (!closed && after < 0) {
+        try { after = (await rtcPost(user, `${path}/poll`, { sender, after: -1 })).seq; }
+        catch (e) {
+          if (e.status === 401 || e.status === 403) { closed = true; onError?.(e); }
+          else await new Promise((r) => setTimeout(r, Math.min(10000, 1000 * ++fails)));
+        }
+      }
+      ready();
+      fails = 0;
       while (!closed) {
         try {
           const r = await rtcPost(user, `${path}/poll`, { sender, after });
@@ -1158,11 +1190,13 @@
         <div class="board" id="rmBoard" hidden><div class="page" id="rmPage"><h3 id="rmTitle"></h3><pre id="rmText"></pre></div></div><canvas class="ink" id="rmInk" hidden></canvas>
         <canvas class="doccv" id="rmDoc" hidden></canvas><div class="docnote" id="rmDocNote" hidden></div>
         <div class="vid" id="rmVid" hidden><video class="remote" id="rmRemote" autoplay playsinline></video><canvas id="rmScreenInk"></canvas></div>
-        <video class="self" id="rmSelf" autoplay playsinline muted></video>
+        <video class="self" id="rmSelf" autoplay playsinline muted title="點一下縮小／放大自己的畫面"></video>
       </div><aside class="qcard" id="rmQuiz" hidden></aside></div>
       <footer>
         <button type="button" class="icon" id="rmCam" aria-pressed="true" aria-label="鏡頭" title="鏡頭"><span class="on">${CAM_ON_SVG}</span><span class="off">${CAM_OFF_SVG}</span></button>
         <button type="button" class="icon" id="rmMic" aria-pressed="false" aria-label="麥克風" title="麥克風"><span class="on">${MIC_ON_SVG}</span><span class="off">${MIC_OFF_SVG}</span></button>
+        <button type="button" class="icon hand" id="rmHand" aria-pressed="false" aria-label="舉手" title="舉手（老師那邊會看到）" disabled>✋</button>
+        <button type="button" id="rmRetry" hidden>重新連線</button>
         <button type="button" class="leave" id="rmLeave">離開</button>
       </footer>`;
     document.body.append(room);
@@ -1173,21 +1207,23 @@
     const ch = openSignal(cls.id, user, (e) => status(e.status === 403 ? "這不是你的課，進不了教室" : `連不上教室：${e.message}`));
     const ice = rtcIce(user);
     // cid：老師這次發起連線的編號，舊的那次的 ICE 不要用
-    let pc = null, local = null, pending = [], dc = null, ended = false, cid;
+    let pc = null, local = null, pending = [], dc = null, ended = false, cid, retryShow = 0;
     const dcSend = (m) => { if (dc?.readyState === "open") { dc.send(JSON.stringify(m)); return true; } return false; };
-    const send = (m) => ch.postMessage({ ...m, role: "student" });
+    // sid：這個視窗的 id，老師用它分辨「同一個視窗又說一次」和「重新整理後的新視窗」
+    const send = (m) => ch.postMessage({ ...m, role: "student", sid: ch.sender });
 
     const media = navigator.mediaDevices?.getUserMedia({ video: true, audio: true })
       .catch(() => navigator.mediaDevices.getUserMedia({ video: true }).catch(() => null))
       .then((s) => {
         local = s;
         if (s) { $r("rmSelf").srcObject = s; s.getAudioTracks().forEach((t) => { t.enabled = false; }); }
+        if (!s?.getVideoTracks().length) $r("rmSelf").hidden = true;
         else { $r("rmSelf").hidden = true; $r("rmCam").disabled = true; $r("rmMic").disabled = true; }
         return s;
       }) || Promise.resolve(null);
 
     function closePeer() {
-      pc?.close(); pc = null; pending = []; dc = null; quizLink(false);
+      pc?.close(); pc = null; pending = []; dc = null; quizLink(false); setHand(false); $r("rmHand").disabled = true;
       $r("rmVid").hidden = true; $r("rmBoard").hidden = true; $r("rmInk").hidden = true; $r("rmDoc").hidden = true; $r("rmDocNote").hidden = true; $r("rmWait").hidden = false;
       board.stage = null;
     }
@@ -1418,7 +1454,7 @@
 
     ch.onmessage = async ({ data }) => {
       if (data.role !== "teacher") return;
-      if (data.type === "join") { send({ type: "join" }); status("老師在教室裡"); }
+      if (data.type === "join") { send({ type: "join" }); status("老師在教室裡，連線中…"); }
       else if (data.type === "offer") {
         closePeer();
         cid = data.cid;
@@ -1431,11 +1467,21 @@
         pc.ontrack = (e) => { const v = $r("rmRemote"); v.srcObject = e.streams[0] || new MediaStream([e.track]); $r("rmVid").hidden = false; $r("rmWait").hidden = true; };
         pc.ondatachannel = (e) => {
           dc = e.channel;
-          dc.onmessage = (msg) => { let m; try { m = JSON.parse(msg.data); } catch { return; /* 格式不對就略過 */ } if (m.t === "quiz") onQuiz(m); else onBoard(m); };
-          dc.onclose = () => quizLink(false);
-          dc.onopen = () => quizLink(true);
+          dc.onmessage = (msg) => { let m; try { m = JSON.parse(msg.data); } catch { return; /* 格式不對就略過 */ } if (m.t === "quiz") onQuiz(m); else if (m.t === "hand") setHand(!!m.up); else onBoard(m); };
+          dc.onclose = () => { quizLink(false); $r("rmHand").disabled = true; };
+          dc.onopen = () => { quizLink(true); $r("rmHand").disabled = false; sendCam(); };
         };
-        pc.onconnectionstatechange = () => { if (pc) status({ connected: "已連線", connecting: "連線中…", disconnected: "連線中斷", failed: "連線失敗" }[pc.connectionState] || ""); };
+        const me = pc;
+        pc.onconnectionstatechange = () => {
+          if (pc !== me) return;
+          const st = me.connectionState;
+          status({ connected: "已連線", connecting: "連線中…", disconnected: "連線不穩，等一下…", failed: "連線失敗" }[st] || "");
+          // 斷掉超過 6 秒、或失敗了：出現「重新連線」（老師那邊也會自動重連）
+          clearTimeout(retryShow);
+          if (st === "connected") $r("rmRetry").hidden = true;
+          else if (st === "failed") $r("rmRetry").hidden = false;
+          else if (st === "disconnected") retryShow = setTimeout(() => { if (pc === me) $r("rmRetry").hidden = false; }, 6000);
+        };
         local?.getTracks().forEach((t) => pc.addTrack(t, local));
         await pc.setRemoteDescription(data.sdp);
         for (const c of pending.splice(0)) await pc.addIceCandidate(c).catch(() => {});
@@ -1459,12 +1505,51 @@
     send({ type: "join", name: user.name });
     status("等老師開始上課");
 
+    // ---- 上課時方便用的：舉手、重新連線、縮小自己的畫面、螢幕不要自己變暗 ----
+    function setHand(up) {
+      const b = $r("rmHand");
+      b.setAttribute("aria-pressed", String(up));
+      b.title = up ? "手放下" : "舉手（老師那邊會看到）";
+    }
+    $r("rmHand").addEventListener("click", (e) => {
+      const up = e.currentTarget.getAttribute("aria-pressed") !== "true";
+      if (dcSend({ t: "hand", up })) setHand(up);
+    });
+    $r("rmRetry").addEventListener("click", () => {
+      $r("rmRetry").hidden = true;
+      status("重新連線中…");
+      send({ type: "join", retry: true });
+    });
+    $r("rmSelf").addEventListener("click", (e) => e.currentTarget.classList.toggle("mini"));
+    const sendCam = () => dcSend({ t: "cam", on: !!local?.getVideoTracks().some((t) => t.enabled && t.readyState === "live") });
+    let wake = null;
+    const keepAwake = async () => { try { if (document.visibilityState === "visible" && !wake) { wake = await navigator.wakeLock?.request("screen"); wake?.addEventListener("release", () => { wake = null; }); } } catch { /* 不支援就算了 */ } };
+    keepAwake();
+    // 切到別的 APP 再回來：影片可能被暫停（一片黑）、手機可能把鏡頭收走了，接著播、重新開鏡頭
+    async function onVisible() {
+      if (document.visibilityState !== "visible" || left) return;
+      keepAwake();
+      room.querySelectorAll("video").forEach((v) => { if (v.srcObject && v.paused) v.play().catch(() => {}); });
+      const old = local?.getVideoTracks()[0];
+      if (!old || old.readyState !== "ended") return;
+      try {
+        const fresh = (await navigator.mediaDevices.getUserMedia({ video: true })).getVideoTracks()[0];
+        fresh.enabled = old.enabled;
+        local.removeTrack(old); local.addTrack(fresh);
+        pc?.getSenders().find((x) => x.track === old || x.track?.kind === "video")?.replaceTrack(fresh);
+        $r("rmSelf").srcObject = local;
+        sendCam();
+      } catch { /* 拿不回鏡頭：至少聲音和板面還在 */ }
+    }
+    document.addEventListener("visibilitychange", onVisible);
+
     const toggle = (btn, kind) => {
       const tracks = kind === "video" ? local?.getVideoTracks() : local?.getAudioTracks();
       if (!tracks?.length) return;
       const on = !tracks[0].enabled;
       tracks.forEach((t) => { t.enabled = on; });
       btn.setAttribute("aria-pressed", String(on));
+      if (kind === "video") { sendCam(); $r("rmSelf").classList.toggle("off", !on); }
     };
     $r("rmCam").addEventListener("click", (e) => toggle(e.currentTarget, "video"));
     $r("rmMic").addEventListener("click", (e) => toggle(e.currentTarget, "audio"));
@@ -1474,6 +1559,9 @@
       left = true;
       send({ type: "leave" });
       ch.close(); closePeer(); ro.disconnect();
+      clearTimeout(retryShow);
+      document.removeEventListener("visibilitychange", onVisible);
+      wake?.release().catch(() => {}); wake = null;
       local?.getTracks().forEach((t) => t.stop());
       room.remove();
       document.body.style.overflow = "";
@@ -1500,13 +1588,12 @@
     document.head.append(style);
     document.addEventListener("click", () => { const m = document.getElementById("stMenu"); if (m) m.hidden = true; });
     // 切回 APP 時重新讀一次（老師可能剛寄了邀請、排了課）
-    window.addEventListener("focus", () => { if (store.get(K_USER, null)) reload(); });
+    window.addEventListener("focus", softReload);
     // APP 開著時每分鐘看一次有沒有新排的課（上課中、首頁沒顯示時不打擾）
     setInterval(() => {
       const home = document.getElementById("v-home");
-      if (document.visibilityState !== "visible" || (home && home.hidden) || document.querySelector(".st-room")) return;
-      const u = store.get(K_USER, null);  // 第一次登入填資料時不要重畫（會清掉正在打的字）
-      if (u && (u.guest || u.profileOk) && !data.loading) reload();
+      if (document.visibilityState !== "visible" || (home && home.hidden)) return;
+      softReload(); // 第一次登入填資料時、上課中不會重讀
     }, 60e3);
     // 從星星助教回到首頁時，重新整理作業完成狀況
     const home = document.getElementById("v-home");

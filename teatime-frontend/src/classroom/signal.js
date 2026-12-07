@@ -32,16 +32,29 @@ export async function iceServers() {
 export function openSignal(room, { onError } = {}) {
     const sender = crypto.randomUUID();
     const path = encodeURIComponent(room);
-    let closed = false, after = 0;
+    // after=-1：先問目前排到第幾號，之後只收「進教室之後」對方送的（不收之前那次連線留下的舊訊號）。
+    // 問到之前先不送：對方回得快時才不會在我們開始收之前就送到、漏掉
+    let closed = false, after = -1, ready;
+    const started = new Promise(r => { ready = r; });
     const ch = {
         onmessage: null,
+        sender,
         postMessage(msg) {
-            post(`${path}/send`, { sender, msg }).catch(e => { if (!closed) onError?.(e); });
+            started.then(() => post(`${path}/send`, { sender, msg })).catch(e => { if (!closed) onError?.(e); });
         },
-        close() { closed = true; },
+        close() { closed = true; ready(); },
     };
     (async () => {
         let fails = 0;
+        while (!closed && after < 0) {
+            try { after = (await post(`${path}/poll`, { sender, after: -1 })).seq; }
+            catch (e) {
+                if (e.status === 401 || e.status === 403) { closed = true; onError?.(e); }
+                else await new Promise(r => setTimeout(r, Math.min(10000, 1000 * ++fails)));
+            }
+        }
+        ready();
+        fails = 0;
         while (!closed) {
             try {
                 const r = await post(`${path}/poll`, { sender, after });

@@ -84,6 +84,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     const [remoteStream, setRemoteStream] = useState(null);
     const [peerState, setPeerState] = useState('waiting');
     const [dcOpen, setDcOpen] = useState(false); // 和學生的資料通道（板面、隨堂練習）通了沒
+    const [studentCam, setStudentCam] = useState(true); // 學生有沒有開鏡頭（關的時候不要顯示黑畫面）
+    const [hand, setHand] = useState(false);            // 學生舉手
 
     // ---- 隨堂練習 ----
     const [practiceOpen, setPracticeOpen] = useState(false);
@@ -127,7 +129,10 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             t.sender.replaceTrack(outRef.current[t.receiver.track.kind] || null).catch(() => {});
         }
     }, []);
+    const sendingVideo = !!outRef.current.video;
     useEffect(() => { syncTracks(); }, [camStream, screenStream, stage, micStream, syncTracks]);
+    // 告訴學生老師現在有沒有畫面（沒開鏡頭時學生那邊顯示「老師沒有開鏡頭」，不是一片黑）
+    useEffect(() => { boardSend({ t: 'cam', on: sendingVideo }); }, [sendingVideo, dcOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // 等學生從星星助教 APP 加入；學生一加入就由老師這邊發起連線
     const room = classId || studentId;
@@ -136,10 +141,16 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
         const send = (m) => ch.postMessage({ ...m, role: 'teacher' });
         const ice = iceServers();
         // 每次發起連線編一個號碼（cid）：學生回的 answer／ICE 不是這一次的就不理（兩邊差不多同時進教室時會發起兩次）
-        let pending = [], cid = 0;
-        const closePeer = () => { pcRef.current?.close(); pcRef.current = null; pending = []; setRemoteStream(null); setDcOpen(false); };
-        const call = async () => {
+        // peer：這次連的是學生的哪個視窗；同一個視窗又說一次「我進來了」（兩邊同時進教室）不用重連，免得畫面一直閃
+        let pending = [], cid = 0, peer = null, retries = 0, retryTimer = 0;
+        const closePeer = () => {
+            clearTimeout(retryTimer);
+            pcRef.current?.close(); pcRef.current = null; pending = []; peer = null;
+            setRemoteStream(null); setDcOpen(false); setStudentCam(true); setHand(false);
+        };
+        const call = async (who = null) => {
             closePeer();
+            peer = who;
             const my = ++cid;
             const iceList = await ice;
             if (my !== cid) return; // 等的時候學生又加入一次：用新的那次
@@ -151,12 +162,27 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             dcRef.current = dc;
             dc.onopen = () => { setDcOpen(true); sendBoardStateRef.current(); practiceApi.current?.resend(); };
             dc.onclose = () => { if (dcRef.current === dc) setDcOpen(false); };
-            // 學生傳回來的：隨堂練習的答案
-            dc.onmessage = (e) => { try { practiceApi.current?.onMessage(JSON.parse(e.data)); } catch { /* 看不懂的訊息 */ } };
+            // 學生傳回來的：鏡頭開關、舉手，其他是隨堂練習的答案
+            dc.onmessage = (e) => {
+                let m;
+                try { m = JSON.parse(e.data); } catch { return; /* 看不懂的訊息 */ }
+                if (m.t === 'cam') setStudentCam(!!m.on);
+                else if (m.t === 'hand') setHand(!!m.up);
+                else practiceApi.current?.onMessage(m);
+            };
             syncTracks();
             pc.onicecandidate = (e) => { if (e.candidate) send({ type: 'ice', cid: my, candidate: e.candidate.toJSON() }); };
             pc.ontrack = (e) => setRemoteStream(e.streams[0] || new MediaStream([e.track]));
-            pc.onconnectionstatechange = () => setPeerState(pc.connectionState);
+            pc.onconnectionstatechange = () => {
+                if (pcRef.current !== pc) return;
+                setPeerState(pc.connectionState);
+                if (pc.connectionState === 'connected') retries = 0;
+                // 連線失敗（網路切換、對方網路卡住）：自動重連，最多 3 次；之後學生可以按「重新連線」
+                if (pc.connectionState === 'failed' && retries < 3) {
+                    retries += 1;
+                    retryTimer = setTimeout(() => { if (pcRef.current === pc) call(peer); }, 1000 * retries);
+                }
+            };
             setPeerState('connecting');
             const offer = await pc.createOffer();
             await pc.setLocalDescription(offer);
@@ -166,7 +192,12 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
         ch.onmessage = async ({ data }) => {
             if (data.role !== 'student') return;
             const pc = pcRef.current;
-            if (data.type === 'join') call();
+            if (data.type === 'join') {
+                const live = pc && ['new', 'connecting', 'connected'].includes(pc.connectionState);
+                if (!data.retry && live && data.sid && data.sid === peer) return; // 同一個視窗說第二次：這次連線還在進行
+                retries = 0;
+                call(data.sid || null);
+            }
             else if (data.cid !== undefined && data.cid !== cid) return; // 舊的那次連線回來的
             else if (data.type === 'answer' && pc) {
                 if (pc.signalingState !== 'have-local-offer') return;
@@ -175,13 +206,26 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             } else if (data.type === 'ice' && pc) {
                 if (pc.remoteDescription) await pc.addIceCandidate(data.candidate).catch(() => {});
                 else pending.push(data.candidate);
-            } else if (data.type === 'leave') { closePeer(); setPeerState('left'); }
+            } else if (data.type === 'leave') {
+                if (data.sid && peer && data.sid !== peer) return; // 學生舊的視窗（重新整理前那個）離開：不影響新的連線
+                closePeer(); setPeerState('left');
+            }
         };
         send({ type: 'join' });
         // 按「下課」傳 end：學生那邊會關掉教室、回首頁重新讀課表（重疊的下一堂課才進得去）；其他離開傳 leave
         hangUpRef.current = (type = 'leave') => { send({ type }); closePeer(); };
         return () => { send({ type: 'leave' }); ch.close(); closePeer(); };
     }, [room, syncTracks]);
+    // 切到別的視窗、手機切到別的 APP 再回來時，瀏覽器可能把影片暫停（看起來一片黑）：回來時接著播
+    useEffect(() => {
+        const resume = () => {
+            if (document.visibilityState !== 'visible') return;
+            document.querySelectorAll('video').forEach(v => { if (v.srcObject && v.paused) v.play().catch(() => {}); });
+        };
+        document.addEventListener('visibilitychange', resume);
+        window.addEventListener('focus', resume);
+        return () => { document.removeEventListener('visibilitychange', resume); window.removeEventListener('focus', resume); };
+    }, []);
     // 學生的畫面可能在視訊欄或小窗：每次掛上去都接上同一個串流
     const remoteVideoRef = useCallback((el) => { if (el && el.srcObject !== remoteStream) el.srcObject = remoteStream; }, [remoteStream]);
 
@@ -446,43 +490,65 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
         Object.values(streamsRef.current).forEach(s => s?.getTracks().forEach(t => t.stop()));
     }, []);
 
-    const shareScreen = async () => {
+    // 開鏡頭、分享畫面要等瀏覽器的權限視窗：等的時候再按一次不要再開一個（多開的會一直留著，下課也關不掉）
+    const [busy, setBusy] = useState(null);
+    const busyRef = useRef(null);
+    const once = (name, fn) => async () => {
+        if (busyRef.current) return;
+        busyRef.current = name; setBusy(name);
+        try { await fn(); } finally { busyRef.current = null; setBusy(null); }
+    };
+    const stopStream = (s) => s?.getTracks().forEach(t => t.stop());
+
+    // 分享畫面：還在分享時按＝切回分享的畫面；正在看分享的畫面時按＝停止分享
+    const shareScreen = once('screen', async () => {
+        const cur = streamsRef.current.screenStream;
+        if (cur?.getVideoTracks()[0]?.readyState === 'live') {
+            if (stage !== 'screen') { setStage('screen'); return; }
+            stopStream(cur); setScreenStream(null); setStage('material'); return;
+        }
         try {
             const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
-            s.getVideoTracks()[0].addEventListener('ended', () => { setScreenStream(null); setStage('material'); });
+            s.getVideoTracks()[0].addEventListener('ended', () => {
+                setScreenStream(x => (x === s ? null : x));
+                if (streamsRef.current.screenStream === s) setStage('material');
+            });
+            stopStream(streamsRef.current.screenStream);
             setScreenStream(s);
             setStage('screen');
         } catch {
             setError({ message: '沒有開始分享畫面（被取消或瀏覽器不支援）' });
         }
-    };
+    });
 
-    const toggleCam = async () => {
-        if (camStream) { camStream.getTracks().forEach(t => t.stop()); setCamStream(null); return; }
+    const toggleCam = once('cam', async () => {
+        const cur = streamsRef.current.camStream;
+        if (cur) { stopStream(cur); setCamStream(null); return; }
         try {
             setCamStream(await navigator.mediaDevices.getUserMedia({ video: true, audio: false }));
         } catch {
             setError({ message: '無法開啟鏡頭，請確認瀏覽器權限' });
         }
-    };
+    });
 
-    const toggleMic = async () => {
-        if (micStream) { micStream.getTracks().forEach(t => t.stop()); setMicStream(null); return; }
+    const toggleMic = once('mic', async () => {
+        const cur = streamsRef.current.micStream;
+        if (cur) { stopStream(cur); setMicStream(null); return; }
         try {
             setMicStream(await navigator.mediaDevices.getUserMedia({ audio: true }));
         } catch {
             setError({ message: '無法開啟麥克風，請確認瀏覽器權限' });
         }
-    };
+    });
 
-    const endClass = async () => {
+    // 下課：後端剛睡醒時要等幾秒，等的時候按鈕會顯示「下課中…」，再按也不會送第二次（以前會出好幾份一樣的課後複習）
+    const endClass = once('end', async () => {
         try {
             await practiceApi.current?.save().catch(() => {}); // 隨堂練習還沒存的，下課時存進學習紀錄
             const r = await callTool('records', 'end_class_session', { session_id: session.id, note });
             hangUpRef.current('end');
-            screenStream?.getTracks().forEach(t => t.stop());
-            camStream?.getTracks().forEach(t => t.stop());
-            micStream?.getTracks().forEach(t => t.stop());
+            Object.values(streamsRef.current).forEach(stopStream);
+            setScreenStream(null); setCamStream(null); setMicStream(null);
             setSummary({ ...r, draftFocus: note.trim() });
             // 下課就在背景出課後複習草稿（不用等），老師之後在「管理學生 → 課後作業」檢查再發布
             const id = material?.material_id || matId;
@@ -493,7 +559,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                 focus: note, materialId: id, materialTitle: material?.title || meta?.title, materialText: material?.text,
             });
         } catch (e) { setError(e); }
-    };
+    });
 
     // 打開隨堂練習時才讀詳解版（只在老師的瀏覽器，不傳給學生）
     const keyId = prep?.keyMaterialId || null;
@@ -560,6 +626,10 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                     <button onClick={onExit} className="p-1 rounded hover:bg-white/10"><ArrowLeft className="w-4 h-4" /></button>
                     <span className="font-sans text-sm truncate">與 {studentName} 上課中</span>
                     <span className="font-mono text-xs bg-[#BA8781] rounded px-1.5 py-0.5">● {mm}:{ss}</span>
+                    {hand && (
+                        <button onClick={() => { setHand(false); boardSend({ t: 'hand', up: false }); }} title="按一下把學生的手放下"
+                                className="flex-shrink-0 text-xs font-sans bg-[#E5D298] text-[#5D5963] rounded-full px-2.5 py-0.5 animate-pulse">✋ {studentName} 舉手了</button>
+                    )}
                 </div>
                 <div className="flex items-center gap-2 min-w-0">
                 {material && (
@@ -655,6 +725,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                                 className="hidden md:flex absolute top-3 right-3 w-40 aspect-video rounded-lg overflow-hidden bg-black/70 shadow-lg ring-1 ring-white/20 items-center justify-center">
                             {remoteStream ? <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
                                           : <User className="w-5 h-5 text-white/40" />}
+                            {remoteStream && !studentCam && <CamOff text="學生關了鏡頭" />}
                             <span className="absolute bottom-0.5 left-1.5 text-[10px] font-sans text-white/80">{studentName}</span>
                         </button>
                     )}
@@ -674,9 +745,10 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                         <span className="absolute bottom-1 left-2 text-[11px] font-sans text-white/80">老師（你）</span>
                     </div>
                     <div className="flex-1 md:flex-none aspect-video rounded-xl bg-black/40 overflow-hidden relative flex flex-col items-center justify-center text-center p-2">
-                        {remoteStream ? (
+                        {remoteStream ? (<>
                             <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
-                        ) : (
+                            {!studentCam && <CamOff text={`${studentName} 關了鏡頭（聲音還聽得到）`} />}
+                        </>) : (
                             <>
                                 <User className="w-6 h-6 text-white/40" />
                                 <span className="text-[11px] font-sans text-white/50 mt-1">
@@ -697,7 +769,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             <div className="h-16 flex items-center border-t border-white/10 flex-shrink-0 overflow-x-auto">
               <div className="flex items-center gap-3 px-3 mx-auto flex-shrink-0">
                 <CtrlBtn active={stage === 'material'} onClick={() => setStage('material')} icon={BookOpen} label="教材" />
-                <CtrlBtn active={stage === 'screen'} onClick={shareScreen} icon={MonitorUp} label="分享畫面" />
+                <CtrlBtn active={stage === 'screen'} onClick={shareScreen} icon={MonitorUp} busy={busy === 'screen'}
+                         label={stage === 'screen' && screenStream ? '停止分享' : '分享畫面'} />
                 <CtrlBtn active={practiceOpen} onClick={() => setPracticeOpen(v => !v)} icon={ClipboardCheck} label="隨堂練習" />
                 <CtrlBtn active={pen} onClick={() => setPen(v => !v)} icon={Pencil} label="畫筆" />
                 {pen && (
@@ -713,11 +786,13 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                                 className="h-7 px-2 rounded-full flex items-center gap-1 text-xs hover:bg-white/20"><Trash2 className="w-4 h-4" />全部刪除</button>
                     </div>
                 )}
-                <CtrlBtn active={!!camStream} onClick={toggleCam} icon={camStream ? Camera : CameraOff} label="鏡頭" />
-                <CtrlBtn active={!!micStream} onClick={toggleMic} icon={micStream ? Mic : MicOff} label="麥克風" />
+                <CtrlBtn active={!!camStream} onClick={toggleCam} icon={camStream ? Camera : CameraOff} label="鏡頭" busy={busy === 'cam'} />
+                <CtrlBtn active={!!micStream} onClick={toggleMic} icon={micStream ? Mic : MicOff} label="麥克風" busy={busy === 'mic'} />
                 {ending ? (
                     <div className="flex gap-2">
-                        <Btn variant="pink" onClick={endClass} disabled={!session}>確定下課</Btn>
+                        <Btn variant="pink" onClick={endClass} disabled={!session || busy === 'end'}>
+                            {busy === 'end' ? <><Loader2 className="w-4 h-4 animate-spin" />下課中…</> : '確定下課'}
+                        </Btn>
                         <Btn variant="ghost" onClick={() => setEnding(false)}>繼續上課</Btn>
                     </div>
                 ) : (
@@ -733,6 +808,12 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             )}
         </div>
     );
+}
+
+// 學生關鏡頭時蓋在影片上（不然只看到黑畫面，會以為壞掉）
+function CamOff({ text }) {
+    return <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[#2b2a30] text-[11px] font-sans text-white/70 text-center px-2">
+        <CameraOff className="w-5 h-5 text-white/40" />{text}</div>;
 }
 
 // 教材還沒顯示時，主畫面說明現在的狀況
@@ -763,10 +844,11 @@ function MaterialPlaceholder({ state, hasMaterials, loadingList, onLoad, noMater
     return <span className="text-white/50 text-sm font-sans">{hasMaterials ? '請在右上角選擇教材' : '教材庫還沒有教材，請先到「教材庫」上傳或從 Google 雲端匯入'}</span>;
 }
 
-function CtrlBtn({ active, onClick, icon: Icon, label }) {
+function CtrlBtn({ active, onClick, icon: Icon, label, busy = false }) {
     return (
-        <button onClick={onClick} className="flex flex-col items-center text-[11px] font-sans">
-            <span className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${active ? 'bg-[#8299A8]' : 'bg-white/10 hover:bg-white/20'}`}><Icon className="w-4 h-4" /></span>
+        <button onClick={onClick} disabled={busy} className="flex flex-col items-center text-[11px] font-sans disabled:opacity-60">
+            <span className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${active ? 'bg-[#8299A8]' : 'bg-white/10 hover:bg-white/20'}`}>
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Icon className="w-4 h-4" />}</span>
             {label}
         </button>
     );
