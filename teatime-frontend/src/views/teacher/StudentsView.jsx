@@ -786,6 +786,9 @@ function AiAnalysisBlock({ s }) {
     );
 }
 
+// 課後作業、學生訊息兩張卡片一樣高（固定高度，內容多就捲動）
+const CARD_H = 'h-[19rem]';
+
 // 課後作業：這位學生的作業（存在後端，records/list_assignments；學生在星星助教交卷後，切回這個視窗就會更新）
 // 卡片：課後作業
 function HomeworkCard({ s }) {
@@ -802,12 +805,14 @@ function HomeworkCard({ s }) {
     }, []);
     const now = Date.now();
     const hw = useAssignments(s.id);
-    const list = hw.list.slice(0, 5).map(a => ({ a, sub: submissionOf(a.id), status: statusOf(a, now) }));
+    const list = hw.list.map(a => ({ a, sub: submissionOf(a.id), status: statusOf(a, now) }));
     const drafts = draftsOf(s.id);
     return (
-        <div className="morandi-card p-5">
+        // 固定高度：大約放得下 3 筆，更多的捲動看（和右邊的學生訊息一樣高）
+        <div className={`morandi-card p-5 flex flex-col ${CARD_H}`}>
             <CardTitle right={<Btn className="!py-1.5 text-xs" onClick={() => { setNotice(''); setOpen({ type: 'new' }); }}><Plus className="w-3.5 h-3.5" />發布新作業</Btn>}>課後作業</CardTitle>
-            {notice && <div className="text-sm font-sans rounded-lg px-3 py-2 mb-3 bg-[#9CB39E]/10 border border-[#9CB39E]/40 text-[#5D5963]">{notice}</div>}
+            {notice && <div className="text-sm font-sans rounded-lg px-3 py-2 mb-3 bg-[#9CB39E]/10 border border-[#9CB39E]/40 text-[#5D5963] flex-shrink-0">{notice}</div>}
+            <div className="flex-1 min-h-0 overflow-y-auto pr-1">
             {drafts.length > 0 && (
                 <div className="mb-3 space-y-2">
                     <div className="text-xs font-sans text-[#8299A8]">待確認的課後複習（下課後系統自動出的，檢查過才會發給 {s.name}）</div>
@@ -855,8 +860,9 @@ function HomeworkCard({ s }) {
                     ))}
                 </ul>
             )}
+            </div>
             {list.length > 0 && (
-                <div className="flex justify-end mt-3">
+                <div className="flex justify-end mt-3 flex-shrink-0">
                     <button onClick={() => setOpen({ type: 'history' })} className="text-xs font-sans text-[#8299A8] hover:underline">看全部發布紀錄</button>
                 </div>
             )}
@@ -886,7 +892,7 @@ function StudentMessagesCard({ s }) {
     const batches = res.data?.batches || [];
     const when = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}（${'日一二三四五六'[d.getDay()]}）${fmtTime(iso)}`; };
     return (
-        <div className="morandi-card p-5 flex flex-col">
+        <div className={`morandi-card p-5 flex flex-col ${CARD_H}`}>
             <CardTitle right={<ToolBadge server="records" tool="list_student_questions" />}>學生訊息</CardTitle>
             <ErrorBox error={res.error} />
             {res.loading && !res.data ? <Loading /> : batches.length === 0 ? (
@@ -894,7 +900,7 @@ function StudentMessagesCard({ s }) {
                     {s.name} 在星星助教記下「下堂課要問的」問題，會在上課前一天一起傳到這裡。
                 </div>
             ) : (
-                <div className="space-y-4 max-h-80 overflow-y-auto pr-1">
+                <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                     {batches.map(b => (
                         <div key={b.classId}>
                             <div className="flex items-center gap-2 text-xs font-sans text-[#8299A8] mb-2">
@@ -922,7 +928,6 @@ function ProgressCard({ s, studentId }) {
     const perf = useTool('records', 'get_student_performance', { student_id: studentId });
     const practice = useTool('questions', 'recommend_practice', { student_id: studentId, count: 3 });
     const p = perf.data;
-    const trend = TREND[p?.trend || 'unknown'];
 
     return (
         <div className="morandi-card p-5">
@@ -930,41 +935,21 @@ function ProgressCard({ s, studentId }) {
             <AiAnalysisBlock s={s} />
             <ErrorBox error={perf.error} />
             {perf.loading && !p ? <Loading /> : (
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    <div>
-                    <div className="flex items-end gap-3 mb-4">
-                        <div className="text-4xl font-bold text-[#5D5963]">{p?.average ?? '—'}</div>
-                        <div className="pb-1">
-                            <div className="flex items-center gap-1 text-sm font-sans" style={{ color: trend.color }}><trend.icon className="w-4 h-4" />{trend.text}</div>
-                            {p?._meta && <div className="text-[11px] font-sans text-[#B3B0A6]">平均分數・可信度 {Math.round(p._meta.confidence * 100)}%（{p._meta.sample_size ?? 0} 筆紀錄）</div>}
-                        </div>
-                    </div>
-
-                    <div className="text-xs font-sans text-[#8299A8] mb-1.5">最常錯的觀念</div>
-                    {(p?.weakTopics || []).length === 0 ? <div className="text-sm text-[#B3B0A6] font-sans mb-4">沒有錯題紀錄</div> : (
-                        <div className="flex flex-wrap gap-1.5 mb-4">
-                            {p.weakTopics.slice(0, 5).map(w => (
-                                <span key={w.topic} className="text-xs font-sans bg-[#BA8781]/10 text-[#BA8781] border border-[#BA8781]/30 rounded-full px-2 py-0.5">{w.topic} ×{w.count}</span>
-                            ))}
-                        </div>
-                    )}
-
-                    </div>
-                    <div>
-                    <div className="text-xs font-sans text-[#8299A8] mb-1.5">作業成績</div>
-                    <div className="space-y-2 mb-4">
-                        {(p?.history || []).slice(-6).reverse().map((h, i) => (
-                            <div key={i} className="grid grid-cols-[72px_1fr_32px] sm:grid-cols-[72px_120px_1fr_32px] items-center gap-2 text-xs font-sans">
-                                <span className="text-[#B3B0A6]">{fmtDate(h.date)}</span>
-                                <span className="text-[#5D5963] hidden sm:block truncate">{h.subject}・{h.unit}</span>
-                                <ScoreBar score={h.score} />
-                                <span className="text-right font-medium text-[#5D5963]">{h.score}</span>
-                            </div>
+                <>
+                <div className="flex flex-wrap items-center gap-1.5 mb-4">
+                    <span className="text-xs font-sans text-[#8299A8] mr-1">最常錯的觀念</span>
+                    {(p?.weakTopics || []).length === 0 ? <span className="text-sm text-[#B3B0A6] font-sans">沒有錯題紀錄</span> :
+                        p.weakTopics.slice(0, 5).map(w => (
+                            <span key={w.topic} className="text-xs font-sans bg-[#BA8781]/10 text-[#BA8781] border border-[#BA8781]/30 rounded-full px-2 py-0.5">{w.topic} ×{w.count}</span>
                         ))}
-                        {(p?.history || []).length === 0 && <div className="text-sm text-[#B3B0A6] font-sans">還沒有作業紀錄</div>}
-                    </div>
-
-                    </div>
+                    {p?._meta && <span className="text-[11px] font-sans text-[#B3B0A6] ml-auto">可信度 {Math.round(p._meta.confidence * 100)}%（共 {p._meta.sample_size ?? 0} 筆紀錄）</span>}
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    {/* 成績分兩種分開算：上課的隨堂測驗、星星助教的課後作業 */}
+                    <ScoreKind title="隨堂測驗" empty="還沒有隨堂測驗紀錄" sum={p?.byKind?.quiz}
+                               rows={(p?.history || []).filter(h => h.kind === 'quiz')} />
+                    <ScoreKind title="星星助教課後作業" empty="還沒有課後作業紀錄" sum={p?.byKind?.homework}
+                               rows={(p?.history || []).filter(h => h.kind !== 'quiz')} />
                     <div>
                     <div className="text-xs font-sans text-[#8299A8] mb-1.5">建議下次練習</div>
                     <ErrorBox error={practice.error} />
@@ -981,7 +966,36 @@ function ProgressCard({ s, studentId }) {
                     )}
                     </div>
                 </div>
+                </>
             )}
+        </div>
+    );
+}
+
+// 一種成績（隨堂測驗或課後作業）：自己的平均、趨勢和最近幾次分數
+function ScoreKind({ title, empty, sum, rows }) {
+    const t = TREND[sum?.trend || 'unknown'];
+    return (
+        <div>
+            <div className="text-xs font-sans text-[#8299A8] mb-1.5">{title}</div>
+            <div className="flex items-end gap-3 mb-3">
+                <div className="text-4xl font-bold text-[#5D5963]">{sum?.average ?? '—'}</div>
+                <div className="pb-1">
+                    <div className="flex items-center gap-1 text-sm font-sans" style={{ color: t.color }}><t.icon className="w-4 h-4" />{t.text}</div>
+                    <div className="text-[11px] font-sans text-[#B3B0A6]">平均分數（{sum?.count ?? 0} 次）</div>
+                </div>
+            </div>
+            <div className="space-y-2">
+                {rows.slice(-5).reverse().map((h, i) => (
+                    <div key={i} className="grid grid-cols-[88px_1fr_32px] sm:grid-cols-[88px_90px_1fr_32px] items-center gap-2 text-xs font-sans">
+                        <span className="text-[#B3B0A6]">{fmtDate(h.date)}</span>
+                        <span className="text-[#5D5963] hidden sm:block truncate" title={`${h.subject}・${h.unit}`}>{h.subject}・{h.unit}</span>
+                        <ScoreBar score={h.score} />
+                        <span className="text-right font-medium text-[#5D5963]">{h.score}</span>
+                    </div>
+                ))}
+                {rows.length === 0 && <div className="text-sm text-[#B3B0A6] font-sans">{empty}</div>}
+            </div>
         </div>
     );
 }
