@@ -18,6 +18,8 @@ import { CurriculumPicker, CurriculumScope } from './CurriculumPicker.jsx';
 import { CORE_SUBJECTS, coreSubject } from '../src/subjects.js';
 import AiFirstPicker from '../src/AiFirstPicker.jsx';
 import { getAiFirst } from '../src/aiFirst.js';
+import { openDoc } from '../src/classroom/doc.js';
+import { cropFigure } from '../src/figureCrop.js';
 
 const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會', '其他'];
 const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
@@ -202,6 +204,74 @@ export default function UploadView({ setCurrentView }) {
     const [matSubject, setMatSubject] = useState('');   // 教材庫選單的篩選：科目
     const [matGrade, setMatGrade]     = useState('');   // 教材庫選單的篩選：年級
     const [matLoading, setMatLoading]         = useState(false);
+
+    // ── 讀圖出題：教材是 PDF／圖片時，先請 AI「看圖」把每張圖寫成文字（看過的教材存在後端，下次不用再看），
+    //    出題時只給文字說明（Cloudflare、Gemini 都能出），出完把題目要的那張圖裁下來附上，再看著圖驗算一次 ──
+    const figSrcRef  = useRef(null);   // { kind:'file', file } 或 { kind:'material', id, meta }
+    const figDocRef  = useRef(null);   // { doc, key }：打開的文件、檔案內容的 SHA-256（後端用來記哪份教材看過了）
+    const figPageRef = useRef(new Map());   // 畫好的頁（頁碼 → canvas），看圖和裁圖共用
+    const [figAvail, setFigAvail] = useState(false);   // 目前教材有 PDF／圖片可以讀
+    const [figOn, setFigOn]       = useState(false);
+    const [figNote, setFigNote]   = useState('');      // 出完題告訴老師讀圖的結果（找不到圖、這次沒辦法讀圖…）
+    const setFigSource = (src) => {
+        figSrcRef.current = src; figDocRef.current?.doc?.close?.(); figDocRef.current = null;
+        figPageRef.current = new Map();
+        setFigAvail(!!src); setFigOn(false);
+    };
+    const isPageFile = (mime = '', name = '') =>
+        /pdf|^image\//i.test(mime) || /\.(pdf|png|jpe?g|webp)$/i.test(name);
+    const openFigDoc = async () => {
+        if (figDocRef.current) return figDocRef.current;
+        const src = figSrcRef.current;
+        if (!src) return null;
+        let blob, mime, name;
+        if (src.kind === 'file') { blob = src.file; mime = src.file.type; name = src.file.name; }
+        else {
+            const f = await MaterialService.getMaterialFile(src.id, src.meta);
+            if (!f) throw new Error('這份教材沒有原始檔，沒辦法讀圖');
+            blob = f.blob; mime = f.mimeType; name = f.filename;
+        }
+        const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+        const key = [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('');
+        figDocRef.current = { doc: await openDoc(blob, mime, name), key };
+        return figDocRef.current;
+    };
+    const figPage = async (pg) => {   // 第 pg 頁（從 1 開始）畫成 1100px 寬
+        const m = figPageRef.current;
+        if (!m.has(pg)) m.set(pg, await (await openFigDoc()).doc.render(pg - 1, 1100));
+        return m.get(pg);
+    };
+    // 挑要給 AI 看的頁：有圖的頁（不用 AI：看這頁有沒有畫點陣圖、有沒有很多線條）；有填教材範圍就只挑那一段；最多 12 頁
+    const pickFigurePages = async (doc, range) => {
+        const scores = await doc.figureScores();
+        let pages = scores.map((sc, i) => (sc.images > 0 || sc.paths >= 25) ? i + 1 : 0).filter(Boolean);
+        if (range && doc.pages > 1) {
+            const texts = await doc.pageTexts();
+            const words = range.split(/[\s,，、~～至到\-]+/).filter(w => w.length >= 2);
+            const anchors = texts.map((t, i) => words.some(w => t.replace(/\s/g, '').includes(w)) ? i + 1 : 0).filter(Boolean);
+            if (anchors.length) {   // 範圍出現的頁和後面 3 頁
+                const near = new Set(anchors.flatMap(a => [a, a + 1, a + 2, a + 3]));
+                pages = pages.filter(pg => near.has(pg));
+            }
+        }
+        return pages.slice(0, 12);
+    };
+    // 看圖：先問後端哪些頁看過了，沒看過的才畫成圖片送去。回傳 [{id:'圖1', page, box_2d, kind, description}]
+    const readFigures = async (signal, range) => {
+        const { doc, key } = await openFigDoc();
+        const pages = await pickFigurePages(doc, range);
+        if (!pages.length) return { figs: [], note: '教材裡找不到圖，這次照一般方式出題。' };
+        let r = await callTool('questions', 'read_figures', { doc_key: key, pages: pages.map(page => ({ page })) }, { signal });
+        if (r.need?.length) {
+            setProgress({ current: 0, total: totalCount, message: `AI 正在看教材裡的圖（${r.need.length} 頁）…` });
+            const imgs = [];
+            for (const page of r.need) imgs.push({ page, data: (await figPage(page)).toDataURL('image/jpeg', 0.75).split(',')[1] });
+            r = await callTool('questions', 'read_figures', { doc_key: key, pages: imgs }, { signal });
+        }
+        const figs = (r.figures || []).slice(0, 15).map((f, i) => ({ ...f, id: `圖${i + 1}` }));
+        return { figs, note: figs.length ? (r.partial ? '有幾頁的圖這次沒看成功，下次出題會再看一次。' : '')
+                                         : '教材裡沒有可以出題的圖，這次照一般方式出題。' };
+    };
     const [matError, setMatError]             = useState(false);   // 教材清單載入失敗
 
     const filteredMaterials = materials.filter(m =>
@@ -220,6 +290,7 @@ export default function UploadView({ setCurrentView }) {
         if (!mat) {
             setSelectedMaterial(null);
             setScanResult('');
+            setFigSource(null);
             setStatus('idle');
             return;
         }
@@ -231,6 +302,10 @@ export default function UploadView({ setCurrentView }) {
             setUnits([]);
             setSelectedMaterial(mat);
             setScanResult(full.content || '');
+            setFigSource(isPageFile(full.mimeType, full.filename)
+                ? { kind: 'material', id: mat.id,
+                    meta: { source: full.source, driveFileId: full.driveFileId, mimeType: full.mimeType, filename: full.filename } }
+                : null);
             setStatus('configuring');
             setFormData(prev => ({
                 ...prev,
@@ -390,6 +465,23 @@ export default function UploadView({ setCurrentView }) {
         return () => { alive = false; clearTimeout(t); };
     }, [formData.materialRange, scanResult]);
 
+    // 出完題：題目要附的圖從那頁裁下來交給後端存好，後端再請 Gemini 看著圖驗算（對不上的回傳原因）
+    const attachFigures = async (jobs, ids) => {
+        const flags = [];
+        for (const job of jobs) {
+            try {
+                const out = cropFigure(await figPage(job.page), job.box_2d);
+                if (!out) continue;
+                const r = await callTool('questions', 'attach_figure', {
+                    exam_id: job.id, image: out.toDataURL('image/jpeg', 0.85), width: out.width, height: out.height });
+                if (!r.ok) flags.push({ order: ids.indexOf(job.id) + 1, stem: r.stem, reason: r.reason });
+            } catch (e) {
+                console.warn('[TeaTime] 附圖失敗', job.id, e);   // 附不上就算了，題目本身還在
+            }
+        }
+        return flags;
+    };
+
     // ── 文件上傳（原有）────────────────────────────────────────────────
     const handleUploadClick = () => fileInputRef.current?.click();
 
@@ -402,6 +494,7 @@ export default function UploadView({ setCurrentView }) {
             const result = await ExamService.uploadDocument(file);
             setUnits([]);
             setScanResult(result);
+            setFigSource(isPageFile(file.type, file.name) ? { kind: 'file', file } : null);
             applyGuessFromName(file.name);
             setStatus('configuring');
         } catch (err) {
@@ -440,6 +533,7 @@ export default function UploadView({ setCurrentView }) {
             const result = await ExamService.uploadImage(file);
             setUnits([]);
             setScanResult(result);
+            setFigSource({ kind: 'file', file });   // 照片裡的圖也能讀
             applyGuessFromName(file.name);
             setStatus('configuring');
         } catch (err) {
@@ -462,6 +556,7 @@ export default function UploadView({ setCurrentView }) {
         if (!directText.trim()) { setError('請先貼上教材內容'); return; }
         setUnits([]);
         setScanResult(directText.trim());
+        setFigSource(null);
         setStatus('configuring');
         setError('');
     };
@@ -475,6 +570,7 @@ export default function UploadView({ setCurrentView }) {
         setUnitChars(0);
         setSelectedMaterial(null);
         setScanResult('');
+        setFigSource(null);
         setError('');
         setFormData(prev => ({ ...prev, subject, grade: head.grade, materialRange: '',
                                topic: picked.map(u => u.label).join('、') }));
@@ -530,17 +626,40 @@ export default function UploadView({ setCurrentView }) {
             };
 
             abortRef.current = new AbortController();
+            const signal = abortRef.current.signal;
+            // 讀圖出題第一步：AI 看教材裡的圖，寫成文字說明（看不了就照一般方式出題，不擋）
+            setFigNote('');
+            if (figOn && !unitMode && figSrcRef.current) {
+                setProgress({ current: 0, total: totalCount, message: '正在找教材裡的圖…' });
+                try {
+                    const { figs, note } = await readFigures(signal, formData.materialRange.trim());
+                    if (figs.length) args.figures = figs.map(({ id, page, box_2d, kind, description }) =>
+                        ({ id, page, box_2d, kind: kind || '', description }));
+                    setFigNote(note);
+                } catch (e) {
+                    if (e.cancelled || e.code === ERR.CANCELLED || e.name === 'AbortError') throw e;
+                    console.warn('[TeaTime] 看圖失敗', e);
+                    setFigNote(`這次沒辦法讀圖（${friendlyError(e, '讀圖失敗')}），照一般方式出題。`);
+                }
+            }
+
             const result = await callTool('questions', 'generate_exam', args, {
-                signal: abortRef.current.signal,
+                signal,
                 onProgress: ({ progress: current, total, message }) =>
                     setProgress({ current, total: total || totalCount, message: message || '' }),
             });
-            const { saved = 0, skipped, flagged, examples_used: used = 0 } = result;
+            const { saved = 0, skipped, flagged, examples_used: used = 0, ids = [], figures: figJobs = [] } = result;
+            let figFlags = [];
+            if (figJobs.length) {
+                setProgress({ current: saved, total: totalCount, message: '正在把圖附到題目上、看圖驗算…' });
+                figFlags = await attachFigures(figJobs, ids);
+            }
             const _savedCount = saved;
-            const _flagged = Array.isArray(flagged) ? flagged.length : 0;
+            const allFlags = [...(Array.isArray(flagged) ? flagged : []), ...figFlags];
+            const _flagged = allFlags.length;
             setSavedCount(saved);
             setSkippedList(Array.isArray(skipped) ? skipped : []);
-            setFlaggedList(Array.isArray(flagged) ? flagged : []);
+            setFlaggedList(allFlags);
             setExamplesUsed(used);
             // #14 傳送瀏覽器通知
             if (notifyEnabled) {
@@ -568,7 +687,7 @@ export default function UploadView({ setCurrentView }) {
         } finally {
             abortRef.current = null;
         }
-    }, [formData, totalCount, typeCfg, scanResult, notifyEnabled, setCurrentView, rangeCheck, status, unitMode, units, useExamples]);
+    }, [formData, totalCount, typeCfg, scanResult, notifyEnabled, setCurrentView, rangeCheck, status, unitMode, units, useExamples, figOn]);
 
     // ── #17 鍵盤快捷鍵 ────────────────────────────────────────────────
     useEffect(() => {
@@ -588,6 +707,7 @@ export default function UploadView({ setCurrentView }) {
         setStatus('idle');
         setUnits([]);
         setScanResult('');
+        setFigSource(null);
         setImagePreview(null);
         setDirectText('');
         setError('');
@@ -624,6 +744,11 @@ export default function UploadView({ setCurrentView }) {
                     <p className="text-xs text-[#B3B0A6] font-sans mt-1 inline-flex items-center gap-1">
                         <Sparkles className="w-3.5 h-3.5 text-[#C49A5A]" />
                         參考了 {examplesUsed} 題康軒試卷題目的出題風格（題目都是重新出的）
+                    </p>
+                )}
+                {figNote && (
+                    <p className="text-xs text-[#8A8790] font-sans mt-1 inline-flex items-center gap-1">
+                        <Image className="w-3.5 h-3.5 text-[#8299A8]" />{figNote}
                     </p>
                 )}
                 {/* 驗算答案對不上的題目：已存進題庫，但標成未通過，請老師確認 */}
@@ -984,6 +1109,22 @@ export default function UploadView({ setCurrentView }) {
 
                     {/* 先用哪個 AI（課後作業出題也共用這個設定） */}
                     <AiFirstPicker />
+
+                    {/* 讀圖出題：教材是 PDF／圖片才有 */}
+                    {figAvail && !unitMode && (
+                        <div className="border border-[#D9D6CC] rounded-lg px-3 py-2.5 bg-[#FAF9F6]">
+                            <label className="flex items-center gap-2 cursor-pointer select-none">
+                                <input type="checkbox" checked={figOn} onChange={e => setFigOn(e.target.checked)} />
+                                <Image size={15} className="text-[#8299A8]" />
+                                <span className="text-sm font-sans text-[#5D5963]">讀圖出題（題目可以附教材裡的圖）</span>
+                            </label>
+                            {figOn && (
+                                <p className="mt-1.5 pl-6 text-xs font-sans text-[#8A8790] leading-relaxed">
+                                    AI 會自己找教材裡有圖的頁（有填教材範圍就只找那一段），同一份教材看過一次就記住了。
+                                </p>
+                            )}
+                        </div>
+                    )}
                     </fieldset>
 
                     {/* 錯誤提示 */}

@@ -138,7 +138,24 @@ export function extractContent(exam) {
         solutionSteps: String(c.solution_steps ?? ''),
         modelAnswer:   String(c.model_answer   ?? ''),
         scoringPoints: toArray(c.scoring_points),
+        figure:        (c.figure && c.figure.image) || '',   // 讀圖出題：從教材裁下來的圖（data URL）
+        figureW:       (c.figure && c.figure.w) || 0,        // 圖的像素大小（Typst 匯出要用）
+        figureH:       (c.figure && c.figure.h) || 0,
     };
+}
+
+// 題目附圖（讀圖出題）：放在題幹下面、選項上面（和段考卷一樣）。
+// 段考卷的圖大約 2～4.5 公分高、最寬 6～7 公分，所以限制在 6.5 × 4.5 公分內，等比例縮放
+export const FIGURE_MAX_MM = { w: 65, h: 45 };
+export function QuestionFigure({ src, baseFontPx = 14, mmPx = (mm) => mm * 3.7795 }) {
+    if (!src) return null;
+    return (
+        <div style={{ margin: `${baseFontPx * 0.3}px 0 ${baseFontPx * 0.3}px`, paddingLeft: baseFontPx * 1.5 }}>
+            <img src={src} alt="題目附圖"
+                 style={{ maxWidth: mmPx(FIGURE_MAX_MM.w), maxHeight: mmPx(FIGURE_MAX_MM.h),
+                          width: 'auto', height: 'auto', display: 'block' }} />
+        </div>
+    );
 }
 
 export function previewFont(font) {
@@ -346,7 +363,9 @@ export function ExamPreview({ settings, selectedExams }) {
     const headerMeasureRef  = useRef(null);
     const contentMeasureRef = useRef(null);
     const [headerH,   setHeaderH]   = useState(150);
-    const [pageCount, setPageCount] = useState(1);
+    // 每一頁從題目區的哪個高度開始。換頁時整題（含附圖）移到下一頁，不會一題被切成兩半（和 Word、列印一樣）
+    const [pageStarts, setPageStarts] = useState([0]);
+    const pageCount = pageStarts.length;
 
     useLayoutEffect(() => {
         const hEl = headerMeasureRef.current;
@@ -355,9 +374,27 @@ export function ExamPreview({ settings, selectedExams }) {
         const hh = hEl.scrollHeight;
         const ch = cEl.scrollHeight;
         const areaH = Math.max(1, pageH - hh - FOOTER_H);
-        const count = Math.max(1, Math.ceil(ch / areaH));
-        if (hh !== headerH)      setHeaderH(hh);
-        if (count !== pageCount) setPageCount(count);
+        const base = cEl.getBoundingClientRect().top;
+        const starts = [0];
+        let cur = 0;
+        cEl.querySelectorAll('[data-qblock]').forEach(el => {
+            const r = el.getBoundingClientRect();
+            const top = r.top - base, bottom = r.bottom - base;
+            while (bottom - cur > areaH) {
+                // 放不下：這題比一頁短就整題換到下一頁（大題標題跟著走），比一頁還長才只好切開
+                let next = cur + areaH;
+                if (bottom - top <= areaH && top > cur) {
+                    const head = el.dataset.first ? el.parentElement.querySelector('[data-qhead]') : null;
+                    const headTop = head ? head.getBoundingClientRect().top - base : top;
+                    next = headTop > cur ? headTop : top;
+                }
+                starts.push(next);
+                cur = next;
+            }
+        });
+        while (ch - cur > areaH) { cur += areaH; starts.push(cur); }
+        if (hh !== headerH) setHeaderH(hh);
+        if (starts.join() !== pageStarts.join()) setPageStarts(starts);
     });
 
     // 每頁可用題目高度（一致，用於 translateY 計算）
@@ -454,21 +491,21 @@ export function ExamPreview({ settings, selectedExams }) {
             ) : groupsWithNums.map((group, gIdx) => (
                 <div key={gIdx}>
                     {settings.autoSections && group.type ? (
-                        <p style={{ fontWeight: 'bold', fontSize: baseFontPx,
+                        <p data-qhead="1" style={{ fontWeight: 'bold', fontSize: baseFontPx,
                             margin: `${gIdx > 0 ? ptPx(10) : 0}px 0 ${ptPx(4)}px` }}>
                             {CN_SECTION_NUMS[gIdx] || (gIdx + 1)}、{TYPE_SECTION_NAMES[group.type]}
                             {settings.showPoints && group.items[0]?.points
                                 ? `（每題 ${group.items[0].points} 分）` : ''}
                         </p>
                     ) : (
-                        <p style={{ fontWeight: 'bold', fontSize: baseFontPx, margin: `0 0 ${ptPx(3)}px` }}>
+                        <p data-qhead="1" style={{ fontWeight: 'bold', fontSize: baseFontPx, margin: `0 0 ${ptPx(3)}px` }}>
                             {secTitle}
                         </p>
                     )}
                     {group.items.map((q, i) => {
                         const spacing = (gIdx > 0 || i > 0) ? ptPx(settings.questionSpacingPt || 10) : 0;
                         return (
-                            <div key={q.id} style={{ marginTop: spacing }}>
+                            <div key={q.id} data-qblock="1" data-first={i === 0 ? '1' : undefined} style={{ marginTop: spacing }}>
                                 <p style={{ margin: 0, fontSize: baseFontPx }}>
                                     <span style={{ userSelect: 'none' }}>
                                         {formatNumber(settings.numberingStyle, q._qNum)}&nbsp;
@@ -487,8 +524,9 @@ export function ExamPreview({ settings, selectedExams }) {
                                         : (q.stem || <span style={{ color: '#ccc', fontStyle: 'italic' }}>（內容不完整）</span>)
                                     }
                                 </p>
+                                {q.questionType !== 'fill' && <QuestionFigure src={q.figure} baseFontPx={baseFontPx} mmPx={mmPx} />}
                                 {q.questionType === 'fill' && q.stem ? (
-                                    <FillPreview stem={q.stem} baseFontPx={baseFontPx} />
+                                    <><FillPreview stem={q.stem} baseFontPx={baseFontPx} /><QuestionFigure src={q.figure} baseFontPx={baseFontPx} mmPx={mmPx} /></>
                                 ) : (q.questionType === 'calculation' || q.questionType === 'short') ? (
                                     settings.openQuestionLines > 0 && !settings.showAnswerKey
                                         ? <AnswerBox
@@ -558,8 +596,12 @@ export function ExamPreview({ settings, selectedExams }) {
 
                         {/* ▌區域 2：題目（高度 contentAreaH，每頁同樣高）*/}
                         <div style={{ height: contentAreaH, overflow: 'hidden' }}>
-                            <div style={{ transform: `translateY(${-pageIdx * contentAreaH}px)` }}>
-                                {buildQuestionsJSX()}
+                            {/* 只露出這頁的部分：下一頁開始的地方以下遮掉（換到下一頁的題目不會在這頁露出一截） */}
+                            <div style={{ height: Math.min(contentAreaH, (pageStarts[pageIdx + 1] ?? Infinity) - pageStarts[pageIdx]),
+                                          overflow: 'hidden' }}>
+                                <div style={{ transform: `translateY(${-pageStarts[pageIdx]}px)` }}>
+                                    {buildQuestionsJSX()}
+                                </div>
                             </div>
                         </div>
 
@@ -671,11 +713,12 @@ export function ExamPrintContent({ settings, selectedExams, screenPadding = fals
                         q.stem || <span style={{ color: '#ccc', fontStyle: 'italic' }}>（內容不完整）</span>
                     )}
                 </p>
+                {q.questionType !== 'fill' && <QuestionFigure src={q.figure} baseFontPx={baseFontPx} mmPx={mmPx} />}
 
                 {/* 學生版：選項 / 作答空格 */}
                 {!isTeacher && (
                     q.questionType === 'fill' && q.stem ? (
-                        <FillPreview stem={q.stem} baseFontPx={baseFontPx} />
+                        <><FillPreview stem={q.stem} baseFontPx={baseFontPx} /><QuestionFigure src={q.figure} baseFontPx={baseFontPx} mmPx={mmPx} /></>
                     ) : (q.questionType === 'calculation' || q.questionType === 'short') ? (
                         settings.openQuestionLines > 0
                             ? <AnswerBox
@@ -698,7 +741,7 @@ export function ExamPrintContent({ settings, selectedExams, screenPadding = fals
                                 baseFontPx={baseFontPx} mmPx={mmPx} />
                         )}
                         {q.questionType === 'fill' && q.stem && (
-                            <FillPreview stem={q.stem} baseFontPx={baseFontPx} />
+                            <><FillPreview stem={q.stem} baseFontPx={baseFontPx} /><QuestionFigure src={q.figure} baseFontPx={baseFontPx} mmPx={mmPx} /></>
                         )}
                         {/* 答案/解析區塊 */}
                         <div style={{

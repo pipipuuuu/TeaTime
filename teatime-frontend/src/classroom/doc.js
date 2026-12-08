@@ -60,6 +60,21 @@ export async function openDoc(blob, mime = blob.type, name = '') {
                 }
                 return out;
             },
+            // 讀圖出題：每頁有沒有圖（不用 AI）。數這頁畫了幾張點陣圖、幾段向量線條（幾何圖、圖表多半是線條）
+            async figureScores() {
+                const out = [];
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const ops = await (await pdf.getPage(i)).getOperatorList();
+                    let images = 0, paths = 0;
+                    for (const fn of ops.fnArray) {
+                        if (fn === pdfjs.OPS.paintImageXObject || fn === pdfjs.OPS.paintInlineImageXObject
+                            || fn === pdfjs.OPS.paintImageMaskXObject) images++;
+                        else if (fn === pdfjs.OPS.constructPath) paths++;
+                    }
+                    out.push({ images, paths });
+                }
+                return out;
+            },
             close() { task?.cancel?.(); pdf.destroy(); },
         };
     }
@@ -80,6 +95,7 @@ export async function openDoc(blob, mime = blob.type, name = '') {
             },
             async textPages() { return []; },
             async pageTexts() { return []; },
+            async figureScores() { return [{ images: 1, paths: 0 }]; },
             close() { img.close(); },
         };
     }

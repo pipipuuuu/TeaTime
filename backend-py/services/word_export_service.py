@@ -3,6 +3,7 @@
 # 這是什麼：把題目排成 Word 考卷（python-docx）：紙張、字型、題號樣式、作答區。
 # ======================================================================
 import re
+import base64
 from io import BytesIO
 from typing import List
 
@@ -196,9 +197,9 @@ class WordExportService:
             first_item = True
             for g_idx, (grp, g_type) in enumerate(zip(groups, g_types)):
                 try:
-                    type_idx = TYPE_ORDER.index(g_type)
-                    cn = CN_NUMS[type_idx] if type_idx < len(CN_NUMS) else str(g_idx + 1)
-                    name = TYPE_NAMES[type_idx]
+                    # 大題編號照「出現的順序」（只有選擇和填充就是一、二），和畫面預覽一樣；以前照題型固定編號，填充一定是三
+                    cn = CN_NUMS[g_idx] if g_idx < len(CN_NUMS) else str(g_idx + 1)
+                    name = TYPE_NAMES[TYPE_ORDER.index(g_type)]
                 except ValueError:
                     cn = str(g_idx + 1)
                     name = g_type
@@ -226,6 +227,22 @@ class WordExportService:
             p.paragraph_format.space_before = Pt(s.questionSpacingPt)
         r = p.add_run(stem_text)
         _set_run_font(r, cjk, pt, False)
+        if q.figure:
+            p.paragraph_format.keep_with_next = True   # 題目和附圖不要被換頁拆開
+
+        # 讀圖出題的附圖：放在題幹下面、選項上面。和段考卷一樣限制在 6.5 × 4.5 公分內，等比例縮放
+        if q.figure:
+            try:
+                raw = base64.b64decode(q.figure.split(",", 1)[-1])
+                fp = doc.add_paragraph()
+                fp.paragraph_format.left_indent = Mm(s.optionIndentMm)
+                fp.paragraph_format.keep_with_next = bool(q.options)   # 圖和第一個選項放同一頁
+                shape = fp.add_run().add_picture(BytesIO(raw))
+                w, h = shape.width, shape.height
+                ratio = min(Mm(65) / w, Mm(45) / h, 1)
+                shape.width, shape.height = int(w * ratio), int(h * ratio)
+            except Exception:
+                pass   # 圖壞了就不放，題目照常匯出
 
         # 選項
         if q.options:

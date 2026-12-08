@@ -25,14 +25,16 @@ import ast
 import re
 import threading
 import unicodedata
+import uuid
 from fractions import Fraction
 from typing import List, Optional, Union
 
 import anyio
 from mcp.server.mcpserver import Context, MCPServer
 
-from models import AttemptEntity, ExamEntity
-from schemas import ExamGenerateReq, ExamSectionEntry
+from models import AttemptEntity, ExamEntity, FigureCacheEntity
+from schemas import ExamGenerateReq, ExamSectionEntry, FigureRef, PageImage
+from services.figure_service import FigureService, letters
 from services.exam_service import MAX_QUESTIONS, ExamService
 from services.prompt_service import CONTEXT_LIMIT
 from services.range_service import select_range
@@ -424,13 +426,15 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
                         document_context: Optional[str] = None, material_range: str = "",
                         subject: Optional[str] = None, grade: Optional[str] = None, topic: Optional[str] = None,
                         bloom_target: Optional[str] = None, use_examples: bool = True,
-                        ai_first: Optional[str] = None) -> dict:
+                        ai_first: Optional[str] = None, figures: Optional[List[FigureRef]] = None) -> dict:
     """依試卷結構（sections：每個大題的題型、題數或題組）出一整份考卷，存進題庫。
     教材來源三選一：unit_ids（課本單元，從 library 的 list_curriculum 拿，可以選好幾課）、
     document_context（老師上傳或貼上的教材文字，可再用 material_range 指定範圍）、都不給（只依科目和主題出題）。
     use_examples 為 true 時，會拿同一單元的出版社試卷題目當命題範例（只學風格；照抄的題目會被擋下重出）。
     ai_first：先用哪個 AI（gemini／cloudflare；不填或 auto 照後端設定），另一個當備用。
-    出題要幾分鐘：有帶 _meta.progressToken 會用 progress notification 回報第幾題。"""
+    出題要幾分鐘：有帶 _meta.progressToken 會用 progress notification 回報第幾題。
+    figures：讀圖出題，read_figures 看圖得到的圖（圖1、圖2…的文字說明和位置）。出題只用文字說明，Cloudflare 也能出；
+    用到圖的題目記下 figure，回傳的 figures 告訴畫面要裁哪一頁的哪一塊，裁好再交給 attach_figure。"""
     with guard.check(ctx) as actor:
         total = sum(sum(s.groupSizes or []) if s.kind == "group" else max(0, s.count) for s in sections)
         if total <= 0:
@@ -450,7 +454,8 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
             subject=subj, grade=grade or first.get("grade") or "", topic=topic or "、".join(u["label"] for u in units) or subj,
             questionCount=total, documentContext=context_text or None, materialRange=material_range or None,
             bloomTarget=bloom_target or None, sections=sections, styleExamples=examples or None,
-            contextLimit=CONTEXT_LIMIT if units else None, aiFirst=ai_first)
+            contextLimit=CONTEXT_LIMIT if units else None, aiFirst=ai_first,
+            figures=(figures or [])[:15] or None)
 
         cancel = threading.Event()
         outcome: dict = {}
@@ -482,11 +487,117 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
             raise fail(CANCELLED, "已取消出題")
         done = outcome["done"]
     return {"saved": done.get("saved", 0), "total": total, "skipped": done.get("skipped") or [],
+            "ids": done.get("ids") or [],   # 這次存進題庫的題目
+            "figures": done.get("figures") or [],   # 讀圖出題：要附圖的題目 [{id, page, box_2d}]
             "flagged": done.get("flagged") or [], "examples_used": len(examples),
             "units": [{"unit_id": u["unit_id"], "label": u["label"]} for u in units],
             **meta("questions", model=outcome.get("provider"), scope_chars=len(context_text),
                    retrieval="curriculum" if units else ("document" if context_text else "none"),
                    style_examples=len(examples), checked_by="program")}
+
+
+MAX_READ_PAGES = 12
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
+async def read_figures(doc_key: str, pages: List[PageImage], ctx: Context) -> dict:
+    """讀圖出題的第一步「看圖」：Gemini 看教材頁面，把每張圖記成文字（第幾頁、box_2d 位置、圖的內容）。
+    doc_key：教材檔案內容的 SHA-256（同一份檔案看過的頁存起來，下次不用再花額度）。
+    pages：[{page, data}]。先只給 page（不給 data）問哪些頁看過了；回傳的 need 是還沒看過的頁，再把那幾頁的圖片 data 送來。
+    回傳 figures：[{page, box_2d, kind, description}]（還沒編號，畫面依序編成 圖1、圖2…）。"""
+    with guard.check(ctx):
+        key = (doc_key or "").strip()[:80]
+        if not key:
+            raise fail(INVALID_PARAMS, "缺少教材代號")
+        pages = [p for p in pages if p.page >= 1][:MAX_READ_PAGES]
+        nums = sorted({p.page for p in pages})
+
+        def load():
+            with db_session() as db:
+                rows = db.query(FigureCacheEntity).filter(FigureCacheEntity.doc_key == key,
+                                                          FigureCacheEntity.page.in_(nums)).all()
+                return {r.page: (r.figures or []) for r in rows}
+
+        known = await anyio.to_thread.run_sync(load)
+        todo = [{"page": p.page, "data": p.data, "mime": p.mime} for p in pages if p.page not in known and p.data]
+        failed = False
+        if todo:
+            svc = FigureService()
+            if not svc.available():
+                raise fail(AI_FAILED, "讀圖要用 Gemini，但系統沒有設定 Gemini 金鑰", "取消勾選「讀圖出題」，照一般方式出題")
+            await ctx.report_progress(0, len(todo), "AI 正在看教材裡的圖…")
+            seen = await anyio.to_thread.run_sync(svc.read_pages, todo)
+            failed = len(seen) < len(todo)
+
+            def save():
+                with db_session() as db:
+                    for page, figs in seen.items():
+                        db.add(FigureCacheEntity(doc_key=key, page=page, figures=figs))
+                    db.commit()
+
+            await anyio.to_thread.run_sync(save)
+            known.update(seen)
+            if not seen:
+                from services.ai_service import friendly_ai_error
+                raise fail(AI_FAILED, friendly_ai_error(svc.last_error), "取消勾選「讀圖出題」，照一般方式出題")
+        need = [n for n in nums if n not in known]
+        figs = [{"page": n, **f} for n in nums for f in known.get(n, [])]
+    return {"figures": figs, "need": need, "partial": failed}
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
+async def attach_figure(exam_id: str, image: str, ctx: Context, width: int = 0, height: int = 0) -> dict:
+    """讀圖出題的最後一步：畫面把題目要附的圖裁好（image＝data:image/jpeg;base64,…）交回來，存進題目，
+    再請 Gemini（換另一把金鑰）看著這張圖獨立作答：答案對不上或題目和圖對不上，就標成「AI 驗證未通過」請老師確認。
+    回傳 {ok, reason}；Gemini 用不了時 checked=false，題目照樣存圖。"""
+    with guard.check(ctx) as actor:
+        if not image.startswith("data:image/") or "," not in image or len(image) > 3_000_000:
+            raise fail(INVALID_PARAMS, "圖片格式不對")
+        mime, b64 = image[5:].split(";", 1)[0], image.split(",", 1)[1]
+
+        def load():
+            with db_session() as db:
+                e = db.get(ExamEntity, uuid.UUID(exam_id))
+                if not e or e.teacher_id != actor.id:
+                    return None
+                c = e.content if isinstance(e.content, dict) else {}
+                return {"subject": e.subject, "type": e.question_type or c.get("type") or "single", "stem": e.stem_text,
+                        "options": e.options_data, "answer": e.answer_text, "answers": e.answers_data}
+
+        try:
+            q = await anyio.to_thread.run_sync(load)
+        except ValueError:
+            q = None
+        if not q:
+            raise fail(NOT_FOUND, "找不到這題")
+        res = await anyio.to_thread.run_sync(lambda: FigureService().check(q["subject"], q, b64, mime))
+        reason = ""
+        if res:
+            if res["issue"]:
+                reason = f"看圖審題：{res['issue']}"
+            elif q["type"] in ("single", "multiple"):
+                want = letters("".join(q["answers"] or []) if q["type"] == "multiple" else q["answer"])
+                got = letters(res["answer"])
+                if want and got and want != got:
+                    reason = f"看圖驗算答案是 {'、'.join(got)}，題目的答案是 {'、'.join(want)}"
+
+        def save():
+            with db_session() as db:
+                e = db.get(ExamEntity, uuid.UUID(exam_id))
+                c = dict(e.content or {})
+                fig = dict(c.get("figure") or {})
+                fig.update({"image": image, "w": width or None, "h": height or None,
+                            "checked": res is not None, "checkIssue": reason or None})
+                c["figure"] = fig
+                e.content = c
+                if reason:
+                    e.is_valid = False
+                    e.feedback_log = (e.feedback_log or []) + [{
+                        "isValid": False, "confidenceLevel": "低", "feedbackMessage": f"{reason}（請老師確認）"}]
+                db.commit()
+
+        await anyio.to_thread.run_sync(save)
+    return {"ok": not reason, "reason": reason, "checked": res is not None, "stem": q["stem"]}
 
 
 # ---------- 驗證代理（Auditor Agent）：和出題的 AI 分開的角色，只負責獨立解題、審題 ----------

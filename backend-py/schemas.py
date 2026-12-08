@@ -33,6 +33,23 @@ class ExamSectionEntry(BaseModel):
     points: int = 2
 
 
+class PageImage(BaseModel):
+    """讀圖出題：教材某一頁轉成的圖片（瀏覽器用 pdf.js 轉好，base64、不含 data: 前綴）。
+    data 空的：先問後端這頁看過沒有（看過的圖有存起來，不用再送圖片）"""
+    page: int = 1                  # 教材的第幾頁
+    data: Optional[str] = None
+    mime: str = "image/jpeg"
+
+
+class FigureRef(BaseModel):
+    """讀圖出題：看圖步驟記下來的一張圖（出題時只給 AI 文字說明，題目用 id 指定要附哪張）"""
+    id: str                        # 圖1、圖2…
+    page: int
+    box_2d: List[int]              # [ymin, xmin, ymax, xmax]，0–1000
+    description: str
+    kind: str = ""
+
+
 class ExamGenerateReq(BaseModel):
     subject: Optional[str] = None
     grade: Optional[str] = None
@@ -47,6 +64,7 @@ class ExamGenerateReq(BaseModel):
     styleExamples: Optional[List[str]] = None   # 命題範例（出版社試卷題目）：只學風格，存題前會檢查有沒有照抄
     contextLimit: Optional[int] = None          # 沒填出題範圍時教材濃縮到幾字（課本單元用 8000，預設約 4000）
     aiFirst: Optional[str] = None   # 先用哪個 AI：gemini／cloudflare；不填或 auto 照 .env 的 AI_PROVIDER
+    figures: Optional[List[FigureRef]] = None      # 讀圖出題：教材裡的圖（文字說明），題目可以指定附哪一張
 
 
 class ExamUpdateReq(BaseModel):
@@ -161,6 +179,7 @@ class ExportQuestion(BaseModel):
     solutionSteps: Optional[str] = None
     modelAnswer: Optional[str] = None
     scoringPoints: Optional[List[str]] = None
+    figure: Optional[str] = None   # 讀圖出題的附圖（data:image/jpeg;base64,...）
 
 
 class WordExportReq(BaseModel):
