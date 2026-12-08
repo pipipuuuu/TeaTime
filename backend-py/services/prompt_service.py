@@ -11,9 +11,20 @@ from services.prompt_catalog import SUB_TYPES, GROUP_TYPES
 CONTEXT_LIMIT = 8000  # 給 AI 的教材上限（字）；exam_service 會先依「出題範圍」或濃縮縮到這以內
 
 
+GROUP_MARK, ITEM_MARK = "【題組題材】", "【小題】"   # 命題範例是題組的小題時，題材和小題用這兩個標記隔開
+
+
+def example_parts(example: str) -> tuple[str, str]:
+    """命題範例 → (題組題材, 題目)。不是題組的，題材是空字串。"""
+    if GROUP_MARK in example and ITEM_MARK in example:
+        ctx, item = example.split(GROUP_MARK, 1)[1].split(ITEM_MARK, 1)
+        return ctx.strip(), item.strip()
+    return "", example
+
+
 def example_stem(text: str) -> str:
     """命題範例的題幹：拿掉開頭的答案括號「( C )」、題號「1.」，和 (A) 之後的選項。比對有沒有照抄時用。"""
-    t = re.sub(r"^\s*[(（]\s*[A-EＡ-Ｅa-e]?\s*[)）]\s*", "", text or "")
+    t = re.sub(r"^\s*[(（]\s*[A-EＡ-Ｅa-e]?\s*[)）]\s*", "", example_parts(text or "")[1])
     t = re.sub(r"^\d{1,2}\s*[.．、]\s*", "", t)
     return re.split(r"[(（]\s*[AＡ]\s*[)）]", t)[0].strip()
 
@@ -116,9 +127,29 @@ class PromptService:
             return GROUP_TYPES[group_type][0]
         return f"{title}題組" if title else "題組"
 
+    # 【System 2】題目要能單獨作答（Verification Log：第 1 題只有「此糖水溶液中的溶質有多少公克？」，條件只寫在解析；
+    # 出版社試卷約 9% 的題目要看圖，AI 學了也寫「如附圖」，可是考卷不能附圖）。存題前 ExamService 會再用程式檢查一次
+    ANSWERABLE_RULE = ("【題目要能作答】學生只看得到題幹和選項（題組再加上共用題材 context），看不到解析："
+                       "作答需要的數據、情境、條件都要寫在題幹（題組寫在 context），不能只寫在 explanation；"
+                       "不要用「此、該、上述」指題目裡沒交代過的東西。"
+                       "考卷不能附圖：不要出要看圖才能作答的題目，也不要寫「如圖」「下圖」「附圖」；"
+                       "需要圖的觀念（量筒刻度、數線上的點、實驗裝置）改用文字把數據和條件寫清楚；"
+                       "要用表格就把數據寫成文字表格（用「｜」分欄）直接放在題目或題材裡。\n")
+
+    def answerable_rule(self) -> str:
+        """一般出題考卷不能附圖；讀圖出題時下面【看圖出題】列的圖會印在題目旁邊，那幾張可以用"""
+        if not self.figures:
+            return self.ANSWERABLE_RULE
+        return self.ANSWERABLE_RULE.replace(
+            "考卷不能附圖：不要出要看圖才能作答的題目，也不要寫「如圖」「下圖」「附圖」；",
+            "考卷只會附下面【看圖出題】列出的圖（題目 figure 填了編號的才會印出來）：用那些圖的題目可以寫「如圖」；"
+            "沒有列出來的圖不能用，不要寫「如圖」「附圖」；")
+
     def build_group_system_prompt(self, subject: str, grade: str) -> str:
         return (self._intro(subject, grade)
                 + "題組由一段共用題材（context）與數個小題（questions）組成，所有小題都必須依據題材作答，彼此考點不重複。\n"
+                + "context 是情境、實驗、資料或短文的描述，本身不是題目：不要在 context 裡發問，也不要照抄命題範例的情境和數字。\n"
+                + self.answerable_rule()
                 + "只輸出符合指定 JSON 格式的內容，不要附加任何說明文字。"
                 + figure_rule(self.figures))
 
@@ -132,10 +163,11 @@ class PromptService:
         exs = [e.strip() for e in (self.style_examples or []) if e and e.strip()][:6]
         if not exs:
             return ""
-        listed = "\n".join(f"範例{i + 1}：{e[:260]}" for i, e in enumerate(exs))
+        listed = "\n".join(f"範例{i + 1}：{e[:420 if GROUP_MARK in e else 260]}" for i, e in enumerate(exs))
         return ("\n【命題範例：出版社這個單元的試卷題目】\n" + listed + "\n"
                 "以上範例只用來參考題型、難度、敘述方式和段考的出題風格，不可以照抄或只換幾個字："
-                "題幹、數字、情境、選項都要重新設計，考點要來自下方的講義內容。\n")
+                "題幹、數字、情境、選項都要重新設計，考點要來自下方的講義內容。"
+                f"{GROUP_MARK}是那幾個小題共用的情境，小題要搭配題材才能作答。\n")
 
     @staticmethod
     def avoid_block(avoid_stems: Optional[List[str]]) -> str:
@@ -211,7 +243,7 @@ class PromptService:
     def build_system_prompt(self, subject: str, grade: str, q_type: str = "single") -> str:
         intro = self._intro(subject, grade)
         rules = self.TYPE_RULES.get(q_type, self.TYPE_RULES["single"])
-        return (intro + rules + "\n只輸出符合指定 JSON 格式的「題目內容」，不要輸出格式定義（schema）本身，也不要附加任何說明文字。"
+        return (intro + rules + "\n" + self.answerable_rule() + "只輸出符合指定 JSON 格式的「題目內容」，不要輸出格式定義（schema）本身，也不要附加任何說明文字。"
                 + figure_rule(self.figures))
 
     def build_user_prompt(

@@ -50,6 +50,38 @@ def copied_from(text: str, source: str, min_chars: int = 15) -> bool:
     return matched / short >= 0.85
 
 
+# 【System 2】題目能不能單獨作答（Verification Log：教師版考卷第 1 題只有「此糖水溶液中的溶質有多少公克？」，
+# 條件只寫在解析裡；出版社試卷約 9% 的題目要看圖或表，AI 學了也寫「如附圖」，可是考卷不能附圖）
+# 要看圖或表才能作答：「如附圖」「下表」「由圖可知」「圖（一）」「示意圖」。「地圖」「代表」「表示」這類一般用字不算
+_REF_HEAD = r"(?:如|見|下|上|右|左|附|參考|根據|依據|由|從|在|於)\s*(?:附)?\s*"
+IMAGE_REF = re.compile(_REF_HEAD + r"圖(?![示達現明情演格式面揚彰率決書])"
+                       r"|示意圖|(?<!地)圖\s*[(（]\s*[一二三四五六七八九十\d]{1,2}\s*[)）]")
+TABLE_REF = re.compile(_REF_HEAD + r"表(?![示達現明情演格式現面揚彰率決])|(?<![代發儀外時年課報手])表\s*[(（]\s*[一二三四五\d]\s*[)）]")
+# 文字表格（「時間(分)｜溫度(°C)」）：題目自己附了數據，寫「下表」不算缺資料。自然、社會的題組提示詞就是這樣要求的
+def _has_text_table(t: str) -> bool:
+    """一行裡有兩個以上的「｜」，或有兩行以上用「｜」分欄。"""
+    rows = [line for line in t.splitlines() if re.search(r"[｜|]", line)]
+    return len(rows) >= 2 or any(len(re.findall(r"[｜|]", line)) >= 2 for line in rows)
+# 沒交代情境就開始問：「此糖水…」「該物質…」「承上題…」「當他連續敲打…」。題組的小題有共用題材，不算
+DANGLING_START = re.compile(r"^\s*(?:承上|承前|續上|上述|前述|此(?!外)|該|這(?!是)|那|當?(?:他|她|它))")
+# 指著一篇沒附上的文章：「根據上文」「本篇」。題幹本身夠長（自己附了短文）就不算
+PASSAGE_REF = re.compile(r"上文|前文|這篇|此篇|本篇|(?<!課)本文|根據文章|依據文章|文章中")
+
+
+def needs_figure(text: str) -> bool:
+    """題目（或題組題材）要看圖、表才能作答：提到圖一律算（考卷不能附圖）；提到表但沒有附文字表格才算。"""
+    t = text or ""
+    return bool(IMAGE_REF.search(t) or (TABLE_REF.search(t) and not _has_text_table(t)))
+
+
+def missing_context(stem: str, context: str = "") -> bool:
+    """沒有題組題材時，題幹沒頭沒尾：開頭是「此、該、承上…」，或指著沒附上的文章。"""
+    if (context or "").strip():
+        return False
+    s = (stem or "").strip()
+    return bool(DANGLING_START.match(s) or (len(s) < 80 and PASSAGE_REF.search(s)))
+
+
 def _strip_labels(text: str) -> str:
     t = _flat_stem(text)
     t = re.sub(r"[（(]\s*\d{1,2}\s*[)）]", "", t)          # (1) （2）

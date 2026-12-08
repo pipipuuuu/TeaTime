@@ -65,13 +65,16 @@ export function thinMaterialReason(text) {
     return '';
 }
 
+// 英文科：每次出題時在使用者訊息再提醒一次用英文出題。只寫在 system prompt 時，教材或教學重點是中文的話，AI 常常還是用中文出
+const englishNote = (subject) => /英/.test(subject || '') ? '這是英文科：題目和選項請用英文出，解析用繁體中文。\n' : '';
+
 /** 依教材和教學重點出 5 題；教學重點在教材裡找不到時丟 MismatchError（不出題） */
 export async function generateQuestions({ subject, focus, material }, onRetry) {
     const thin = thinMaterialReason(material);
     if (thin) throw new Error(`${thin}，沒辦法出題。請換一份有課文內容的教材（例如那一章的重點整理），再到「管理學生 → 課後作業」重新出題。`);
     const raw = await askWorker({
         system: QUESTIONS_SYSTEM, schema: QUESTIONS_SCHEMA, onRetry,
-        content: `科目：${subject}\n老師說明的今天教學重點：${focus}\n今天的教材：\n<material>\n${material}\n</material>`,
+        content: `科目：${subject}\n${englishNote(subject)}老師說明的今天教學重點：${focus}\n今天的教材：\n<material>\n${material}\n</material>`,
     });
     if (raw?.mismatch === true || raw?.mismatch === 'true') throw new MismatchError(str(raw.mismatchReason) || '今天的教學重點在教材裡找不到對應的內容');
     const res = normalizeQuestions(raw);

@@ -9,6 +9,7 @@ import unittest
 from fractions import Fraction
 
 from mcp_servers.questions import arithmetic_value, check_question, mark_duplicates, number_value
+from services.validation_service import missing_context, needs_figure
 
 
 def failed(result):
@@ -138,6 +139,36 @@ class Duplicates(unittest.TestCase):
               for s in ["下列哪一項是整數加法的特性？", "下列哪一項是整數加法的特性呢？", "數線上兩點的距離怎麼算？"]]
         mark_duplicates(qs)
         self.assertEqual([q["validation"]["valid"] for q in qs], [True, False, True])
+
+
+class Answerable(unittest.TestCase):
+    """題目要能單獨作答（Verification Log：教師版考卷出現「此糖水溶液中的溶質有多少公克？」，條件只寫在解析；
+    出版社試卷約 9% 要看圖，考卷卻不能附圖）"""
+    OPTS = ["A. 30公克", "B. 90公克", "C. 120公克", "D. 20公克"]
+
+    def test_dangling_stem_fails(self):
+        r = check_question("此糖水溶液中的溶質有多少公克？", self.OPTS, "A", "溶質是糖，30公克")
+        self.assertIn("題目能單獨作答", failed(r))
+
+    def test_stem_with_its_own_conditions_passes(self):
+        r = check_question("將30公克的白糖倒入90公克的水中完全溶解，這杯糖水中的溶質有多少公克？", self.OPTS, "A", "溶質是糖，30公克")
+        self.assertNotIn("題目能單獨作答", failed(r))
+
+    def test_group_item_with_context_passes(self):
+        self.assertFalse(missing_context("此糖水溶液中的溶質有多少公克？", "將30公克的白糖倒入90公克的水中完全溶解"))
+
+    def test_figure_reference_fails(self):
+        for stem in ["如附圖所示，量筒中液體的體積為何？", "由圖可知，哪一個物體的密度最大？", "下表為甲乙丙三種物質的密度，何者最大？"]:
+            self.assertTrue(needs_figure(stem), stem)
+
+    def test_everyday_words_are_not_figures(self):
+        for stem in ["下列關於地圖的敘述何者正確？", "下列何者可以表示速度？", "在表面張力的作用下，水滴會呈現什麼形狀？",
+                     "由圖書館借來的書應在幾天內歸還？"]:
+            self.assertFalse(needs_figure(stem), stem)
+
+    def test_text_table_counts_as_attached(self):
+        # 自然、社會的題組提示詞要求用文字表格（｜分欄）附數據：題目自己附了表，寫「下表」不算缺資料
+        self.assertFalse(needs_figure("下表為加熱時間與溫度：\n時間(分)｜0｜2｜4\n溫度(°C)｜20｜35｜50\n何時溫度最高？"))
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@
 // ======================================================================
 import { useEffect, useMemo, useState } from 'react';
 import { TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen, Send, CalendarX } from 'lucide-react';
-import { cancelClass, canCancel } from './cancelClass.js';
+import { cancelClass, canCancel, classIsOver } from './cancelClass.js';
 import { callTool, refreshServer, getActor } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { STAR_TUTOR_URL } from '../LoginView.jsx';
@@ -593,7 +593,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
         }
     };
 
-    const classes = (upcoming.data?.classes || []).filter(c => new Date(c.end).getTime() > now);
+    const classes = (upcoming.data?.classes || []).filter(c => !classIsOver(c, now)); // 按過「下課」的課也不列
     return (
         <div className="morandi-card p-5">
             <CardTitle right={linked && (

@@ -180,6 +180,8 @@ class ExportQuestion(BaseModel):
     modelAnswer: Optional[str] = None
     scoringPoints: Optional[List[str]] = None
     figure: Optional[str] = None   # 讀圖出題的附圖（data:image/jpeg;base64,...）
+    groupId: Optional[str] = None        # 題組：同一組小題 groupId 一樣
+    groupContext: Optional[str] = None   # 題組的共用題材，印在第一個小題前面
 
 
 class WordExportReq(BaseModel):

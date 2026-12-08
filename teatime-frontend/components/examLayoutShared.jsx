@@ -62,11 +62,13 @@ export const OPEN_QUESTION_LINES = [
 ];
 
 export const TYPE_ORDER         = ['single', 'multiple', 'fill', 'calculation', 'short'];
+// 考卷的大題順序：題組自己一個大題，排在選擇題後面（照出版社段考卷：一、選擇 二、題組 三、非選）
+export const SECTION_ORDER      = ['single', 'multiple', 'group', 'fill', 'calculation', 'short'];
 export const TYPE_SECTION_NAMES = {
-    single: '單選題', multiple: '多選題',
+    single: '單選題', multiple: '多選題', group: '題組',
     fill: '填充題', calculation: '計算題', short: '簡答題',
 };
-export const CN_SECTION_NUMS = ['一', '二', '三', '四', '五'];
+export const CN_SECTION_NUMS = ['一', '二', '三', '四', '五', '六'];
 export const TYPE_LABELS = {
     single: '單選題', multiple: '多選題',
     fill: '填充題', calculation: '計算題', short: '簡答題',
@@ -141,6 +143,10 @@ export function extractContent(exam) {
         figure:        (c.figure && c.figure.image) || '',   // 讀圖出題：從教材裁下來的圖（data URL）
         figureW:       (c.figure && c.figure.w) || 0,        // 圖的像素大小（Typst 匯出要用）
         figureH:       (c.figure && c.figure.h) || 0,
+        // 題組：同一組小題共用的題材（智能出題的「題組」大題）。沒印出來的話小題會缺條件，學生沒辦法作答
+        groupId:       c.group_id      ?? '',
+        groupContext:  c.group_context ?? '',
+        groupOrder:    Number(c.group_order) || 0,
     };
 }
 
@@ -155,6 +161,56 @@ export function QuestionFigure({ src, baseFontPx = 14, mmPx = (mm) => mm * 3.779
                  style={{ maxWidth: mmPx(FIGURE_MAX_MM.w), maxHeight: mmPx(FIGURE_MAX_MM.h),
                           width: 'auto', height: 'auto', display: 'block' }} />
         </div>
+    );
+}
+
+// ── 題組：題材印在第一個小題前面 ─────────────────────────────────────────
+const groupInfo = (x) => ('groupId' in x ? x : extractContent(x));
+
+/** 同一組的小題排在一起（照小題順序），題材才能只印一次、接在小題前面。其他題目順序不變。 */
+export function keepGroupsTogether(list) {
+    const out = [], used = new Set();
+    list.forEach((item, i) => {
+        if (used.has(i)) return;
+        const gid = groupInfo(item).groupId;
+        if (!gid) { used.add(i); out.push(item); return; }
+        list.map((x, j) => [x, j])
+            .filter(([x, j]) => !used.has(j) && groupInfo(x).groupId === gid)
+            .sort((a, b) => groupInfo(a[0]).groupOrder - groupInfo(b[0]).groupOrder)
+            .forEach(([x, j]) => { used.add(j); out.push(x); });
+    });
+    return out;
+}
+
+/** 題目在考卷上屬於哪個大題：題組的小題一律放「題組」大題（不能混在單選題裡，小題離開題材就沒辦法作答），其他照題型 */
+export function sectionKey(e) {
+    const c = groupInfo(e);
+    return c.groupId ? 'group' : (e.questionType ?? c.type ?? 'single');
+}
+
+/** items[i] 是一組題組的第一個小題時，回傳要印在它前面的題材，照出版社段考卷的寫法：
+ *  「小胖準備了大鼓及蠟燭進行實驗……請回答第 3～4 題：」→ { text }。不是第一個小題就回傳 null。num 是 items[i] 的題號。 */
+export function groupIntroAt(items, i, num) {
+    const cur = groupInfo(items[i]);
+    if (!cur.groupId || !String(cur.groupContext).trim()) return null;
+    if (i > 0 && groupInfo(items[i - 1]).groupId === cur.groupId) return null;
+    let n = 1;
+    while (i + n < items.length && groupInfo(items[i + n]).groupId === cur.groupId) n++;
+    const range = n > 1 ? `第 ${num}～${num + n - 1} 題` : `第 ${num} 題`;
+    // AI 寫的題材有時自己結尾就是「請回答下列問題」：拿掉，改成寫明題號
+    const context = String(cur.groupContext).trim().replace(/[，,。]?\s*請?(?:依據?[^，。]{0,8})?回答下列[^。：:]{0,6}[：:。]?\s*$/, '');
+    const end = /[。！？!?」）)]$/.test(context) ? '' : '。';
+    return { text: `${context}${end}請回答${range}：` };
+}
+
+/** 題組題材（預覽、列印共用）：一段文字接在小題前面，和出版社段考卷一樣 */
+export function GroupIntro({ intro, baseFontPx, ptPx }) {
+    if (!intro) return null;
+    return (
+        <p style={{ margin: `0 0 ${ptPx(3)}px`, fontSize: baseFontPx, whiteSpace: 'pre-wrap',
+            breakInside: 'avoid', pageBreakInside: 'avoid' }}>
+            {intro.text}
+        </p>
     );
 }
 
@@ -178,8 +234,9 @@ export function buildSectionTitle(s) {
 }
 
 export function groupByType(exams) {
-    return TYPE_ORDER
-        .map(type => ({ type, items: exams.filter(e => (e.questionType ?? extractContent(e).type ?? 'single') === type) }))
+    exams = keepGroupsTogether(exams);
+    return SECTION_ORDER
+        .map(type => ({ type, items: exams.filter(e => sectionKey(e) === type) }))
         .filter(g => g.items.length > 0);
 }
 
@@ -414,15 +471,15 @@ export function ExamPreview({ settings, selectedExams }) {
         settings.date    && `日期：${settings.date}`,
     ].filter(Boolean);
 
-    const questions = selectedExams.map(exam => ({
+    const questions = keepGroupsTogether(selectedExams).map(exam => ({
         id: exam.id,
         ...extractContent(exam),
         questionType: exam?.questionType ?? extractContent(exam).type ?? 'single',
     }));
 
     const groups = settings.autoSections
-        ? TYPE_ORDER
-            .map(t => ({ type: t, items: questions.filter(q => (q.questionType ?? 'single') === t) }))
+        ? SECTION_ORDER
+            .map(t => ({ type: t, items: questions.filter(q => sectionKey(q) === t) }))
             .filter(g => g.items.length > 0)
         : [{ type: null, items: questions }];
 
@@ -506,6 +563,7 @@ export function ExamPreview({ settings, selectedExams }) {
                         const spacing = (gIdx > 0 || i > 0) ? ptPx(settings.questionSpacingPt || 10) : 0;
                         return (
                             <div key={q.id} data-qblock="1" data-first={i === 0 ? '1' : undefined} style={{ marginTop: spacing }}>
+                                <GroupIntro intro={groupIntroAt(group.items, i, q._qNum)} baseFontPx={baseFontPx} ptPx={ptPx} />
                                 <p style={{ margin: 0, fontSize: baseFontPx }}>
                                     <span style={{ userSelect: 'none' }}>
                                         {formatNumber(settings.numberingStyle, q._qNum)}&nbsp;
@@ -665,15 +723,15 @@ export function ExamPrintContent({ settings, selectedExams, screenPadding = fals
         settings.date    && `日期：${settings.date}`,
     ].filter(Boolean);
 
-    const questions = selectedExams.map(exam => ({
+    const questions = keepGroupsTogether(selectedExams).map(exam => ({
         id: exam.id,
         ...extractContent(exam),
         questionType: exam?.questionType ?? extractContent(exam).type ?? 'single',
     }));
 
     const groups = settings.autoSections
-        ? TYPE_ORDER
-            .map(t => ({ type: t, items: questions.filter(q => (q.questionType ?? 'single') === t) }))
+        ? SECTION_ORDER
+            .map(t => ({ type: t, items: questions.filter(q => sectionKey(q) === t) }))
             .filter(g => g.items.length > 0)
         : [{ type: null, items: questions }];
 
@@ -686,7 +744,7 @@ export function ExamPrintContent({ settings, selectedExams, screenPadding = fals
     const hrStyle = { margin: `${ptPx(2)}px 0`, border: 'none', borderTop: '0.5pt solid #888' };
 
     // ── 單題渲染（教師版：答案/解析直接放題目下方；學生版：保留作答空格）────
-    const renderQuestion = (q, spacing) => {
+    const renderQuestion = (q, spacing, intro = null) => {
         const isTeacher = settings.showAnswerKey;
 
         // 整理答案顯示
@@ -706,6 +764,8 @@ export function ExamPrintContent({ settings, selectedExams, screenPadding = fals
 
         return (
             <div key={q.id} style={{ marginTop: spacing, pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                {/* 題組的共用題材（只印在第一個小題前面） */}
+                <GroupIntro intro={intro} baseFontPx={baseFontPx} ptPx={ptPx} />
                 {/* 題幹 */}
                 <p style={{ margin: 0, fontSize: baseFontPx }}>
                     <span>{formatNumber(settings.numberingStyle, q._qNum)}&nbsp;</span>
@@ -854,7 +914,8 @@ export function ExamPrintContent({ settings, selectedExams, screenPadding = fals
                             </p>
                         ) : null}
                         {group.items.map((q, i) => renderQuestion(q,
-                            (gIdx > 0 || i > 0) ? ptPx(settings.questionSpacingPt || 10) : 0
+                            (gIdx > 0 || i > 0) ? ptPx(settings.questionSpacingPt || 10) : 0,
+                            groupIntroAt(group.items, i, q._qNum)
                         ))}
                     </div>
                 ))}

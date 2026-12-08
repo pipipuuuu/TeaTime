@@ -10,6 +10,9 @@ import { fmtDate, fmtTime } from './ui.jsx';
 
 /** 還沒開始的課才能取消（上過的課要留著當上課紀錄） */
 export const canCancel = (c, now = Date.now()) => new Date(c.start).getTime() > now;
+// 這堂課上完了嗎：老師按過「下課」（後端回傳 endedAt），或課表上的結束時間已經過了。
+// 「接下來的課」「今天還有幾堂」都用這個判斷，提早下課的課就不會一直留在列表上
+export const classIsOver = (c, now = Date.now()) => !!c.endedAt || new Date(c.end).getTime() <= now;
 
 /** 問過老師後取消；老師按「先不要」回傳 false，取消成功回傳 true，失敗丟錯 */
 export async function cancelClass(c, studentName = c.studentName) {
