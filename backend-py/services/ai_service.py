@@ -73,6 +73,17 @@ class AIService:
         self._throttles = {"cloudflare": int(os.getenv("WORKER_THROTTLE_MS", "0")),
                            "gemini": int(os.getenv("GEMINI_THROTTLE_MS", "7000"))}
         self.last_provider: Optional[str] = None  # 最近一次真的出題的是哪一個
+        self.chosen = False   # 老師這次有沒有自己選「先用哪個 AI」
+
+    def choose_first(self, name: Optional[str]) -> None:
+        """老師在出題畫面選的「先用哪個 AI」：gemini 或 cloudflare；auto／沒選就照 .env 的 AI_PROVIDER。
+        選的那個沒設定（例如 Render 沒有 GEMINI_API_KEY）就照舊；另一個還是當備用。"""
+        name = (name or "").strip().lower()
+        if name not in ("cloudflare", "gemini") or not self._has(name):
+            return
+        self.provider, self.chosen = name, True
+        self.batch_size = 3 if name == "cloudflare" else 10   # 和 __init__ 一樣：Worker 一次回覆的長度有限
+        self.throttle_ms = self._throttles[name]
 
     def _has(self, name: str) -> bool:
         return bool(self.worker_url) if name == "cloudflare" else bool(self.api_key)

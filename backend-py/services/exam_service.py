@@ -83,6 +83,7 @@ class ExamService:
         """出題並存進題庫。和前面重複、重出一次還是重複的題目不會存，原因記在 skipped。"""
         results: List[ExamEntity] = []
         self.ai.last_error = None
+        self.ai.choose_first(req.aiFirst)
         self._do_generate(req, results, lambda cur, tot: None, db, skipped if skipped is not None else [])
         self._raise_if_nothing(results)
         return results
@@ -110,6 +111,7 @@ class ExamService:
                 progress_cb("progress", {"current": cur, "total": tot})
 
             self.ai.last_error = None
+            self.ai.choose_first(req.aiFirst)
             self._flagged = []
             skipped: List[dict] = []
             self._do_generate(req, results, on_progress, db, skipped)
@@ -539,7 +541,7 @@ class ExamService:
             raw = self.ai.generate_batch(
                 system_prompt, user_prompt,
                 req.subject or "", req.topic or "", global_start, count, q_type, batch_schema,
-                prefer="gemini" if sub_type in PREFER_GEMINI_SUBTYPES else None,
+                prefer=self._prefer(sub_type),
             )
             parsed = self._parse_batch(raw)
             if parsed:
@@ -575,10 +577,16 @@ class ExamService:
             raw = self.ai.generate_question(
                 system_prompt, user_prompt,
                 req.subject or "", req.topic or "", global_start + i, q_type, schema,
-                prefer="gemini" if sub_type in PREFER_GEMINI_SUBTYPES else None,
+                prefer=self._prefer(sub_type),
             )
             results.append(raw)
         return results
+
+    def _prefer(self, sub_type: Optional[str]) -> Optional[str]:
+        """注音、改錯字這類題型預設先用 Gemini（Cloudflare 的模型常寫錯注音）；老師自己選了先用哪個 AI 就照老師的。"""
+        if self.ai.chosen:
+            return None
+        return "gemini" if sub_type in PREFER_GEMINI_SUBTYPES else None
 
     # ── 試卷結構（大題、題組；和 Java 版 doGenerateSections 相同）────────────
 
