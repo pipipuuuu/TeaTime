@@ -76,7 +76,7 @@ def _providers() -> list[tuple[str, callable]]:
     chain.append(("cloudflare-worker（JSON 模式）", _chat_worker))
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if key:
-        g = (GEMINI_OPENAI_URL, key, os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))   # 2.5-flash 新帳號已經不能用
+        g = (GEMINI_OPENAI_URL, key, os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite")   # 2.5-flash 新帳號已經不能用；變數清空也用預設
         chain.append((f"gemini 備用（{g[2]}）", lambda m, t, g=g: _chat_openai(g, m, t)))
     if os.getenv("AGENT_LLM_FALLBACK", "1").strip() == "0":
         chain = chain[:1]

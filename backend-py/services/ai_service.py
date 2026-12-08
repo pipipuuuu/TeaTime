@@ -50,8 +50,9 @@ class AIService:
         self.worker_url = (os.getenv("WORKER_URL") or DEFAULT_WORKER_URL).rstrip("/")
         self.last_error: Optional[str] = None
 
-        self.api_key = os.getenv("GEMINI_API_KEY", "")
-        self.model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")   # 2.5-flash 新帳號已經不能用
+        # 去掉前後空白：Render 後台貼上時常多一個空格或換行，金鑰就會被判無效
+        self.api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        self.model = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"   # 2.5-flash 新帳號已經不能用；變數清空也用預設
         if self.provider == "cloudflare":
             self.throttle_ms = int(os.getenv("WORKER_THROTTLE_MS", "0"))
             # Worker 單次回覆上限約 2048 tokens，一次只出幾題，避免題目被截斷
