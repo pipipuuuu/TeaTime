@@ -22,7 +22,7 @@ import ExamScoresCard from './ExamScoresCard.jsx';
 import ClassPrepDialog from './ClassPrepDialog.jsx';
 import { MaterialService } from '../../../services/api.js';
 import { coreSubject } from '../../subjects.js';
-import { HomeworkPublish, HomeworkHistory } from './HomeworkPanel.jsx';
+import { HomeworkPublish, HomeworkHistory, HomeworkEdit } from './HomeworkPanel.jsx';
 import { useAssignments, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { draftsOf, deleteDraft, DRAFT_STATUS, DRAFTS_EVENT } from '../../homework/drafts.js';
 import { friendlyError } from '../../errors.js';
@@ -866,6 +866,9 @@ function HomeworkCard({ s }) {
                                 </span>
                             </span>
                             <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${STATUS[status][1]}`}>{STATUS[status][0]}</span>
+                            {status === 'upcoming' && (
+                                <Btn variant="ghost" className="!py-1 text-xs flex-shrink-0" onClick={() => { setNotice(''); setOpen({ type: 'edit', assignment: a }); }}>編輯</Btn>
+                            )}
                         </li>
                     ))}
                 </ul>
@@ -880,12 +883,15 @@ function HomeworkCard({ s }) {
                 <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-2 sm:p-6" onClick={close}>
                     <div className="morandi-card w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
                         <div className="flex items-center justify-between px-4 py-3 border-b border-[#E8E6E1] flex-shrink-0">
-                            <div className="font-bold text-[#5D5963]">{open.type === 'history' ? `${s.name} 的發布紀錄` : open.draft ? `檢查課後複習（給 ${s.name}）` : `發布作業給 ${s.name}`}</div>
+                            <div className="font-bold text-[#5D5963]">{open.type === 'history' ? `${s.name} 的發布紀錄` : open.type === 'edit' ? `編輯作業「${open.assignment.title}」（給 ${s.name}）` : open.draft ? `檢查課後複習（給 ${s.name}）` : `發布作業給 ${s.name}`}</div>
                             <button onClick={close} aria-label="關閉" className="text-[#B3B0A6] hover:text-[#5D5963]"><X className="w-5 h-5" /></button>
                         </div>
                         <div className="flex-1 min-h-0 overflow-auto p-4 bg-[#F4F4F1]">
                             {open.type === 'history'
-                                ? <HomeworkHistory student={s} />
+                                ? <HomeworkHistory student={s} onEdit={(a) => setOpen({ type: 'edit', assignment: a })} />
+                                : open.type === 'edit'
+                                ? <HomeworkEdit key={open.assignment.id} student={s} assignment={open.assignment} onCancel={close}
+                                                onSaved={(a) => { close(); setNotice(`已更新「${a.title}」，${s.name} 在開放時間會看到修改後的版本。`); }} />
                                 : <HomeworkPublish key={open.draft?.id || 'new'} student={s} draft={open.draft || null} onPublished={(a) => { close(); setNotice(`已發布「${a.title}」給 ${s.name}，會在開放時間出現在他的星星助教。`); }} />}
                         </div>
                     </div>
