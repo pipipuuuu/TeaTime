@@ -549,7 +549,11 @@ async def read_figures(doc_key: str, pages: List[PageImage], ctx: Context) -> di
             known.update(seen)
             if not seen:
                 from services.ai_service import friendly_ai_error
-                raise fail(AI_FAILED, friendly_ai_error(svc.last_error), "取消勾選「讀圖出題」，照一般方式出題")
+                last = svc.last_error or ""
+                # 金鑰錯、模型名稱錯不是「等一下就好」：講清楚，讓老師知道要找負責部署的人（/api/ai/gemini-status 看得到原因）
+                msg = ("讀圖要用 Gemini，但系統的 Gemini 設定有問題，請通知負責部署的同學"
+                       if ("金鑰錯誤" in last or "Gemini 錯誤（4" in last) else friendly_ai_error(last))
+                raise fail(AI_FAILED, msg, "取消勾選「讀圖出題」，照一般方式出題")
         need = [n for n in nums if n not in known]
         figs = [{"page": n, **f} for n in nums for f in known.get(n, [])]
     return {"figures": figs, "need": need, "partial": failed}
