@@ -448,40 +448,17 @@ export default function EditorView({ initialExamIds = [] }) {
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
 
-    /** 學生版 Word */
+    /** 下載 Word：右上角選的是哪一版就下載哪一版（教師版含解答） */
     const handleExportDocx = async () => {
         setExportingDocx(true);
         setCompileError('');
         try {
             const title = settings.examTitle || '試卷';
+            const teacher = !!settings.showAnswerKey;
             await _exportDocxWithSettings(
-                { ...settings, showAnswerKey: false },
-                `TeaTime_${title}_學生版.docx`
+                { ...settings, showAnswerKey: teacher },
+                `TeaTime_${title}_${teacher ? '教師版' : '學生版'}.docx`
             );
-        } catch (err) {
-            setCompileError(friendlyError(err, 'Word 匯出失敗'));
-        } finally {
-            setExportingDocx(false);
-        }
-    };
-
-    /** 教師版 Word：同時下載學生版＋教師版兩份 */
-    const handleExportDocxTeacher = async () => {
-        setExportingDocx(true);
-        setCompileError('');
-        try {
-            const title = settings.examTitle || '試卷';
-            await _exportDocxWithSettings(
-                { ...settings, showAnswerKey: false },
-                `TeaTime_${title}_學生版.docx`
-            );
-            // 稍作延遲，避免瀏覽器同時觸發兩個下載被攔截
-            await new Promise(r => setTimeout(r, 400));
-            await _exportDocxWithSettings(
-                { ...settings, showAnswerKey: true },
-                `TeaTime_${title}_教師版.docx`
-            );
-            showToast('已下載學生版與教師版 Word 各一份');
         } catch (err) {
             setCompileError(friendlyError(err, 'Word 匯出失敗'));
         } finally {
@@ -1060,23 +1037,30 @@ export default function EditorView({ initialExamIds = [] }) {
                                 <RefreshCw className="w-3.5 h-3.5" />重新生成
                             </button>
                         )}
-                        {/* Word 匯出：學生版 | 教師版（下載兩份）*/}
-                        <div className="flex items-center gap-1 border border-[#8299A8] rounded-lg overflow-hidden">
-                            <button onClick={handleExportDocx} disabled={exportingDocx}
-                                title="下載學生版 Word（Ctrl+Shift+W）"
-                                className="flex items-center gap-1.5 text-xs font-sans px-3 py-1.5 text-[#8299A8] hover:bg-[#8299A8] hover:text-white transition-colors disabled:opacity-60">
-                                {exportingDocx
-                                    ? <><Loader className="w-3.5 h-3.5 animate-spin" />匯出中...</>
-                                    : <><FileDown className="w-3.5 h-3.5" />下載 Word</>
-                                }
+                        {/* 學生版／教師版：預覽、Word、PDF 都照這裡（和左邊「附解答（教師版）」是同一個設定） */}
+                        <div className="flex items-center bg-[#F4F4F1] rounded-lg p-0.5" role="group" aria-label="試卷版本">
+                            <button onClick={() => set('showAnswerKey', false)}
+                                className={`text-xs font-sans font-medium px-3 py-1.5 rounded-md transition-colors ${
+                                    !settings.showAnswerKey ? 'bg-white text-[#5D5963] shadow-sm' : 'text-[#B3B0A6] hover:text-[#5D5963]'
+                                }`}>
+                                學生版
                             </button>
-                            <div className="w-px h-4 bg-[#8299A8]/40 flex-shrink-0" />
-                            <button onClick={handleExportDocxTeacher} disabled={exportingDocx}
-                                title="下載教師版 Word（同時輸出學生版＋教師版兩份）"
-                                className="flex items-center gap-1 text-xs font-sans px-2.5 py-1.5 text-[#9CB39E] hover:bg-[#9CB39E] hover:text-white transition-colors disabled:opacity-60">
-                                教師版
+                            <button onClick={() => set('showAnswerKey', true)}
+                                className={`text-xs font-sans font-medium px-3 py-1.5 rounded-md transition-colors ${
+                                    settings.showAnswerKey ? 'bg-[#9CB39E] text-white shadow-sm' : 'text-[#B3B0A6] hover:text-[#5D5963]'
+                                }`}>
+                                教師版（含解答）
                             </button>
                         </div>
+                        {/* Word：下載上面選的那一版 */}
+                        <button onClick={handleExportDocx} disabled={exportingDocx}
+                            title={`下載${settings.showAnswerKey ? '教師版（含解答）' : '學生版'} Word（Ctrl+Shift+W）`}
+                            className="flex items-center gap-1.5 text-xs font-sans px-3 py-1.5 rounded-lg border border-[#8299A8] text-[#8299A8] hover:bg-[#8299A8] hover:text-white transition-colors disabled:opacity-60">
+                            {exportingDocx
+                                ? <><Loader className="w-3.5 h-3.5 animate-spin" />匯出中...</>
+                                : <><FileDown className="w-3.5 h-3.5" />下載 Word（{settings.showAnswerKey ? '教師版' : '學生版'}）</>
+                            }
+                        </button>
                         {/* PDF 預覽與列印 */}
                         <button onClick={() => setShowPDFPreview(true)}
                             title="預覽後列印或下載 PDF"

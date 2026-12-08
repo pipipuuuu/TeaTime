@@ -342,7 +342,7 @@ export default function UploadView({ setCurrentView }) {
     const [progress, setProgress]           = useState({ current: 0, total: 0, message: '' });
     const [savedCount, setSavedCount]       = useState(0);
     const [skippedList, setSkippedList]     = useState([]);   // 後端沒存的題目和原因（例如重複題）
-    const [flaggedList, setFlaggedList]     = useState([]);   // 驗算答案對不上、標成「AI 驗證未通過」的題目
+    const [flaggedList, setFlaggedList]     = useState([]);   // 答案 AI 沒辦法確定、換不到更好的題目，存進題庫標記「請確認答案」的題目
     const [formData, setFormData]           = useState({
         subject:          '數學',
         grade:            '國二',
@@ -751,12 +751,15 @@ export default function UploadView({ setCurrentView }) {
                         <Image className="w-3.5 h-3.5 text-[#8299A8]" />{figNote}
                     </p>
                 )}
-                {/* 驗算答案對不上的題目：已存進題庫，但標成未通過，請老師確認 */}
+                {/* 答案 AI 沒辦法確定、也換不到更好的題目：已存進題庫，標記「請確認答案」 */}
                 {flaggedList.length > 0 && (
                     <div className="mt-5 bg-[#FBEFEE] border border-[#E6C3BF] rounded-xl p-4 text-left text-sm font-sans space-y-2">
                         <p className="font-medium text-[#9A4F47] flex items-center gap-2">
                             <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-                            {flaggedList.length} 題沒通過 AI 檢查，已標成「AI 驗證未通過」，請到題庫確認
+                            {flaggedList.length} 題的答案請老師確認一下
+                        </p>
+                        <p className="text-xs text-[#9A4F47]">
+                            AI 另外算了一次，結果和題目給的答案不一樣，換了幾題也沒有更好的。題目已經存進題庫，標著「請確認答案」：
                         </p>
                         <ul className="list-disc pl-5 text-xs text-[#9A4F47] space-y-0.5">
                             {flaggedList.slice(0, 5).map((f, i) => (
@@ -778,7 +781,7 @@ export default function UploadView({ setCurrentView }) {
                         </p>
                         {dupCount > 0 && (
                             <div className="text-amber-700 text-xs leading-relaxed">
-                                <p>{dupCount} 題沒通過程式檢查（和前面的題目重複，或太像出版社的範例題），系統自動擋下來：</p>
+                                <p>{dupCount} 題出不來，沒有存進題庫：</p>
                                 <ul className="list-disc pl-5 mt-1 space-y-0.5">
                                     {skippedList.slice(0, 5).map((s, i) => (
                                         <li key={i}>第 {s.order} 題{s.stem ? `「${s.stem.length > 24 ? s.stem.slice(0, 24) + '…' : s.stem}」` : ''}：{s.reason}</li>
