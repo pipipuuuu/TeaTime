@@ -447,7 +447,7 @@ async function scanBusy(from, to, studentId) {
         const e = new Date(Math.min(s.getTime() + 60 * 86400000, end.getTime()));
         const r = await callTool('calendar', 'list_classes', { date_from: s.toISOString(), date_to: e.toISOString(), include_google_busy: true,
             ...(studentId && { check_student_id: studentId }) });
-        for (const c of r.classes || []) list.push({ s: new Date(c.start), e: new Date(c.end), what: `${c.studentName}的${c.subject}課` });
+        for (const c of r.classes || []) list.push({ s: new Date(c.start), e: new Date(c.endedAt || c.end), what: `${c.studentName}的${c.subject}課` }); // 提早下課的算到下課時間
         for (const b of r.studentBusy || []) list.push({ s: new Date(b.start), e: new Date(b.end), what: b.what });  // 學生在別位老師那邊的課
         if (Array.isArray(r.googleBusy)) for (const b of r.googleBusy) list.push({ s: new Date(b.start), e: new Date(b.end), what: '行事曆有事' });
         else google = r.googleBusy === null || r.googleBusy === undefined ? 'none' : 'error';

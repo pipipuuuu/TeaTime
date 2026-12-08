@@ -188,7 +188,9 @@ export async function callTool(serverId, toolName, args = {}, opts = {}) {
         } else {
             result = await callRemote(serverId, toolName, args, opts);
             if (readOnly) cache.set(cacheKey, { t: Date.now(), v: result });
-            else refreshServer(serverId);
+            // 有東西改了：全部快取都清掉。不同 server 的資料會互相影響（例如 records 記了「下課」，
+            // calendar 的課表就要顯示這堂課上完了），只清自己 server 的話，別的畫面會看到 30 秒前的舊資料
+            else cache.clear();
         }
         writeAudit({ ...base, ok: true, cacheHit, approved: !!opts.approved, ms: Math.round(performance.now() - started) });
         return result;

@@ -6,13 +6,13 @@
 // 下課自動產生的草稿（homework/drafts.js）也從這裡打開：題目、教法都先填好，老師只要檢查、設定開放時間再發布。
 // ======================================================================
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Upload, Loader, Sparkles, Plus, Trash2, CheckCircle2, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Send, Cloud } from 'lucide-react';
+import { BookOpen, Upload, Loader, Sparkles, Plus, Trash2, CheckCircle2, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Send, Cloud, Pencil, Save } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { MaterialService } from '../../../services/api.js';
 import { Btn, ErrorBox, fmtDate, fmtTime } from './ui.jsx';
 import { generateQuestions, generatePlans, MismatchError, strictChecks } from '../../homework/ai.js';
 import AiFirstPicker from '../../AiFirstPicker.jsx';
-import { checkQuestions, answerText, SIMPLIFIED } from '../../homework/prompts.js';
+import { checkQuestions, answerText, SIMPLIFIED, cleanQuestion } from '../../homework/prompts.js';
 import { useAssignments, saveAssignment, deleteAssignment, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { deleteDraft, questionMaterial, rangeLabel, rangeText, rangeUsable } from '../../homework/drafts.js';
 import { coordinateQuestions, reviewQuestions, errorsOf, warningsOf } from '../../homework/coordinator.js';
@@ -453,9 +453,95 @@ function QuestionEditor({ q, i, onChange, onDelete }) {
     );
 }
 
+// ---------------- 修改已發布、還沒開始的作業 ----------------
+// 後端（records/publish_assignment）同一個 id 再發一次＝修改；作業開始後後端會拒絕，避免學生寫到一半題目被換掉
+export function HomeworkEdit({ student, assignment, onSaved, onCancel }) {
+    const [title, setTitle] = useState(assignment.title || '');
+    const [start, setStart] = useState(assignment.start);
+    const [end, setEnd] = useState(assignment.end);
+    const [qs, setQs] = useState(() => assignment.questions.map(cleanQuestion));
+    const [plans, setPlans] = useState(() => assignment.plans || []);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState(null);
+    const checks = useMemo(() => checkQuestions(qs, true), [qs]);
+
+    const setQ = (i, patch) => setQs(list => list.map((q, k) => (k === i ? { ...q, ...patch } : q)));
+    const removeQ = (i) => { setQs(list => list.filter((_, k) => k !== i)); setPlans(list => list.filter((_, k) => k !== i)); };
+    const setPlan = (i, patch) => setPlans(list => list.map((p, k) => (k === i ? { ...p, ...patch } : p)));
+
+    const save = async () => {
+        setError(null);
+        const problems = [];
+        if (assignment.start <= Date.now()) problems.push('這份作業已經開始，不能再修改。');
+        if (!(end > start)) problems.push('結束時間要晚於開始時間。');
+        if (end <= Date.now()) problems.push('結束時間已經過了。');
+        problems.push(...checks.blocks);
+        const missing = plans.map((p, i) => (!p?.remind || !p?.guide || !p?.check ? i + 1 : 0)).filter(Boolean);
+        if (missing.length) problems.push(`第 ${missing.join('、')} 題的教學方式還有欄位沒填。`);
+        if (problems.length) return setError({ message: problems.join(' ') });
+        setSaving(true);
+        try {
+            const a = await saveAssignment({ ...assignment, title: title.trim() || assignment.title, start, end, questions: qs, plans, editedAt: Date.now() });
+            onSaved(a);
+        } catch (e) { setError({ message: `儲存失敗：${friendlyError(e)}` }); }
+        finally { setSaving(false); }
+    };
+
+    return (
+        <div className="space-y-3">
+            <Section n={1} title="作業名稱和開放時間" done={end > start}>
+                <label className="block text-xs font-sans text-[#8299A8] mb-2">作業名稱
+                    <input className={input} value={title} onChange={e => setTitle(e.target.value)} />
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="text-xs font-sans text-[#8299A8]">開始
+                        <input type="datetime-local" className={input} value={toLocalInput(start)} onChange={e => setStart(new Date(e.target.value).getTime())} />
+                    </label>
+                    <label className="text-xs font-sans text-[#8299A8]">結束
+                        <input type="datetime-local" className={input} value={toLocalInput(end)} onChange={e => setEnd(new Date(e.target.value).getTime())} />
+                    </label>
+                </div>
+            </Section>
+
+            <Section n={2} title="題目" done={qs.length > 0 && !checks.blocks.length} hint={`共 ${qs.length} 題`}>
+                <div className="space-y-3">
+                    {qs.map((q, i) => <QuestionEditor key={i} q={q} i={i} onChange={p => setQ(i, p)} onDelete={() => removeQ(i)} />)}
+                    {[...checks.blocks, ...checks.warns].length > 0 && (
+                        <div className="rounded-lg bg-[#E5D298]/25 px-3 py-2 text-xs font-sans text-[#9A6B2F] space-y-0.5">
+                            {[...checks.blocks, ...checks.warns].map((t, k) => <div key={k} className="flex gap-1"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />系統檢查：{t}</div>)}
+                        </div>
+                    )}
+                </div>
+            </Section>
+
+            <Section n={3} title="學生寫錯時，星星助教怎麼教" done={plans.length === qs.length} hint="改了題目的話，記得一起看這裡">
+                <div className="space-y-3">
+                    {plans.map((p, i) => (
+                        <div key={i} className="rounded-lg border border-[#E8E6E1] p-3 space-y-2">
+                            <div className="text-sm font-sans"><b className="text-[#5D5963]">第 {i + 1} 題</b> <span className="text-[#8299A8]">{qs[i]?.q}（答案：{qs[i] ? answerText(qs[i]) : ''}）</span></div>
+                            {[['remind', '先提醒的重點', 2], ['guide', '引導方式', 3], ['check', '確認學會的問題', 1]].map(([k, label, rows]) => (
+                                <label key={k} className="block text-xs font-sans text-[#8299A8]">{label}
+                                    <textarea rows={rows} className={input} value={p?.[k] || ''} onChange={e => setPlan(i, { [k]: e.target.value })} />
+                                </label>
+                            ))}
+                        </div>
+                    ))}
+                </div>
+            </Section>
+
+            <ErrorBox error={error} />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+                <Btn variant="ghost" onClick={onCancel} disabled={saving}>取消</Btn>
+                <Btn onClick={save} disabled={saving}>{saving ? <Loader className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}儲存修改</Btn>
+            </div>
+            <p className="text-xs font-sans text-[#B3B0A6] text-right">作業開始（{fmtMs(assignment.start)}）之前都可以改；開始後學生在寫，就不能改了。</p>
+        </div>
+    );
+}
+
 // ---------------- 這位學生的發布紀錄 ----------------
 // ---- 發布紀錄＋學生交卷狀況 ----
-export function HomeworkHistory({ student }) {
+export function HomeworkHistory({ student, onEdit }) {
     const { list, loading, error } = useAssignments(student.id);
     const [open, setOpen] = useState(null);
     const [delError, setDelError] = useState(null);
@@ -505,7 +591,9 @@ export function HomeworkHistory({ student }) {
                                     })}
                                 </ol>
                                 {st === 'upcoming' && (
-                                    <div className="flex justify-end">
+                                    <div className="flex justify-end gap-4">
+                                        {onEdit && <button onClick={() => onEdit(a)}
+                                                className="flex items-center gap-1 text-xs text-[#8299A8] hover:underline"><Pencil className="w-3.5 h-3.5" />編輯這份作業</button>}
                                         <button onClick={() => remove(a)}
                                                 className="flex items-center gap-1 text-xs text-[#BA8781] hover:underline"><Trash2 className="w-3.5 h-3.5" />刪除這份作業</button>
                                     </div>

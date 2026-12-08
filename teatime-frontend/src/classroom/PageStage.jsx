@@ -17,10 +17,11 @@ const CHUNK = 60000;          // data channel 一則訊息的大小上限內，�
 
 // send 不給（例如老師自己看的詳解版）就什麼都不傳；keys=false 不接鍵盤（同一頁有兩個 PageStage 時只讓主畫面接）
 const noSend = () => {};
-export default function PageStage({ doc, title, page, onPage, pen, penColor, penMode, send = noSend, apiRef, keys = true }) {
+export default function PageStage({ doc, title, page, onPage, pen, penColor, penMode, send = noSend, apiRef, keys = true, onHistory }) {
     const boxRef = useRef(null), pageCv = useRef(null), inkCv = useRef(null);
     const view = useRef({ s: 0, x: 0, y: 0 });       // s：頁面顯示寬度（px）；x, y：頁面左上角在框裡的位置
     const ink = useRef({});                            // 每頁的筆跡 { 頁碼: [筆跡...] }
+    const hist = useRef({});                           // 每頁的「上一步／下一步」{ 頁碼: { undo: [筆跡快照...], redo: [...] } }
     const bmp = useRef({ page: -1, w: 0, canvas: null, busy: false });
     const [fitMode, setFitMode] = useState(null);      // 'page'：整頁；'width'：頁寬；null：自己縮放過
     const [zoomPct, setZoomPct] = useState(100);
@@ -153,8 +154,41 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
         sendView();
         sendPageImage(p).catch(() => {});
     };
+    // ---- 上一步／下一步：改筆跡之前先記下這頁原本的樣子 ----
+    const histOf = (p) => (hist.current[p] ||= { undo: [], redo: [] });
+    const tellHistory = () => { const h = histOf(live.current.page); onHistory?.({ undo: h.undo.length > 0, redo: h.redo.length > 0 }); };
+    const remember = (p) => {
+        const h = histOf(p);
+        h.undo.push((ink.current[p] || []).slice());
+        if (h.undo.length > 100) h.undo.shift();
+        h.redo = [];
+        tellHistory();
+    };
+    // 學生那邊：先清掉這頁，再一筆一筆重送（用原本就有的訊息，星星助教不用改）
+    const resendPage = (p) => {
+        const send = live.current.send;
+        send({ t: 'clear', stage: 'doc', page: p });
+        for (const st of ink.current[p] || []) {
+            const [x, y] = st.pts[0];
+            send({ t: 'start', stage: 'doc', page: p, id: st.id, color: st.color, size: st.size, x, y });
+            for (let i = 1; i < st.pts.length; i += 200) send({ t: 'pts', stage: 'doc', page: p, id: st.id, pts: st.pts.slice(i, i + 200) });
+        }
+    };
+    const stepHistory = (from, to) => {
+        const p = live.current.page, h = histOf(p);
+        if (!h[from].length) return;
+        h[to].push((ink.current[p] || []).slice());
+        ink.current[p] = h[from].pop();
+        resendPage(p);
+        drawInk();
+        tellHistory();
+    };
+    const undo = () => stepHistory('undo', 'redo');
+    const redo = () => stepHistory('redo', 'undo');
     const clearInk = () => {
         const p = live.current.page;
+        if (!(ink.current[p] || []).length) return;
+        remember(p);
         ink.current[p] = [];
         live.current.send({ t: 'clear', stage: 'doc', page: p });
         drawInk();
@@ -174,11 +208,11 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
         if (p !== live.current.page) { pendingY.current = y; onPage(p); }
         else if (y != null) showY(y);
     };
-    if (apiRef) apiRef.current = { sendState, clearInk, goTo };
+    if (apiRef) apiRef.current = { sendState, clearInk, goTo, undo, redo };
 
     // 換教材：筆跡、快取清掉
     useEffect(() => {
-        ink.current = {}; imgCache.current = new Map(); bmp.current = { page: -1, w: 0, canvas: null, busy: false };
+        ink.current = {}; hist.current = {}; imgCache.current = new Map(); bmp.current = { page: -1, w: 0, canvas: null, busy: false };
     }, [doc]);
     // 換頁：照目前的對齊方式擺好、畫新的一頁、告訴學生
     useEffect(() => {
@@ -187,6 +221,7 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
         if (pendingY.current != null) { showY(pendingY.current); pendingY.current = null; }
         ensureBitmap(true);
         sendState();
+        tellHistory(); // 每頁有自己的上一步／下一步
     }, [doc, page]); // eslint-disable-line react-hooks/exhaustive-deps
     // 視窗大小變了：有對齊就重新對齊，否則保持位置
     useEffect(() => {
@@ -233,6 +268,8 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
     const cancelStroke = () => {
         const a = act.current, p = live.current.page;
         if (a?.kind !== 'draw') return;
+        const h = histOf(p);
+        if (h.undo.length) { h.undo.pop(); tellHistory(); } // 誤觸的那一筆不算一步
         ink.current[p] = (ink.current[p] || []).filter(s => s.id !== a.st.id);
         flushPts();
         live.current.send({ t: 'erase', stage: 'doc', page: p, ids: [a.st.id] });
@@ -256,6 +293,7 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
         const pt = toPage(e);
         if (mode === 'lasso') { lasso.current = [pt]; act.current = { kind: 'lasso' }; return; }
         const st = { id: Date.now() + Math.random(), color, size: PEN_SIZE, pts: [pt] };
+        remember(p);
         (ink.current[p] ||= []).push(st);
         act.current = { kind: 'draw', st };
         live.current.send({ t: 'start', stage: 'doc', page: p, id: st.id, color, size: st.size, x: pt[0], y: pt[1] });
@@ -309,6 +347,7 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
             lasso.current = null;
             const ids = poly.length > 2 ? (ink.current[p] || []).filter(s => s.pts.some(pt => inPolygon(pt, poly))).map(s => s.id) : [];
             if (ids.length) {
+                remember(p);
                 ink.current[p] = ink.current[p].filter(s => !ids.includes(s.id));
                 live.current.send({ t: 'erase', stage: 'doc', page: p, ids });
             }

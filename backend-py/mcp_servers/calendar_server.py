@@ -118,21 +118,17 @@ def list_classes(date_from: str, date_to: str, ctx: Context, student_id: Optiona
         # 老師已經按「下課」的課：endedAt 是下課時間（課表上的時間還沒到也算下課了）。
         # 之後又重新開始上課（有還沒結束的上課紀錄）就不算。星星助教用這個決定能不能加入視訊、下一堂課是哪堂
         if rows:
-            sess = db.query(ClassSessionEntity).filter(ClassSessionEntity.class_id.in_([c.id for c in rows])).all()
-            open_ids = {s.class_id for s in sess if s.ended_at is None}
-            ended = {}
-            for s in sess:
-                if s.ended_at and s.class_id not in open_ids and (s.class_id not in ended or s.ended_at > ended[s.class_id]):
-                    ended[s.class_id] = s.ended_at
+            ended = _ended_at(db, [c.id for c in rows])
             for c in classes:
                 c["endedAt"] = iso(ended[c["id"]]) if c["id"] in ended else None
         # 要幫某位學生排課：學生在別位老師那邊的課也要避開（學生不能同時上兩堂）。只給有教這位學生的老師看，而且只說時間和科目
         student_spans = []
         if include_google_busy and check_student_id and actor.role == "teacher" and visible_subjects(db, actor, check_student_id):
             sname = names.get(check_student_id) or "學生"
-            for c in (db.query(ClassEntity).filter(ClassEntity.student_id == check_student_id, ClassEntity.teacher_id != actor.id,
-                                                   ClassEntity.start_at < end, ClassEntity.end_at > start)):
-                student_spans.append((c.start_at, c.end_at, f"{sname}已經有{c.subject}課"))
+            others = (db.query(ClassEntity).filter(ClassEntity.student_id == check_student_id, ClassEntity.teacher_id != actor.id,
+                                                   ClassEntity.start_at < end, ClassEntity.end_at > start).all())
+            for c, c_end in _busy_until(db, others, start):
+                student_spans.append((c.start_at, c_end, f"{sname}已經有{c.subject}課"))
         if actor.role == "teacher" and rows:  # 有沒有備好隨堂練習（幾題）
             preps = {p.class_id: p for p in db.query(ClassPrepEntity).filter(ClassPrepEntity.class_id.in_([c.id for c in rows]))}
             for c in classes:
@@ -141,7 +137,10 @@ def list_classes(date_from: str, date_to: str, ctx: Context, student_id: Optiona
     extra = {}
     if include_google_busy and actor.role == "teacher":
         gb = _google_busy(actor.id, start, end)
-        spans = [(parse_time(c["start"], "start"), parse_time(c["end"], "end"), f"{c['studentName']}的{c['subject']}課") for c in classes]
+        # 已經按下課的課：只算到下課時間（下課後那段時間可以再排）
+        spans = [(parse_time(c["start"], "start"), parse_time(c.get("endedAt") or c["end"], "end"), f"{c['studentName']}的{c['subject']}課")
+                 for c in classes]
+        spans = [x for x in spans if x[1] > x[0]]
         spans += [(parse_time(b["start"], "start"), parse_time(b["end"], "end"), "Google 日曆有事") for b in (gb if isinstance(gb, list) else [])]
         spans += student_spans
         spans.sort()
@@ -166,6 +165,26 @@ def list_classes(date_from: str, date_to: str, ctx: Context, student_id: Optiona
             if not hit and isinstance(gb, dict):  # 讀不到 Google 日曆：不能說「可以排」
                 extra["askedTime"].update(free=None, answer=f"{t} TeaTime 沒有課，但讀不到 Google 日曆，請老師自己確認那時候有沒有事")
     return {"classes": classes, **extra, **meta("calendar", google_synced=False, total=len(classes))}
+
+
+def _ended_at(db, class_ids) -> dict:
+    """老師已經按「下課」的課 → 下課時間。之後又重新開始上課（有還沒結束的上課紀錄）就不算。"""
+    if not class_ids:
+        return {}
+    sess = db.query(ClassSessionEntity).filter(ClassSessionEntity.class_id.in_(list(class_ids))).all()
+    open_ids = {s.class_id for s in sess if s.ended_at is None}
+    ended = {}
+    for s in sess:
+        if s.ended_at and s.class_id not in open_ids and (s.class_id not in ended or s.ended_at > ended[s.class_id]):
+            ended[s.class_id] = s.ended_at
+    return ended
+
+
+def _busy_until(db, rows, after) -> list:
+    """撞課檢查用：每堂課實際占到什麼時候（提早按下課的課算到下課時間），只留下 after 之後還占著時間的。"""
+    ended = _ended_at(db, [c.id for c in rows])
+    out = [(c, ended.get(c.id, c.end_at)) for c in rows]
+    return [(c, until) for c, until in out if until > after]
 
 
 def _google_busy(teacher_id: str, start: datetime, end: datetime):
@@ -212,15 +231,16 @@ def create_class(student_id: str, subject: str, start: str, end: str, ctx: Conte
             raise fail(INVALID_PARAMS, f"你沒有教這位學生{subject}", "你教的科目：" + "、".join(subjects))
         names = _names(db)
         # 【第 6 週 P7】撞課檢查：失敗時回 TIME_CONFLICT，hint 告訴 AI「先用 list_classes 查空檔」
-        clash = (db.query(ClassEntity)
-                 .filter(ClassEntity.teacher_id == actor.id, ClassEntity.start_at < e, ClassEntity.end_at > s).first())
+        # 已經按下課的課只算到下課時間：提早下課後，那段時間可以再排
+        clash = next((c for c, _ in _busy_until(db, db.query(ClassEntity).filter(
+            ClassEntity.teacher_id == actor.id, ClassEntity.start_at < e, ClassEntity.end_at > s).all(), s)), None)
         if clash:
             raise fail(TIME_CONFLICT, f"時間和「{clash.title}」（{names.get(clash.student_id)}）重疊",
                        "換一個時段，或先用 list_classes 查空檔")
         # 學生這段時間已經有課（例如別位老師的課）：學生不能同時上兩堂，一律擋下，不能按確認硬排。
         # 別位老師的課只說時間和科目，不透露是哪位老師、課名。
-        busy_student = (db.query(ClassEntity)
-                        .filter(ClassEntity.student_id == student_id, ClassEntity.start_at < e, ClassEntity.end_at > s).first())
+        busy_student = next((c for c, _ in _busy_until(db, db.query(ClassEntity).filter(
+            ClassEntity.student_id == student_id, ClassEntity.start_at < e, ClassEntity.end_at > s).all(), s)), None)
         if busy_student:
             mine = busy_student.teacher_id == actor.id
             what = f"「{busy_student.title}」" if mine else f"{busy_student.subject}課"

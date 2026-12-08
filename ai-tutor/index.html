@@ -28,7 +28,7 @@
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Nunito:wght@700;800;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@500;700&family=Nunito:wght@700;800;900&display=swap">
 <style>
 /* Layout: teacher pages are a centered document column; student pages put the star tutor on a canvas with a panel on the right. */
 :root {
@@ -271,6 +271,8 @@ summary { cursor: pointer; font-weight: 700; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
+<!-- 和老師端統一的外觀（顏色不變）：見 theme.css -->
+<link rel="stylesheet" href="theme.css">
 </head>
 <body>
 <div id="demoBanner" hidden>示範模式：還沒在 config.js 設定 AI（Cloudflare Worker 網址或 Claude API Key），出題、教學和分析都是簡化的示範版本。</div>
@@ -486,7 +488,18 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { toast("瀏覽器無法儲存資料，請確認沒有使用無痕模式。"); return false; } }
 };
 const K_ASSIGN = "tutor2.assignments", K_SUB = "tutor2.submissions", K_ASK = "tutor2.asks";
-const assignments = () => store.get(K_ASSIGN, []);
+// AI 有時把選項寫成「A. 問號」，畫面又會在前面加 A，變成「A. A. 問號」：
+// 只有開頭的字母剛好是這個位置的字母才去掉（和老師端 src/homework/prompts.js 同一條規則）
+const OPT_LABEL = /^\s*(?:[(（]\s*([A-Da-dＡ-Ｄａ-ｄ])\s*[)）]|([A-Da-dＡ-Ｄａ-ｄ])\s*[.．、:：)）])\s*/;
+function stripOptionLabel(o, j) {
+  const m = String(o ?? "").match(OPT_LABEL);
+  if (!m) return String(o ?? "");
+  const letter = (m[1] || m[2]).normalize("NFKC").toUpperCase();
+  return letter === "ABCD"[j] ? String(o).slice(m[0].length) : String(o);
+}
+const tidyAssignment = a => (a && Array.isArray(a.questions)
+  ? { ...a, questions: a.questions.map(q => (q && q.type === "choice" && Array.isArray(q.options) ? { ...q, options: q.options.map(stripOptionLabel) } : q)) } : a);
+const assignments = () => store.get(K_ASSIGN, []).map(tidyAssignment);
 const submissions = () => store.get(K_SUB, []);
 const subFor = id => submissions().find(s => s.assignmentId === id) || null;
 // 存在這台手機，同時通知 home.js 用 records/save_submission 存到後端（老師端才看得到）；savedAt 用來判斷哪一份比較新
@@ -758,7 +771,7 @@ function normalizeQuestions(x) {
     title: str(x.title),
     questions: arr(x.questions).map(q => {
       const type = str(q && q.type) === "fill" || !arr(q && q.options).length ? "fill" : "choice";
-      return { type, q: str(q && q.q), options: type === "choice" ? arr(q.options).map(str).slice(0, 4) : [], answer: type === "choice" ? toIndex(q.answer) : -1,
+      return { type, q: str(q && q.q), options: type === "choice" ? arr(q.options).map(str).slice(0, 4).map(stripOptionLabel) : [], answer: type === "choice" ? toIndex(q.answer) : -1,
         accept: type === "fill" ? arr(q.accept).map(str).filter(Boolean) : [], explain: str(q && q.explain), point: str(q && q.point) };
     }).filter(q => q.q)
   };

@@ -28,7 +28,10 @@ async function readTextPages(material) {
 function MaterialPick({ icon: Icon, label, hint, value, onChange, materials, onUploaded, subject }) {
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState(null);
-    const usable = materials.filter(m => m.hasFile || m.source === 'drive' || m.id === value);
+    // 只列有原始檔的（PDF／圖片才能一頁頁顯示、自動找題目）；這堂課科目的排前面
+    const usable = materials.filter(m => m.hasFile || m.source === 'drive' || m.id === value)
+        .map((m, i) => ({ m, i, same: subject && m.subject === subject ? 0 : 1 }))
+        .sort((a, b) => a.same - b.same || a.i - b.i).map(x => x.m);
     const upload = async (file) => {
         if (!file) return;
         if (!canShowAsPages(file.type, file.name)) { setErr(new Error('請選 PDF 或圖片檔')); return; }
@@ -45,8 +48,8 @@ function MaterialPick({ icon: Icon, label, hint, value, onChange, materials, onU
                     <option value="">（不用）</option>
                     {usable.map(m => <option key={m.id} value={m.id}>{m.filename}{m.subject ? `（${m.subject}）` : ''}</option>)}
                 </select>
-                <label className={`inline-flex items-center gap-1 px-2.5 rounded-lg border border-[#B3B0A6] text-xs font-sans cursor-pointer hover:bg-[#F4F4F1] ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
-                    {busy ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}從電腦上傳
+                <label title="從電腦上傳" className={`flex-shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#B3B0A6] text-xs font-sans text-[#5D5963] bg-white cursor-pointer hover:bg-[#F4F4F1] ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
+                    {busy ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}上傳
                     <input type="file" className="hidden" accept=".pdf,image/*" onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} />
                 </label>
             </div>
@@ -143,11 +146,10 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
     const byId = useMemo(() => Object.fromEntries(materials.map(m => [m.id, m])), [materials]);
 
     // 自動找題目：有詳解版就讀詳解版（答案在上面），沒有就讀考卷（只找得到題號）
-    const detect = async () => {
-        const srcId = keyId || examId;
+    const detect = async (srcId = keyId || examId, { auto = false } = {}) => {
         const m = byId[srcId];
-        if (!m) { setDetectMsg({ bad: true, text: '先選考卷或詳解版' }); return; }
-        if (sections.length && !window.confirm('自動找題目會換掉現在的答案卡，確定嗎？')) return;
+        if (!m) { if (!auto) setDetectMsg({ bad: true, text: '先選考卷或詳解版' }); return; }
+        if (!auto && sections.length && !window.confirm('自動找題目會換掉現在的答案卡，確定嗎？')) return;
         setDetecting(true); setDetectMsg(null);
         try {
             const pages = await readTextPages(m);
@@ -166,14 +168,18 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
                     (noAns ? `有 ${noAns} 題沒找到答案，請補上或改成「老師批改」。` : '答案都找到了，請快速看一下有沒有錯。') +
                     (pages.length > 3 && to - from + 1 === pages.length ? `（這份有 ${pages.length} 頁，如果是好幾課的卷子印在一起，請填頁數範圍再找一次）` : ''),
             });
-        } catch (e) { setDetectMsg({ bad: true, text: e.message }); }
+        } catch (e) { setDetectMsg({ bad: true, text: `讀不到這份檔案的文字：${e.message}。可以用下面「新增大題」自己建答案卡。` }); }
         finally { setDetecting(false); }
     };
+    // 答案卡還沒東西、或只有題號沒有答案（例如先選了考卷）時，選好教材就直接幫忙找，不用再按一次
+    const noAnswersYet = !sections.length || sections.every(s => s.items.every(i => !String(i.answer || '').trim()));
+    const pickExam = (id) => { setExamId(id); if (id && !keyId && noAnswersYet) detect(id, { auto: true }); };
+    const pickKey = (id) => { setKeyId(id); if (id && noAnswersYet) detect(id, { auto: true }); };
 
     const addSection = () => {
         const count = Math.max(1, Math.min(100, Number(newSec.count) || 1));
         setSections([...sections, {
-            name: newSec.name.trim() || `第${sections.length + 1}大題`,
+            name: newSec.name.trim() || `${'一二三四五六七八九十'[sections.length] || sections.length + 1}、${TYPES[newSec.type]}題`,
             items: Array.from({ length: count }, (_, i) => ({ n: String(i + 1), type: newSec.type, answer: '', pos: null })),
         }]);
         setNewSec({ name: '', count: 10, type: newSec.type });
@@ -212,14 +218,14 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
                         )}
                         <div className="grid md:grid-cols-2 gap-4">
                             <MaterialPick icon={FileText} label="考卷（學生看的）" hint="上課時畫面上顯示這份，學生看著作答" subject={cls.subject}
-                                value={examId} onChange={setExamId} materials={materials} onUploaded={m => setMaterials(l => [m, ...l])} />
+                                value={examId} onChange={pickExam} materials={materials} onUploaded={m => setMaterials(l => [m, ...l])} />
                             <MaterialPick icon={KeyRound} label="詳解版／教室版（只有你看得到）" hint="你自己的詳解，上課點題號會跳到那一題，學生看不到" subject={cls.subject}
-                                value={keyId} onChange={setKeyId} materials={materials} onUploaded={m => setMaterials(l => [m, ...l])} />
+                                value={keyId} onChange={pickKey} materials={materials} onUploaded={m => setMaterials(l => [m, ...l])} />
                         </div>
 
                         <div className="rounded-lg border border-dashed border-[#B3B0A6] p-3 space-y-2">
                             <div className="flex flex-wrap items-center gap-2 text-sm font-sans text-[#5D5963]">
-                                <Btn className="!py-1.5 text-xs" onClick={detect} disabled={detecting || !(keyId || examId)}>
+                                <Btn className="!py-1.5 text-xs" onClick={() => detect()} disabled={detecting || !(keyId || examId)}>
                                     {detecting ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}自動找題目和答案
                                 </Btn>
                                 <span>只看第</span>
@@ -237,22 +243,27 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
                                 <span className="font-medium text-[#5D5963]">答案卡</span>
                                 <span className="text-xs font-sans text-[#8299A8]">{sections.length} 個大題、{countItems(sections)} 題</span>
                                 <span className="flex-1" />
-                                <input className={`${input} w-56`} placeholder="練習名稱" value={title} onChange={e => setTitle(e.target.value)} />
+                                <label className="flex items-center gap-1.5 text-xs font-sans text-[#8299A8]">練習名稱
+                                    <input className={`${input} w-48`} placeholder="例如：第 3 章隨堂練習" value={title} onChange={e => setTitle(e.target.value)} />
+                                </label>
                             </div>
                             {sections.map((sec, i) => (
                                 <SectionEditor key={i} sec={sec}
                                     onChange={(v) => setSections(sections.map((x, j) => j === i ? v : x))}
                                     onDelete={() => setSections(sections.filter((_, j) => j !== i))} />
                             ))}
-                            <div className="flex flex-wrap items-center gap-2 text-sm font-sans text-[#5D5963]">
-                                <span>新增大題</span>
-                                <input className={`${input} w-32`} placeholder="名稱（例如選擇題）" value={newSec.name} onChange={e => setNewSec({ ...newSec, name: e.target.value })} />
-                                <input className={`${input} w-16`} type="number" min="1" max="100" value={newSec.count} onChange={e => setNewSec({ ...newSec, count: e.target.value })} />
+                            {!sections.length && !detecting && (
+                                <div className="text-xs font-sans text-[#B3B0A6]">還沒有答案卡：選好上面的考卷或詳解版會自動找；找不到的話，用下面自己建。</div>
+                            )}
+                            <div className="flex flex-wrap items-center gap-2 text-sm font-sans text-[#5D5963] rounded-lg bg-[#F9F9F7] px-3 py-2">
+                                <span className="text-xs text-[#8299A8]">自己新增一個大題：</span>
+                                <input className={`${input} w-16`} type="number" min="1" max="100" aria-label="題數" value={newSec.count} onChange={e => setNewSec({ ...newSec, count: e.target.value })} />
                                 <span>題</span>
-                                <select className={input} value={newSec.type} onChange={e => setNewSec({ ...newSec, type: e.target.value })}>
-                                    {Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                                <select className={input} aria-label="題型" value={newSec.type} onChange={e => setNewSec({ ...newSec, type: e.target.value })}>
+                                    {Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}題</option>)}
                                 </select>
-                                <Btn variant="ghost" className="!py-1 text-xs" onClick={addSection}><Plus className="w-3.5 h-3.5" />加</Btn>
+                                <input className={`${input} w-36`} placeholder="名稱（可不填）" value={newSec.name} onChange={e => setNewSec({ ...newSec, name: e.target.value })} />
+                                <Btn variant="ghost" className="!py-1 text-xs" onClick={addSection}><Plus className="w-3.5 h-3.5" />新增</Btn>
                             </div>
                         </div>
 

@@ -53,6 +53,18 @@ const PLANS_SYSTEM = `你協助台灣的國中老師，規劃學生寫錯練習�
 - check：一個和原題不同、但考同一個重點的小問題，用來確認學生真的懂了。
 只能根據教材內容。全部使用繁體中文，不要出現簡體字。`;
 
+// AI 有時把選項寫成「A. 問號」，畫面又會在前面加 A，變成「A. A. 問號」：
+// 只有開頭的字母剛好是這個位置的字母（第 1 個是 A、第 2 個是 B…）才去掉，避免誤刪「A.M.」這種內容
+const OPT_LABEL = /^\s*(?:[(（]\s*([A-Da-dＡ-Ｄａ-ｄ])\s*[)）]|([A-Da-dＡ-Ｄａ-ｄ])\s*[.．、:：)）])\s*/;
+function stripOptionLabel(o, j) {
+  const m = String(o ?? "").match(OPT_LABEL);
+  if (!m) return String(o ?? "");
+  const letter = (m[1] || m[2]).normalize("NFKC").toUpperCase();
+  return letter === "ABCD"[j] ? String(o).slice(m[0].length) : String(o);
+}
+// 已經存好的題目（舊作業）顯示前也整理一次
+const cleanQuestion = q => (q && q.type === "choice" && Array.isArray(q.options) ? { ...q, options: q.options.map(stripOptionLabel) } : q);
+
 function normalizeQuestions(x) {
   x = x || {};
   const toIndex = v => { if (typeof v === "string" && /^[A-Da-d]$/.test(v.trim())) return "ABCD".indexOf(v.trim().toUpperCase()); const n = Number(v); return Number.isInteger(n) ? n : -1; };
@@ -60,7 +72,7 @@ function normalizeQuestions(x) {
     title: str(x.title),
     questions: arr(x.questions).map(q => {
       const type = str(q && q.type) === "fill" || !arr(q && q.options).length ? "fill" : "choice";
-      return { type, q: str(q && q.q), options: type === "choice" ? arr(q.options).map(str).slice(0, 4) : [], answer: type === "choice" ? toIndex(q.answer) : -1,
+      return { type, q: str(q && q.q), options: type === "choice" ? arr(q.options).map(str).slice(0, 4).map(stripOptionLabel) : [], answer: type === "choice" ? toIndex(q.answer) : -1,
         accept: type === "fill" ? arr(q.accept).map(str).filter(Boolean) : [], explain: str(q && q.explain), point: str(q && q.point) };
     }).filter(q => q.q)
   };
@@ -98,6 +110,6 @@ function checkQuestions(qs, SYS2) {
   return { warns, blocks };
 }
 
-const answerText = q => q.type === "choice" ? `${"ABCD"[q.answer]}. ${q.options[q.answer]}` : q.accept.join(" 或 ");
+const answerText = q => q.type === "choice" ? `${"ABCD"[q.answer]}. ${stripOptionLabel(q.options[q.answer], q.answer)}` : q.accept.join(" 或 ");
 
-export { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, checkQuestions, answerText, SIMPLIFIED };
+export { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, checkQuestions, answerText, SIMPLIFIED, stripOptionLabel, cleanQuestion };
