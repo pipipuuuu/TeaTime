@@ -8,6 +8,7 @@
 # ======================================================================
 import logging
 import os
+import re
 from pathlib import Path
 
 import requests
@@ -19,7 +20,10 @@ TIMEOUT = 60
 
 
 def _cfg():
-    url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    url = os.getenv("SUPABASE_URL", "").strip().strip("\"'")
+    # 只要 https://xxxx.supabase.co 這段：有人會貼成 …supabase.co/rest/v1/，後面多的路徑會讓讀檔一律 404
+    if m := re.match(r"https?://[^/\s]+", url):
+        url = m.group(0)
     key = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
     bucket = os.getenv("SUPABASE_BUCKET", "materials").strip() or "materials"
     return (url, key, bucket) if url and key else None
@@ -74,6 +78,7 @@ def load(name: str) -> bytes | None:
     url, key, bucket = cfg
     r = requests.get(f"{url}/storage/v1/object/{bucket}/{name}", headers=_headers(key), timeout=TIMEOUT)
     if r.status_code in (400, 404):
+        log.info("Supabase Storage 找不到 %s/%s（HTTP %s）", bucket, name, r.status_code)
         return None
     if not r.ok:
         log.warning("從 Supabase Storage 讀檔失敗：%s %s", r.status_code, r.text[:200])

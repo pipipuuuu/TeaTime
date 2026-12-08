@@ -9,6 +9,7 @@
 #   python scripts/import_kangxuan_samples.py --dry-run   只列出會幫誰加哪些教材，不下載、不寫資料庫
 #   python scripts/import_kangxuan_samples.py             真的匯入
 #   python scripts/import_kangxuan_samples.py --remove    刪掉所有「康軒測試｜」教材
+#   python scripts/import_kangxuan_samples.py --attach-pdf  之前只存文字的，補上原始 PDF（要先設定 SUPABASE_*）
 # 要匯入線上資料庫：先在終端機設定 DATABASE_URL（Supabase 的連線字串）；
 # 想連原始 PDF 一起存（上課可以一頁頁顯示）再設定 SUPABASE_URL、SUPABASE_SERVICE_KEY。
 # ======================================================================
@@ -177,6 +178,43 @@ def remove() -> None:
         db.close()
 
 
+def attach_pdf(cache_dir: Path) -> None:
+    """幫已經匯入、但沒有原始 PDF 的「康軒測試｜」教材補上 PDF（上課才能一頁頁顯示原本的版面）。"""
+    if not file_store.using_storage() and not DATABASE_URL.startswith("sqlite"):
+        print("沒有設定 SUPABASE_URL / SUPABASE_SERVICE_KEY：PDF 只會存在這台電腦，網站讀不到，已停止。")
+        sys.exit(1)
+    by_name = {f"{PREFIX}{title}.pdf": (fid, title) for pool in MANIFEST.values() for fid, title, _ in pool}
+    db = SessionLocal()
+    try:
+        rows = db.query(MaterialEntity).filter(MaterialEntity.filename.like(f"{PREFIX}%"),
+                                               MaterialEntity.file_name.is_(None)).all()
+        print(f"資料庫：{_db_label()}；要補 PDF 的教材：{len(rows)} 份")
+        done = 0
+        for m in rows:
+            hit = by_name.get(m.filename)
+            if not hit:
+                print(f"  ? 清單裡找不到：{m.filename}")
+                continue
+            fid, title = hit
+            raw = _download(fid, cache_dir)
+            if not raw:
+                continue
+            name = f"{m.id.hex}.pdf"
+            try:
+                file_store.save(name, raw, "application/pdf")
+            except Exception as e:
+                print(f"  ✗ {title}：{e}")
+                continue
+            m.file_name = name
+            m.mime_type = "application/pdf"
+            db.commit()
+            done += 1
+            print(f"  ✓ {title}")
+        print(f"\n完成：補上 {done} / {len(rows)} 份原始 PDF。")
+    finally:
+        db.close()
+
+
 def run(dry_run: bool, seed: int | None, cache_dir: Path) -> None:
     rng = random.Random(seed)
     # 原始 PDF：有設 Supabase Storage 就存那裡；本機 SQLite 存本機 uploads；
@@ -243,13 +281,16 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="幫 Google 登入的老師隨機加入康軒測試教材")
     ap.add_argument("--dry-run", action="store_true", help="只列出計畫，不下載、不寫資料庫")
     ap.add_argument("--remove", action="store_true", help="刪除所有「康軒測試｜」教材")
+    ap.add_argument("--attach-pdf", action="store_true", help="幫已匯入但沒有原始 PDF 的教材補上 PDF")
     ap.add_argument("--seed", type=int, default=None, help="固定亂數（測試用）")
     ap.add_argument("--cache-dir", default=str(Path(tempfile.gettempdir()) / "teatime_kangxuan_cache"),
                     help="下載的 PDF 暫存在哪（預設系統暫存資料夾）")
     args = ap.parse_args()
+    cache = Path(args.cache_dir)
+    cache.mkdir(parents=True, exist_ok=True)
     if args.remove:
         remove()
+    elif args.attach_pdf:
+        attach_pdf(cache)
     else:
-        cache = Path(args.cache_dir)
-        cache.mkdir(parents=True, exist_ok=True)
         run(args.dry_run, args.seed, cache)
