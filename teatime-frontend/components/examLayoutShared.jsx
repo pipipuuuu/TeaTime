@@ -238,6 +238,23 @@ export function CheckRow({ checked, onChange, label, accent = 'accent-[#8299A8]'
 }
 
 // ── 預覽子元件 ────────────────────────────────────────────────────────────
+// 教師版（勾了「附解答」）：題目下方顯示答案、解析；沒有答案的題目（例如範例的計算題）就顯示「（尚無答案）」
+export function PreviewAnswer({ q, baseFontPx, ptPx }) {
+    const list = (q.answers?.length ? q.answers : (q.answer ? [q.answer] : []));
+    const answer = q.questionType === 'short' ? q.modelAnswer
+        : q.questionType === 'calculation' ? (q.answer || '')
+        : list.join(q.questionType === 'fill' ? '；' : '、');
+    const extra = q.questionType === 'calculation' ? q.solutionSteps : '';
+    return (
+        <div style={{ marginTop: ptPx(4), paddingLeft: ptPx(10), borderLeft: `${ptPx(2)}px solid #9CB39E`, color: '#2d6a4f' }}>
+            <p style={{ margin: `0 0 ${ptPx(2)}px`, fontSize: baseFontPx, fontWeight: 'bold' }}>
+                {answer ? `${q.questionType === 'short' ? '參考答案' : '答案'}：${answer}` : '答案：（尚無答案）'}
+            </p>
+            {extra && <p style={{ margin: `0 0 ${ptPx(2)}px`, fontSize: baseFontPx * 0.9, whiteSpace: 'pre-wrap' }}>{extra}</p>}
+            {q.explanation && <p style={{ margin: 0, fontSize: baseFontPx * 0.9, color: '#555' }}>解析：{q.explanation}</p>}
+        </div>
+    );
+}
 export function PreviewOptions({ options, settings, baseFontPx, mmPx }) {
     if (!options || options.length === 0) return null;
     const indent = mmPx(settings.optionIndentMm || 10);
@@ -401,6 +418,9 @@ export function ExamPreview({ settings, selectedExams }) {
             )}
             <p style={{ textAlign: 'center', fontWeight: 'bold', fontSize: ptPx(16), margin: `${ptPx(1)}px 0` }}>
                 {settings.examTitle || '測驗題目卷'}
+                {settings.showAnswerKey && (
+                    <span style={{ fontSize: ptPx(11), color: '#9CB39E', marginLeft: ptPx(8) }}>（教師版）</span>
+                )}
             </p>
             {metaItems.length > 0 && (
                 <p style={{ textAlign: 'center', fontSize: ptPx(10), margin: `${ptPx(1)}px 0` }}>
@@ -408,7 +428,7 @@ export function ExamPreview({ settings, selectedExams }) {
                 </p>
             )}
             {settings.headerLine && <hr style={hrStyle} />}
-            {studentFields.length > 0 && (
+            {studentFields.length > 0 && !settings.showAnswerKey && (
                 <p style={{ fontSize: ptPx(10), margin: `${ptPx(2)}px 0` }}>
                     {studentFields.join('　　')}
                 </p>
@@ -470,7 +490,7 @@ export function ExamPreview({ settings, selectedExams }) {
                                 {q.questionType === 'fill' && q.stem ? (
                                     <FillPreview stem={q.stem} baseFontPx={baseFontPx} />
                                 ) : (q.questionType === 'calculation' || q.questionType === 'short') ? (
-                                    settings.openQuestionLines > 0
+                                    settings.openQuestionLines > 0 && !settings.showAnswerKey
                                         ? <AnswerBox
                                             label={q.questionType === 'calculation' ? '解題過程與答案' : '請作答於此'}
                                             lines={settings.openQuestionLines}
@@ -481,6 +501,7 @@ export function ExamPreview({ settings, selectedExams }) {
                                     <PreviewOptions options={q.options} settings={settings}
                                         baseFontPx={baseFontPx} mmPx={mmPx} />
                                 )}
+                                {settings.showAnswerKey && <PreviewAnswer q={q} baseFontPx={baseFontPx} ptPx={ptPx} />}
                             </div>
                         );
                     })}
