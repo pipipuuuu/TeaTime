@@ -1620,6 +1620,9 @@
     const style = document.createElement("style");
     style.textContent = css;
     document.head.append(style);
+    // theme.css（和老師端統一的外觀）要排在最後，才蓋得過上面的樣式
+    const theme = document.querySelector('link[href="theme.css"]');
+    if (theme) document.head.append(theme);
     document.addEventListener("click", () => { const m = document.getElementById("stMenu"); if (m) m.hidden = true; });
     // 切回 APP 時重新讀一次（老師可能剛寄了邀請、排了課）
     window.addEventListener("focus", softReload);

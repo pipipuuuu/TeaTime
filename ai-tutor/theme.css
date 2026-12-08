@@ -1,0 +1,135 @@
+/* ======================================================================
+   檔案：ai-tutor/theme.css（teatime-frontend/public/ai-tutor/theme.css 是複本，兩份要一起改）
+   這是什麼：星星助教的外觀，和老師端（TeaTime 網頁）統一：
+     - 顏色完全不變（米色底、紅色主按鈕、藍、綠都一樣），只改「樣子」
+     - 標題用和老師端一樣的明體（Noto Serif TC），內文用黑體；字不要那麼粗
+     - 卡片、按鈕、輸入框用老師端的細邊框＋小圓角（12px／8px），陰影很淡
+     - 按鈕和點選的地方至少 40px 高，手機、平板好按
+   載入順序：index.html 的 <style> → 這份 → home.js 的樣式；home.js 載入後會把這份移到最後，所以這裡的規則會蓋過前面的。
+   ====================================================================== */
+:root {
+  --font-heading: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+  --line: rgba(38, 38, 31, 0.13);
+  --line-strong: rgba(38, 38, 31, 0.22);
+  --radius-card: 12px;
+  --radius-ctl: 8px;
+  --shadow-soft: 0 4px 16px rgba(38, 38, 31, 0.06);
+}
+
+/* 底色維持原本的米色，拿掉方格線，畫面比較乾淨 */
+body { background: var(--bg); }
+
+/* ---------- 字 ---------- */
+h1, h2, h3, h4,
+.topbar h2, .card h3, .s-head h3, .st-hello h2, .st-brand h1, .rp-card header b,
+.st-qtop b, .done-card b {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  letter-spacing: .01em;
+}
+.st-hello h2 { font-size: 26px; }
+.card h3, .s-head h3 { font-size: 18px; }
+.st-navbrand { font-family: var(--font-heading); font-weight: 700; }
+.st-next .when, .st-avg, .stat b, .st-stat .big-num { font-weight: 800; }
+.chip { font-weight: 700; }
+
+/* ---------- 按鈕：老師端的樣子（小圓角、細邊框），顏色不變 ---------- */
+button {
+  border-width: 1px; border-color: var(--line-strong);
+  border-radius: var(--radius-ctl);
+  min-height: 40px; padding: 8px 16px;
+  font-weight: 500;
+}
+/* 滑過只換邊框顏色（不換底色：有些按鈕本身是藍色、紅色，換底色字會看不到） */
+button:hover:not(:disabled) { border-color: var(--ink); }
+button:active:not(:disabled) { transform: none; opacity: .85; }
+.primary { font-weight: 700; box-shadow: 0 2px 8px rgba(229, 72, 77, 0.18); }
+.primary:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 12px rgba(229, 72, 77, 0.35); }
+.small-btn, .st-mini, .st-list button, .st-actions button, .st-dcls .primary, .st-list li button[data-qt] { min-height: 34px; border-radius: var(--radius-ctl); }
+.st-linkbtn, .st-x { min-height: 0; border: 0; }
+.st-linkbtn:hover:not(:disabled), .st-x:hover:not(:disabled) { background: none; text-decoration: underline; }
+
+/* ---------- 輸入框 ---------- */
+input[type=text], input[type=datetime-local], textarea, select {
+  border-width: 1px; border-color: var(--line-strong); border-radius: var(--radius-ctl);
+}
+input[type=text]:focus, textarea:focus, select:focus { border-color: var(--blue); outline: none; box-shadow: 0 0 0 3px rgba(59, 91, 219, 0.12); }
+
+/* ---------- 卡片 ---------- */
+.card, .s-panel, .st-qbox, .rp-card, .st-dialog, .st-menu, .big {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-soft);
+  background: #fff;
+}
+.card { padding: 20px; }
+.card:hover { box-shadow: 0 4px 20px rgba(38, 38, 31, 0.08); }
+.big { box-shadow: var(--shadow-soft); }
+.big b { font-family: var(--font-heading); font-weight: 700; }
+
+/* 卡片裡的一列一列（作業、報告、課程）：一樣的細框小圓角 */
+.st-list li, .st-report, .st-class, .hw-q, .qedit, .st-dcls, .st-invite-note {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.st-list li { padding: 12px 14px; }
+.st-list .t, .st-report .t, .st-class .t { font-weight: 600; }
+
+/* ---------- 上面的導覽列：像老師端一樣乾淨 ---------- */
+.st-nav { background: rgba(255, 255, 255, 0.92); border-bottom: 1px solid var(--line); }
+.st-tabs button { border-radius: var(--radius-ctl); min-height: 38px; font-weight: 600; }
+.st-tabs button:hover:not(:disabled):not([aria-current="page"]) { background: var(--soft); }
+.st-tabs button[aria-current="page"] { background: var(--ink); color: #fff; }
+.st-mail, .st-avatar { min-height: 0; border-radius: 50%; }
+.st-filter button { border-radius: var(--radius-ctl); font-weight: 600; min-height: 36px; }
+
+/* ---------- 寫作業、和星星助教聊天 ---------- */
+.s-head { padding: 16px 18px 12px; background: #fff; }
+.s-body { padding: 16px 18px; gap: 14px; }
+.s-foot { padding: 12px 18px; background: #fff; }
+/* 題號列：小方塊，點了跳到那一題 */
+.s-head .todo .chip, .todo .chip { border-radius: 6px; padding: 4px 10px; }
+/* 選擇題的選項：整列都可以點，選了會變色，手指好按 */
+.hw-q { padding: 14px; gap: 10px; }
+.hw-q .n { font-family: var(--font-body); font-weight: 700; }
+.hw-q .q { font-weight: 600; font-size: 16px; }
+.hw-q label.choice {
+  align-items: center; padding: 10px 12px; min-height: 44px;
+  border: 1px solid var(--line); border-radius: var(--radius-ctl); background: #fff;
+}
+.hw-q label.choice input { margin-top: 0; width: 18px; height: 18px; flex: none; }
+.hw-q label.choice:has(input:checked) { border-color: var(--blue); background: #eef2ff; }
+.hw-q.right { border-color: var(--green); }
+.hw-q.wrong { border-color: var(--accent); }
+.explain, .feedback, .warn, .err-box, .st-note { border-radius: var(--radius-ctl); }
+
+/* 聊天泡泡：保留原本的顏色，邊框改細 */
+.msg { border-radius: 14px; }
+.msg.tutor { border-width: 1px; border-top-left-radius: 4px; }
+.msg.student { border-top-right-radius: 4px; }
+.bubble > span { border-width: 1px; border-radius: 14px; border-top-left-radius: 4px; }
+.avatar { border-width: 1px; }
+/* 輸入列：送出按鈕和輸入框一樣高 */
+.composer { align-items: stretch; }
+.composer textarea { border-radius: var(--radius-ctl); min-height: 44px; }
+.composer button, .micbox button { min-height: 44px; }
+.mic, .lang-btn { border-radius: var(--radius-ctl); }
+.finish-row { border-radius: var(--radius-ctl); }
+
+/* 問老師（留言板） */
+.st-qmsg .b { border-radius: 14px; border-top-right-radius: 4px; }
+.st-qinfo { font-size: 13px; }
+
+/* 上課畫面（深色）和月曆格子有自己的尺寸，不套用上面按鈕的最小高度 */
+.st-room button, .st-month button, .st-cal button { min-height: 0; }
+.st-room button:hover:not(:disabled) { border-color: inherit; }
+
+/* ---------- 對話框 ---------- */
+.st-dialog-back, .rp-back { background: rgba(38, 38, 31, 0.3); }
+
+/* ---------- 手機：按鈕再大一點 ---------- */
+@media (max-width: 640px) {
+  .st-hello h2 { font-size: 22px; }
+  .card { padding: 16px; }
+  .st-tabs button { padding: 8px 12px; }
+}
