@@ -96,7 +96,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                     setReading(true);
                     const full = await MaterialService.getMaterialContent(draft.materialId);
                     if (!alive) return;
-                    if (!full.content?.trim()) throw new Error('這份教材讀不到文字（可能是掃描的圖片 PDF），請改用上傳');
+                    if (!full.content?.trim()) throw new Error(full.textError || '這份教材讀不到文字（可能是掃描的圖片 PDF），請改用上傳');
                     setMat({ name: full.filename, text: full.content, subject: draft.subject, materialId: draft.materialId, fromClass: null, fromDraft: true });
                     return;
                 }
@@ -109,7 +109,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                 setReading(true);
                 const full = await MaterialService.getMaterialContent(last.material.id); // 雲端教材會用老師的授權從 Google 讀
                 if (!alive) return;
-                if (!full.content?.trim()) throw new Error('這份教材讀不到文字（可能是掃描的圖片 PDF），請改用上傳');
+                if (!full.content?.trim()) throw new Error(full.textError || '這份教材讀不到文字（可能是掃描的圖片 PDF），請改用上傳');
                 setMat({ name: full.filename, text: full.content, subject: last.subject, materialId: last.material.id, fromClass: last });
             } catch (e) {
                 if (alive) setMatError(friendlyError(e, '讀取上課教材失敗'));

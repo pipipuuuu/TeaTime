@@ -90,13 +90,14 @@ export async function createDraftAfterClass({ studentId, studentName, sessionId,
     if (!materialId) { saveDraft({ ...d, status: 'error', error: '這堂課沒有選教材' }); return; }
     saveDraft(d);
     try {
-        let text = '';
+        let text = '', textErr = '';
         try {
             const full = await MaterialService.getMaterialContent(materialId); // 雲端教材也讀得到全文
             text = full.content || '';
+            if (!text.trim() && full.textError) throw new Error(full.textError);
             d.fileName = full.filename || d.fileName;
-        } catch { text = materialText || ''; } // 讀不到全文就用上課畫面上那份
-        if (!text.trim()) throw new Error('這份教材讀不到文字（可能是掃描的圖片 PDF）');
+        } catch (e) { text = materialText || ''; textErr = e?.message || ''; } // 讀不到全文就用上課畫面上那份
+        if (!text.trim()) throw new Error(textErr || '這份教材讀不到文字（可能是掃描的圖片 PDF）');
         d.material = text; // 發布給學生的是整份（星星助教要有整章的知識）
         const src = questionMaterial(text, d.pages); // 出題只用有上到的頁面
         // sys1：直接用 AI 的題目。sys2：交給協調器（出題 → MCP 驗證 → 沒過的退回重出），審查結果和每一輪紀錄一起存進草稿

@@ -29,6 +29,7 @@ export default function AiTutorView({ open = '' }) {
         }
         try {
             const full = await MaterialService.getMaterialContent(id);
+            if (!full.content?.trim() && full.textError) { setLoadError(full.textError); return; } // 例如超過 20 MB
             setSelectedMat(full);
             localStorage.setItem('teatime_ai_material', JSON.stringify({
                 content: full.content,
