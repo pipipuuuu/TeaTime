@@ -27,7 +27,7 @@ public class AIService {
     @Value("${gemini.api-key:}")
     private String apiKey;
 
-    @Value("${gemini.model:gemini-2.5-flash}")
+    @Value("${gemini.model:gemini-3.5-flash-lite}")
     private String model;
 
     // 每次 API 呼叫之間的最小間隔（ms）。由 application.properties 設定，預設 7000ms（2.5-flash 安全值）

@@ -30,8 +30,13 @@ function reply(obj, status = 200) {
   });
 }
 
+// 2.5-flash 新帳號已經不能用；Worker 設定裡有 GEMINI_MODEL 就用那個
+function geminiModel(env) {
+  return env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+}
+
 async function callGemini(env, system, messages, schema, maxTokens) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${env.GEMINI_API_KEY}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel(env)}:generateContent?key=${env.GEMINI_API_KEY}`;
   const body = {
     system_instruction: { parts: [{ text: system }] },
     contents: messages.map(m => ({
@@ -114,7 +119,7 @@ export default {
         if (env.GEMINI_API_KEY) {
           try {
             const result = await callGemini(env, system, clean, schema || null, Math.min(MAX_TOKENS, Number(maxTokens) || 1024));
-            return reply({ result, model: "gemini-2.5-flash" });
+            return reply({ result, model: geminiModel(env) });
           } catch (gErr) {
             return reply({ error: "Workers AI 額度已用完，Gemini 備用也失敗：" + String((gErr && gErr.message) || gErr) }, 502);
           }
