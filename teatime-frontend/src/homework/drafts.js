@@ -32,6 +32,39 @@ export const allDrafts = () => read().map(fixStale).sort((a, b) => b.createdAt -
 export function saveDraft(d) { write([...read().filter(x => x.id !== d.id), d]); }
 export function deleteDraft(id) { write(read().filter(x => x.id !== id)); }
 
+// ---- 出題範圍：只出「這堂課真的有上到的頁面」 ----
+// 上課時一頁累計停留滿 60 秒（或老師在那頁畫過筆記）才算有上到；快速翻過去的不算
+export const COVERED_MS = 60_000;
+const MIN_RANGE_CHARS = 120; // 選到的頁面字太少（例如都是圖），就改用整份教材
+
+/** 把選到的頁面（0 起算）接成出題用的文字，每頁前面標頁碼 */
+export function rangeText(pages, selected = pages?.selected) {
+    if (!pages?.texts?.length || !selected?.length) return '';
+    return [...selected].sort((a, b) => a - b)
+        .map(i => (pages.texts[i] || '').trim() ? `【第 ${i + 1} 頁】\n${pages.texts[i].trim()}` : '')
+        .filter(Boolean).join('\n\n');
+}
+export const rangeUsable = (t) => (t || '').replace(/\s|【第 \d+ 頁】/g, '').length >= MIN_RANGE_CHARS;
+
+/** 「第 1–2、5 頁」這種寫法（selected 0 起算） */
+export function rangeLabel(selected = []) {
+    const s = [...new Set(selected)].sort((a, b) => a - b).map(i => i + 1);
+    const parts = [];
+    for (let i = 0; i < s.length; i++) {
+        let j = i;
+        while (j + 1 < s.length && s[j + 1] === s[j] + 1) j++;
+        parts.push(i === j ? `${s[i]}` : `${s[i]}–${s[j]}`);
+        i = j;
+    }
+    return parts.length ? `第 ${parts.join('、')} 頁` : '';
+}
+
+/** 依草稿的 pages 決定出題用的教材文字：有上到的頁面夠用就用那幾頁，否則整份 */
+export function questionMaterial(full, pages, selected = pages?.selected) {
+    const t = rangeText(pages, selected);
+    return rangeUsable(t) ? t : full;
+}
+
 export const DRAFT_STATUS = {
     generating: ['AI 出題中…', 'bg-[#8299A8]/15 text-[#8299A8]'],
     ready: ['待老師確認', 'bg-[#E5D298]/30 text-[#9A6B2F]'],
@@ -43,13 +76,15 @@ export const DRAFT_STATUS = {
  * 下課時呼叫（不用等它）：讀教材全文 → 依教學重點出 5 題 → 規劃每題教法 → 存成「待老師確認」草稿。
  * 沒寫教學重點就不出題（AI 會亂猜重點），草稿標成 needFocus 讓老師補寫。
  */
-export async function createDraftAfterClass({ studentId, studentName, sessionId, classId, subject, focus, materialId, materialTitle, materialText }) {
+export async function createDraftAfterClass({ studentId, studentName, sessionId, classId, subject, focus, materialId, materialTitle, materialText, pages }) {
     // 同一堂課只出一份（下課按了好幾次、或重新整理後又按一次，都不會多出一樣的草稿）
     if (sessionId && read().some(x => x.sessionId === sessionId)) return;
     const d = {
         id: 'd' + Date.now(), studentId, studentName, sessionId, classId, createdAt: Date.now(),
         subject, focus: (focus || '').trim(), materialId: materialId || null, fileName: materialTitle || '',
         material: '', questions: [], plans: [], title: '', status: 'generating', error: '',
+        // 上課偵測到的頁面：{ total, texts[], minutes{頁:分}, ink[], selected[] }（頁碼 0 起算）
+        pages: pages?.texts?.length ? pages : null,
     };
     if (!d.focus) { saveDraft({ ...d, status: 'needFocus' }); return; }
     if (!materialId) { saveDraft({ ...d, status: 'error', error: '這堂課沒有選教材' }); return; }
@@ -62,13 +97,14 @@ export async function createDraftAfterClass({ studentId, studentName, sessionId,
             d.fileName = full.filename || d.fileName;
         } catch { text = materialText || ''; } // 讀不到全文就用上課畫面上那份
         if (!text.trim()) throw new Error('這份教材讀不到文字（可能是掃描的圖片 PDF）');
-        d.material = text;
+        d.material = text; // 發布給學生的是整份（星星助教要有整章的知識）
+        const src = questionMaterial(text, d.pages); // 出題只用有上到的頁面
         // sys1：直接用 AI 的題目。sys2：交給協調器（出題 → MCP 驗證 → 沒過的退回重出），審查結果和每一輪紀錄一起存進草稿
         const strict = await strictChecks();
         const q = strict
-            ? await coordinateQuestions({ subject, focus: d.focus, material: text, materialId })
-            : await generateQuestions({ subject, focus: d.focus, material: text });
-        const plans = await generatePlans({ subject, focus: d.focus, material: text, questions: q.questions });
+            ? await coordinateQuestions({ subject, focus: d.focus, material: src, materialId })
+            : await generateQuestions({ subject, focus: d.focus, material: src });
+        const plans = await generatePlans({ subject, focus: d.focus, material: src, questions: q.questions });
         saveDraft({ ...d, title: q.title, questions: q.questions, plans, status: 'ready',
             review: q.review || null, reviewLog: q.log || [] });
     } catch (e) {

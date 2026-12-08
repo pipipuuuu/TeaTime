@@ -11,9 +11,10 @@ import { callTool } from '../../mcp/client.js';
 import { MaterialService } from '../../../services/api.js';
 import { Btn, ErrorBox, fmtDate, fmtTime } from './ui.jsx';
 import { generateQuestions, generatePlans, MismatchError, strictChecks } from '../../homework/ai.js';
+import AiFirstPicker from '../../AiFirstPicker.jsx';
 import { checkQuestions, answerText, SIMPLIFIED } from '../../homework/prompts.js';
 import { useAssignments, saveAssignment, deleteAssignment, submissionOf, statusOf, STATUS } from '../../homework/store.js';
-import { deleteDraft } from '../../homework/drafts.js';
+import { deleteDraft, questionMaterial, rangeLabel, rangeText, rangeUsable } from '../../homework/drafts.js';
 import { coordinateQuestions, reviewQuestions, errorsOf, warningsOf } from '../../homework/coordinator.js';
 import { friendlyError } from '../../errors.js';
 import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
@@ -37,6 +38,37 @@ function Section({ n, title, done, children, hint }) {
             </div>
             {children}
         </section>
+    );
+}
+
+// 出題範圍：每一頁一個小方塊，顯示上課停留幾分鐘；亮的是這次出題會用到的頁面，點一下可以加入／拿掉
+function PageRange({ pages, sel, toggle, stale }) {
+    const total = pages.total || pages.texts.length;
+    const mins = Object.entries(pages.minutes || {}).filter(([i]) => sel.includes(+i)).reduce((t, [, m]) => t + m, 0);
+    const ink = new Set(pages.ink || []);
+    const usable = rangeUsable(rangeText(pages, sel));
+    return (
+        <div className="mt-3 pt-3 border-t border-[#E8E6E1] text-sm font-sans">
+            <div className="text-[#5D5963]">
+                這次出題範圍：<b>{sel.length ? rangeLabel(sel) : '還沒選頁面'}</b>
+                {sel.length > 0 && <span className="text-xs text-[#8299A8]">（上課停留約 {Math.round(mins)} 分鐘）</span>}
+            </div>
+            <p className="text-[11px] text-[#B3B0A6] mt-0.5">上課時一頁停留滿 1 分鐘、或在那頁畫過筆記才算有上到；點頁碼可以加入或拿掉。學生的星星助教仍然看得到整份教材。</p>
+            <div className="flex flex-wrap gap-1.5 mt-2 max-h-28 overflow-y-auto">
+                {Array.from({ length: total }, (_, i) => {
+                    const on = sel.includes(i), m = pages.minutes?.[i] || 0;
+                    return (
+                        <button key={i} type="button" onClick={() => toggle(i)} title={(pages.texts[i] || '').trim() ? '' : '這頁讀不到文字（可能是圖片）'}
+                            className={`min-w-[3.25rem] px-2 py-1 rounded-lg border text-xs leading-tight ${on ? 'bg-[#8299A8] border-[#8299A8] text-white' : 'bg-white border-[#E8E6E1] text-[#8299A8] hover:border-[#8299A8]'}`}>
+                            <div className="font-bold">{i + 1}{ink.has(i) ? ' ✎' : ''}</div>
+                            <div className={on ? 'text-white/80' : 'text-[#B3B0A6]'}>{m >= 0.1 ? `${m < 10 ? m.toFixed(1) : Math.round(m)} 分` : '—'}</div>
+                        </button>
+                    );
+                })}
+            </div>
+            {!usable && <p className="text-xs text-[#9A6B2F] mt-2">選到的頁面文字太少（或沒選），出題會改用整份教材。</p>}
+            {stale && <p className="text-xs text-[#9A6B2F] mt-2">出題範圍改了，請在下面按「AI 依教材出題」重新出題。</p>}
+        </div>
     );
 }
 
@@ -160,7 +192,14 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
         ensureChecked().catch(e => setError({ message: `驗證失敗：${friendlyError(e)}` })).finally(() => setBusy(''));
     }, [strict]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const ctx = () => ({ subject: mat?.subject || subject, focus: focus.trim(), material: mat?.text || '' });
+    // 出題範圍：下課時偵測到有上到的頁面（停留滿 60 秒或畫過筆記），老師可以點頁碼增減
+    const pages = mat?.fromDraft ? draft?.pages : null;
+    const [sel, setSel] = useState(() => draft?.pages?.selected || []);
+    const madeWith = useRef(JSON.stringify([...(draft?.pages?.selected || [])].sort((a, b) => a - b)));
+    const selKey = JSON.stringify([...sel].sort((a, b) => a - b));
+    const togglePage = (i) => setSel(s => (s.includes(i) ? s.filter(x => x !== i) : [...s, i]));
+    // 出題、規劃教法用「選到的頁面」；發布給學生的還是整份教材（星星助教要有整章的知識）
+    const ctx = () => ({ subject: mat?.subject || subject, focus: focus.trim(), material: questionMaterial(mat?.text || '', pages, sel) });
     const retry = (n) => setBusy(b => b.replace(/（.*）$/, '') + `（AI 格式不對，重試第 ${n} 次）`);
 
     const makeQuestions = async () => {
@@ -171,12 +210,12 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
         try {
             if (strict) { // sys2：交給協調器（出題 → MCP 驗證 → 沒過的退回重出）
                 const r = await coordinateQuestions({ ...ctx(), materialId: mat?.materialId }, setBusy);
-                setQs(r.questions); setTitle(r.title); setPlans([]);
+                setQs(r.questions); setTitle(r.title); setPlans([]); madeWith.current = selKey;
                 setReview({ ...r.review, sigs: r.questions.map(sig) });
                 return;
             }
             const r = await generateQuestions(ctx(), retry);
-            setQs(r.questions); setTitle(r.title); setPlans([]);
+            setQs(r.questions); setTitle(r.title); setPlans([]); madeWith.current = selKey;
         } catch (e) {
             setError({ message: e instanceof MismatchError
                 ? `教學重點和教材對不上：${e.message.replace(/[。.]$/, '')}。請確認教材，或修改教學重點。`
@@ -218,7 +257,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
         const c = ctx();
         const a = {
             id: 'a' + Date.now(), studentId: student.id, studentName: student.name,
-            start, end, subject: c.subject, material: c.material, fileName: mat.name, materialId: mat.materialId,
+            start, end, subject: c.subject, material: mat.text, fileName: mat.name, materialId: mat.materialId,
             focus: c.focus, title: title.trim() || `${c.subject} 課後練習`, questions: qs, plans, publishedAt: Date.now(),
         };
         // 存到後端（records/publish_assignment），學生用自己的手機打開星星助教也收得到
@@ -275,6 +314,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                         <p className="text-[11px] font-sans text-[#B3B0A6]">上傳的檔案只用來出這份作業，不會放進教材庫。</p>
                     </div>
                 )}
+                {mat && pages && !reading && <PageRange pages={pages} sel={sel} toggle={togglePage} stale={qs.length > 0 && selKey !== madeWith.current} />}
                 {matError && <p className="text-xs font-sans text-[#BA8781] mt-2">{matError}</p>}
             </Section>
 
@@ -296,11 +336,14 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
 
             <Section n={4} title="題目" done={qs.length > 0 && !checks.blocks.length && !checks.pending?.length} hint={qs.length ? `共 ${qs.length} 題，可以直接修改` : ''}>
                 {!qs.length ? (
+                    <div className="space-y-3">
+                    <AiFirstPicker disabled={!!busy} />
                     <div className="flex flex-wrap items-center gap-3">
                         <Btn onClick={makeQuestions} disabled={!!busy || !mat || !focus.trim()}><Sparkles className="w-4 h-4" />AI 依教材出題</Btn>
                         {!busy && (!mat || !focus.trim()) && (
                             <span className="text-xs font-sans text-[#B3B0A6]">{!mat ? '要先在第 1 步準備教材' : '要先在第 2 步寫今天的教學重點'}</span>
                         )}
+                    </div>
                     </div>
                 ) : (
                     <div className="space-y-3">

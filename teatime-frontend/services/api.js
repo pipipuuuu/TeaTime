@@ -5,6 +5,7 @@
 // ======================================================================
 import { safeFetch as fetch } from '../src/errors.js';
 import { getActor } from '../src/mcp/client.js';
+import { getAiFirst } from '../src/aiFirst.js';
 
 // 教材、智能出題的題庫是每位老師自己的：呼叫時帶上「我是誰」（Google 登入憑證；訪客示範帶老師 id）
 const who = () => {
@@ -55,7 +56,7 @@ export const ExamService = {
         const res = await mfetch(`${API_BASE_URL}/exams/generate`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(req),
+            body: JSON.stringify({ aiFirst: getAiFirst(), ...req }),
         });
         await handleResponse(res);
         return res.json();
@@ -93,7 +94,7 @@ export const ExamService = {
         const res = await mfetch(`${API_BASE_URL}/exams/generate-stream`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
+            body: JSON.stringify({ aiFirst: getAiFirst(), ...payload }),
             signal,
         });
         await handleResponse(res);
