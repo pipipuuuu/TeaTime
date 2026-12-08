@@ -236,6 +236,22 @@ def create_class(student_id: str, subject: str, start: str, end: str, ctx: Conte
         return {"class": _out(c, names, _materials(db, [c]), True), **meta("calendar")}
 
 
+# 取消一堂課：會從學生的課表消失，所以要老師核准（老師在畫面上按「取消課程」並確認，就等於核准）
+# 已經上過（有上課紀錄）的課不能取消，避免上課紀錄、隨堂練習成績對不到課
+@guard.tool(mcp, roles=TEACHER, approval=True, read_only=False, idempotent=True, destructive=True)
+def cancel_class(class_id: str, ctx: Context) -> dict:
+    """取消（刪除）一堂還沒上的課，連同這堂課的備課資料。只能取消自己的課；已經上過的課不能取消。class_id 用 list_classes 查。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        c = _own_class(db, actor, class_id)
+        if db.query(ClassSessionEntity).filter(ClassSessionEntity.class_id == class_id).first():
+            raise fail(INVALID_PARAMS, "這堂課已經上過了，不能取消", "已經上過的課會留著當上課紀錄")
+        out = _out(c, _names(db), _materials(db, [c]), True)
+        db.query(ClassPrepEntity).filter(ClassPrepEntity.class_id == class_id).delete()
+        db.delete(c)
+        db.commit()
+        return {"cancelled": out, **meta("calendar")}
+
+
 # 星星助教：學生按「知道了」，新課程通知就不再出現
 @guard.tool(mcp, roles=STUDENT, read_only=False, idempotent=True)
 def mark_classes_seen(class_ids: list[str], ctx: Context) -> dict:
