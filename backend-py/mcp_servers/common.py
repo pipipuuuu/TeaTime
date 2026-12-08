@@ -36,7 +36,9 @@ LINE_NOT_LINKED = -32012
 DUPLICATE_INVITE = -32013
 RANGE_NOT_FOUND = -32020
 DRIVE_ONLY = -32021          # 教材在老師的 Google 雲端，後端讀不到內容
+SOURCE_UNAVAILABLE = -32022  # 出版社的公開雲端暫時下載不到課本／試卷
 AI_FAILED = -32030
+CANCELLED = -32040           # 老師按了「取消出題」
 
 # 台灣沒有日光節約時間，固定 UTC+8。不用 ZoneInfo：Windows 沒有內建時區資料庫，要另外裝 tzdata
 TAIPEI = timezone(timedelta(hours=8), "Asia/Taipei")

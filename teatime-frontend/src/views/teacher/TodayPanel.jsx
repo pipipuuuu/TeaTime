@@ -20,6 +20,7 @@ import { useTool } from '../../mcp/useTool.js';
 import { Loading, ErrorBox, Btn, fmtTime, fmtDate, JoinButton, useNow } from './ui.jsx';
 import { MODE_COLOR, MaterialLine, PlaceLine } from './CalendarView.jsx';
 import { allDrafts, DRAFTS_EVENT } from '../../homework/drafts.js';
+import { classIsOver } from './cancelClass.js';
 
 const colorOf = (c) => MODE_COLOR[c.mode === 'offline' ? 'offline' : 'online'];
 // 用 Google 地圖導航到上課地點：手機會用目前位置當起點，也會算路況。TeaTime 不讀、不存老師的位置
@@ -44,7 +45,7 @@ export default function TodayBrief({ onStartClass, onNavigate }) {
     const today = useTool('calendar', 'list_classes', range);
     const now = useNow();
     const list = today.data?.classes || [];
-    const left = list.filter(c => new Date(c.end) >= now);
+    const left = list.filter(c => !classIsOver(c, now)); // 提早按「下課」的課也算上完了
     const noMat = left.filter(c => !c.materialId && !c.noMaterial).length;
     return (
         <div className="flex flex-col items-start gap-2">

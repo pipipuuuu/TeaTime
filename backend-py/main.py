@@ -47,7 +47,10 @@ def _mcp_transport_security() -> TransportSecuritySettings:
 # 每個 MCP server 掛在 /api/mcp/<id>/mcp（Streamable HTTP），瀏覽器（老師端、家長頁、星星助教）直接連。
 # 要先建好 app，lifespan 才拿得到 session_manager。
 # 【第 6 週 P31】每個 MCP server 變成一個 HTTP app。stateless_http：每個請求獨立，不用記 session
-MCP_APPS = {_id: _server.streamable_http_app(stateless_http=True, json_response=True,
+# 【第 10 週 P34 串流】題庫（questions）出整份考卷要幾分鐘，回 SSE 才能邊出題邊送進度（progress notification）；
+# 其他 server 都是一次回完，用 JSON 就好
+MCP_STREAMING = {"questions"}
+MCP_APPS = {_id: _server.streamable_http_app(stateless_http=True, json_response=_id not in MCP_STREAMING,
                                              transport_security=_mcp_transport_security())
             for _id, _server in MCP_SERVERS.items()}
 

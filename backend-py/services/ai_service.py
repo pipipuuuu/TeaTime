@@ -25,6 +25,17 @@ DEFAULT_WORKER_URL = "https://tutor.sapple0403.workers.dev"  # 和 AI 助教共�
 
 
 
+def gemini_keys() -> list:
+    """所有 Gemini 金鑰（去掉重複和空白），GEMINI_API_KEY 的排前面。
+    GEMINI_API_KEY 和 GEMINI_API_KEYS 都可以用逗號（或換行）放好幾把，填在哪一個都行。"""
+    raw = (os.getenv("GEMINI_API_KEY", "") + "," + os.getenv("GEMINI_API_KEYS", "")).replace("\n", ",").split(",")
+    keys = []
+    for k in (x.strip() for x in raw):
+        if k and k not in keys:
+            keys.append(k)
+    return keys
+
+
 _QUOTA_WORDS = ("額度", "429", "quota", "rate limit", "resource_exhausted", "exhausted", "too many requests")
 
 
@@ -42,6 +53,10 @@ class AIQuotaError(Exception):
     """Cloudflare Workers AI 今日免費額度用完。"""
 
 
+class _BadGeminiKey(Exception):
+    """這把 Gemini 金鑰打錯或沒有權限（換下一把）。"""
+
+
 class AIService:
     _cooldown: Dict[str, float] = {}  # 額度用完的服務先跳過一段時間（所有出題共用，知道今天哪個服務沒額度了）
     def __init__(self):
@@ -50,8 +65,11 @@ class AIService:
         self.worker_url = (os.getenv("WORKER_URL") or DEFAULT_WORKER_URL).rstrip("/")
         self.last_error: Optional[str] = None
 
-        self.api_key = os.getenv("GEMINI_API_KEY", "")
-        self.model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")   # 2.5-flash 新帳號已經不能用
+        # Gemini 金鑰可以有好幾把：GEMINI_API_KEY（原本那把）＋ GEMINI_API_KEYS（同學的，逗號或換行隔開）。
+        # 一把次數用完（429）就換下一把，全部用完才算 Gemini 沒額度。每把都會去掉前後空白（Render 後台貼上常多空格）
+        self.api_keys = gemini_keys()
+        self.api_key = self.api_keys[0] if self.api_keys else ""
+        self.model = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"   # 2.5-flash 新帳號已經不能用；變數清空也用預設
         if self.provider == "cloudflare":
             self.throttle_ms = int(os.getenv("WORKER_THROTTLE_MS", "0"))
             # Worker 單次回覆上限約 2048 tokens，一次只出幾題，避免題目被截斷
@@ -69,9 +87,21 @@ class AIService:
 
         # 備用 AI：主要的失敗就改用另一個（Cloudflare ⇄ Gemini）。AI_FALLBACK=0 可以關掉
         self.fallback = os.getenv("AI_FALLBACK", "1").strip() != "0"
+        # 每把 Gemini 金鑰各自有每分鐘次數限制：金鑰越多，間隔可以越短
         self._throttles = {"cloudflare": int(os.getenv("WORKER_THROTTLE_MS", "0")),
-                           "gemini": int(os.getenv("GEMINI_THROTTLE_MS", "7000"))}
+                           "gemini": int(os.getenv("GEMINI_THROTTLE_MS", "7000")) // max(1, len(self.api_keys))}
         self.last_provider: Optional[str] = None  # 最近一次真的出題的是哪一個
+        self.chosen = False   # 老師這次有沒有自己選「先用哪個 AI」
+
+    def choose_first(self, name: Optional[str]) -> None:
+        """老師在出題畫面選的「先用哪個 AI」：gemini 或 cloudflare；auto／沒選就照 .env 的 AI_PROVIDER。
+        選的那個沒設定（例如 Render 沒有 GEMINI_API_KEY）就照舊；另一個還是當備用。"""
+        name = (name or "").strip().lower()
+        if name not in ("cloudflare", "gemini") or not self._has(name):
+            return
+        self.provider, self.chosen = name, True
+        self.batch_size = 3 if name == "cloudflare" else 10   # 和 __init__ 一樣：Worker 一次回覆的長度有限
+        self.throttle_ms = self._throttles[name]
 
     def _has(self, name: str) -> bool:
         return bool(self.worker_url) if name == "cloudflare" else bool(self.api_key)
@@ -230,9 +260,36 @@ class AIService:
 
     # ── 核心呼叫 ─────────────────────────────────────────────────────────────
 
-    def _call_gemini(self, body: Dict[str, Any], timeout: int = 120, _retry: bool = True, _busy: int = 0) -> Optional[str]:
-        if not self.api_key:
+    _key_cooldown: Dict[str, float] = {}  # 每把 Gemini 金鑰：到什麼時候之前先跳過（所有出題共用）
+    KEY_QUOTA_SKIP = 120     # 次數用完：先換下一把，2 分鐘後再試這把（每分鐘限制很快就恢復）
+    KEY_BAD_SKIP = 3600      # 金鑰錯誤／沒權限：1 小時內不要再用
+
+    def _call_gemini(self, body: Dict[str, Any], timeout: int = 120) -> Optional[str]:
+        """照順序試每把 Gemini 金鑰：次數用完或金鑰錯誤就換下一把；全部都用完才丟 AIQuotaError。"""
+        if not self.api_keys:
             return None
+        now = time.time()
+        keys = [k for k in self.api_keys if self._key_cooldown.get(k, 0) <= now]
+        if not keys:
+            raise AIQuotaError("Gemini 的金鑰都暫時用完了，請稍後再試。")
+        bad = 0
+        for n, key in enumerate(keys, 1):
+            try:
+                # 只剩一把時才照舊「等 15 秒再試一次」；還有別把就直接換
+                return self._call_gemini_key(body, key, timeout, _retry=(len(keys) == 1))
+            except AIQuotaError:
+                self._key_cooldown[key] = time.time() + self.KEY_QUOTA_SKIP
+                logger.warning("Gemini 第 %d 把金鑰次數用完，換下一把", n)
+            except _BadGeminiKey as e:
+                bad += 1
+                self._key_cooldown[key] = time.time() + self.KEY_BAD_SKIP
+                self.last_error = str(e)
+                logger.error("Gemini 第 %d 把金鑰不能用：%s", n, e)
+        if bad == len(keys):
+            return None   # 全部都是金鑰錯誤，不是額度問題（last_error 已經寫好）
+        raise AIQuotaError("Gemini 的免費額度用完了（或請求太頻繁），請稍後再試。")
+
+    def _call_gemini_key(self, body: Dict[str, Any], key: str, timeout: int = 120, _retry: bool = True, _busy: int = 0) -> Optional[str]:
         self._throttle("gemini")
         try:
             resp = requests.post(
@@ -240,16 +297,19 @@ class AIService:
                 json=body,
                 timeout=timeout,
                 # key 放在標頭（Google 建議的方式）：新格式（AQ. 開頭）和舊格式（AIza 開頭）都能用，也不會出現在網址和 log 裡
-                headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key},
+                headers={"Content-Type": "application/json", "x-goog-api-key": key},
             )
             self._last_call = time.time() * 1000
+
+            if resp.status_code in (401, 403) or (resp.status_code == 400 and "API_KEY" in resp.text.upper()):
+                raise _BadGeminiKey(f"Gemini 金鑰錯誤或沒有權限（{resp.status_code}）")
 
             if resp.status_code == 429:
                 # 只重試一次：以前會無限重試，每日額度用完時整個出題會卡住
                 if _retry:
                     logger.warning("Gemini rate limit 429，等待 15 秒後重試一次")
                     time.sleep(15)
-                    return self._call_gemini(body, timeout, _retry=False)
+                    return self._call_gemini_key(body, key, timeout, _retry=False)
                 raise AIQuotaError("Gemini 的免費額度用完了（或請求太頻繁），請稍後再試。")
 
             if resp.status_code in (500, 502, 503, 504):
@@ -258,7 +318,7 @@ class AIService:
                     wait = (3, 8)[_busy]
                     logger.warning("Gemini 暫時太忙（%d），%d 秒後再試", resp.status_code, wait)
                     time.sleep(wait)
-                    return self._call_gemini(body, timeout, _retry, _busy + 1)
+                    return self._call_gemini_key(body, key, timeout, _retry, _busy + 1)
                 self.last_error = f"Gemini 太忙（{resp.status_code}）"
                 logger.error("Gemini 一直太忙 %d: %s", resp.status_code, resp.text[:300])
                 return None
@@ -274,7 +334,7 @@ class AIService:
                 logger.error("Gemini 無 candidates")
                 return None
             return candidates[0]["content"]["parts"][0]["text"]
-        except AIQuotaError:
+        except (AIQuotaError, _BadGeminiKey):
             raise
         except Exception as e:
             self.last_error = f"連不到 Gemini：{e}"
@@ -335,9 +395,11 @@ class AIService:
     # ── 圖片分析 ─────────────────────────────────────────────────────────────
 
     def solve(self, system_prompt: str, user_prompt: str, schema: Dict) -> Optional[str]:
-        """【System 2 解題 Agent】驗算用：優先用和剛剛出題「不同」的模型獨立解題（有 Gemini 就用 Gemini 驗 Cloudflare 出的題），
+        """【System 2 解題 Agent】驗算用：用和剛剛出題「不同」的 AI 獨立解題（看不到出題者的答案），
         那個用不了才退回同一個。不影響 last_provider / last_error（那是出題用的紀錄）。"""
         made_by, err = self.last_provider, self.last_error
+        # 交叉驗證：Cloudflare 出的題給 Gemini 驗，Gemini 出的題給 Cloudflare 驗（不同的 AI 才抓得到對方的錯）。
+        # 另一個用不了（額度用完）才退回同一個。
         prefer = "gemini" if made_by == "cloudflare" else "cloudflare" if made_by == "gemini" else None
         try:
             return self._complete(system_prompt, user_prompt, schema, max_tokens=2048, temperature=0.1,

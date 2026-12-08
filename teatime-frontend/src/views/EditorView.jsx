@@ -23,7 +23,7 @@ import {
     PAPER_SIZES, FONTS, FONT_SIZES, LINE_SPACINGS,
     NUMBERING_STYLES, OPTION_STYLES, OPTION_COLUMNS, QUESTION_SPACINGS, OPEN_QUESTION_LINES,
     formatNumber, formatOptLabel, stripOptLabel, extractContent,
-    buildSectionTitle, groupByType,
+    buildSectionTitle, groupByType, keepGroupsTogether, groupIntroAt, sectionKey,
     Section, FieldLabel, Select, InputRow, NumberInput, CheckRow,
     ExamPreview, ExamPrintContent,
 } from '../../components/examLayoutShared.jsx';
@@ -36,10 +36,12 @@ function buildQuestionsTypst(settings, exams) {
         return `= ${sectionTitle}\n\n1. 請在此輸入題目。\n\n　　A. 選項甲\n　　B. 選項乙\n　　C. 選項丙\n　　D. 選項丁\n`;
     }
 
-    const groups = settings.autoSections ? groupByType(exams) : [{ type: null, items: exams }];
+    const groups = settings.autoSections ? groupByType(exams) : [{ type: null, items: keepGroupsTogether(exams) }];
     const multiSection = settings.autoSections && groups.length > 1;
     const lines = [];
     let qNum = settings.questionStartNumber || 1;
+    // 題組題材是 AI 寫的文字：Typst 的特殊符號（# * _ $ 等）要跳脫，才不會被當成排版指令
+    const typstText = (t) => String(t).replace(/[\\#$*_`<>@[\]]/g, (c) => '\\' + c);
 
     groups.forEach((group, gIdx) => {
         if (settings.autoSections && group.type) {
@@ -53,11 +55,17 @@ function buildQuestionsTypst(settings, exams) {
         }
         lines.push('');
 
-        group.items.forEach(exam => {
+        group.items.forEach((exam, i) => {
             const { stem, options, type: cType } = extractContent(exam);
             const qType = exam.questionType ?? cType ?? 'single';
+            const intro = groupIntroAt(group.items, i, qNum);
             const num   = formatNumber(settings.numberingStyle, qNum++);
             const label = qType !== 'single' ? `【${TYPE_SECTION_NAMES[qType] || qType}】` : '';
+
+            if (intro) {   // 題組：題材印在第一個小題前面（照出版社段考卷：題材＋「請回答第 3～4 題：」）
+                lines.push(typstText(intro.text));
+                lines.push('');
+            }
 
             if (qType === 'fill') {
                 lines.push(`${num} ${stem || '（無題幹）'}`);
@@ -402,18 +410,15 @@ export default function EditorView({ initialExamIds = [] }) {
     // ── 匯出 Word ─────────────────────────────────────────────────────
     /** 依傳入的 exportSettings 匯出一份 docx 並觸發下載 */
     const _exportDocxWithSettings = async (exportSettings, filename) => {
+        const together = keepGroupsTogether(selectedExams);   // 題組的小題排在一起，題材才能印在第一個小題前面
         const sortedExams = exportSettings.autoSections
-            ? [...selectedExams].sort((a, b) => {
-                const ta = a.questionType ?? extractContent(a).type ?? 'single';
-                const tb = b.questionType ?? extractContent(b).type ?? 'single';
-                return TYPE_ORDER.indexOf(ta) - TYPE_ORDER.indexOf(tb);
-              })
-            : selectedExams;
+            ? groupByType(together).flatMap(g => g.items)   // 和預覽一樣的大題順序（題組自己一個大題）
+            : together;
         const questions = sortedExams.map(exam => {
             const { type, stem, options, answer, answers, explanation,
-                    solutionSteps, modelAnswer, scoringPoints } = extractContent(exam);
+                    solutionSteps, modelAnswer, scoringPoints, groupId, groupContext } = extractContent(exam);
             return { type, stem, options, answer, answers, explanation,
-                     solutionSteps, modelAnswer, scoringPoints };
+                     solutionSteps, modelAnswer, scoringPoints, groupId, groupContext };
         });
         const blob = await ExamService.exportDocx({ settings: exportSettings, questions });
         const url  = URL.createObjectURL(blob);
@@ -932,7 +937,7 @@ export default function EditorView({ initialExamIds = [] }) {
                                                                 onChange={() => toggleExam(exam.id)}
                                                                 className="accent-[#8299A8] flex-shrink-0" />
                                                             <span className="text-xs text-[#8299A8] flex-shrink-0">
-                                                                {({ single:'單', multiple:'多', fill:'填', calculation:'算', short:'答' })[exam.questionType] || '單'}
+                                                                {sectionKey(exam) === 'group' ? '組' : (({ single:'單', multiple:'多', fill:'填', calculation:'算', short:'答' })[exam.questionType] || '單')}
                                                             </span>
                                                             <span className={`text-xs font-sans leading-snug flex-1 truncate ${sel ? 'text-[#5D5963]' : 'text-[#B3B0A6]'}`}>
                                                                 {stem || exam.title}
@@ -963,8 +968,7 @@ export default function EditorView({ initialExamIds = [] }) {
                             </p>
                             <div className="space-y-1 max-h-40 overflow-y-auto pr-0.5">
                                 {(settings.autoSections
-                                    ? TYPE_ORDER.flatMap(t =>
-                                        selectedExams.filter(e => (e.questionType ?? extractContent(e).type ?? 'single') === t))
+                                    ? groupByType(selectedExams).flatMap(g => g.items)
                                     : selectedExams
                                 ).map((exam, i) => {
                                     const { stem } = extractContent(exam);
@@ -987,7 +991,7 @@ export default function EditorView({ initialExamIds = [] }) {
                                             <GripVertical className={`w-3 h-3 flex-shrink-0 ${settings.autoSections ? 'text-[#E8E6E1]' : 'text-[#C8C5BE]'}`} />
                                             <span className="text-[10px] font-sans text-[#B3B0A6] flex-shrink-0 w-4">{i + 1}.</span>
                                             <span className="text-[10px] font-sans text-[#8299A8] flex-shrink-0">
-                                                {({ single:'單', multiple:'多', fill:'填', calculation:'算', short:'答' })[exam.questionType] || '單'}
+                                                {sectionKey(exam) === 'group' ? '組' : (({ single:'單', multiple:'多', fill:'填', calculation:'算', short:'答' })[exam.questionType] || '單')}
                                             </span>
                                             <span className="text-xs font-sans text-[#5D5963] flex-1 truncate">
                                                 {stem || exam.title || '（無題幹）'}

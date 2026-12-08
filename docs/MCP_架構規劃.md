@@ -44,7 +44,8 @@
 | 新增學生（寄邀請） | 老師端 → 星星助教信箱 | Learning Records ✅ | `invite_student` → 學生 `list_my_invites`、`answer_invite`；學生看 `list_my_teachers` |
 | 開始上課 → 視訊頁 | 老師端：上課頁 | Learning Records ✅ | `start_class_session`、`end_class_session` |
 | 上課畫面呈現教材 | 老師端：上課頁 | Textbook Library ✅ | `search_materials`、`list_lessons`、`get_material`、`list_drive_files`（規劃中） |
-| 出題 | 老師端：智能出題 | Question Bank ✅ | `generate_questions`、`validate_question`、`recommend_practice`（依錯題從題庫找題） |
+| 課本單元（康軒 115 學年，國英數自社、國一～國三上下冊） | 老師端：智能出題 → 課本單元 | Textbook Library ✅ | `list_curriculum`（科目→冊別→單元）、`get_unit`（課本內容，附原檔來源）、`get_exam_examples`（出版社試卷題目，只當命題範例） |
+| 出題 | 老師端：智能出題 | Question Bank ✅ | `generate_exam`（整份考卷：課本單元或上傳教材，進度用 progress notification、斷線就取消）、`generate_questions`、`validate_question`、`recommend_practice`（依錯題從題庫找題） |
 | 學生做題、看成效 | 星星助教 APP | Records ✅ + Question Bank ✅ | `record_attempt`、`get_student_performance`、`recommend_practice` |
 | 提醒上課 | 星星助教 APP、家長頁 | Calendar ✅ | `list_classes`、`get_upcoming_reminders` |
 | 家長收到成效 | 老師端：家長通知 → LINE | Notify ✅ | `draft_parent_report`、`send_line_message` |

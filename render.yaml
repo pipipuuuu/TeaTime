@@ -49,6 +49,9 @@ services:
       # 備用 AI（可不填）
       - key: GEMINI_API_KEY
         sync: false
+      # 同學的 Gemini 金鑰（可不填）：逗號隔開，一把用完自動換下一把
+      - key: GEMINI_API_KEYS
+        sync: false
       # 教材原始檔（PDF／圖片）存到 Supabase Storage：Render 的硬碟重新部署就會清空
       - key: SUPABASE_URL
         sync: false

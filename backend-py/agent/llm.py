@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 
 import requests
 
-from services.ai_service import DEFAULT_WORKER_URL, friendly_ai_error
+from services.ai_service import DEFAULT_WORKER_URL, friendly_ai_error, gemini_keys
 
 log = logging.getLogger(__name__)
 CF_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
@@ -66,7 +66,7 @@ def _openai_settings():
 # 【第 6 週 韌性】備用 AI：依序試下去，前一個失敗（額度用完、連不上、回壞掉的 JSON）就換下一個
 #   1. .env 有設定的 OpenAI 相容服務（CF_ACCOUNT_ID / AGENT_LLM_*）
 #   2. 星星助教共用的 Cloudflare Worker（不需要金鑰）
-#   3. Gemini（有 GEMINI_API_KEY 才會用；走 Gemini 的 OpenAI 相容網址，所以也是原生 function calling）
+#   3. Gemini（有 GEMINI_API_KEY 才會用，好幾把就照順序換；走 Gemini 的 OpenAI 相容網址，所以也是原生 function calling）
 # AGENT_LLM_FALLBACK=0 可以關掉備用（只用第一個）
 def _providers() -> list[tuple[str, callable]]:
     chain = []
@@ -74,10 +74,11 @@ def _providers() -> list[tuple[str, callable]]:
     if s:
         chain.append((f"openai-compatible（{s[2]}）", lambda m, t, s=s: _chat_openai(s, m, t)))
     chain.append(("cloudflare-worker（JSON 模式）", _chat_worker))
-    key = os.getenv("GEMINI_API_KEY", "").strip()
-    if key:
-        g = (GEMINI_OPENAI_URL, key, os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))   # 2.5-flash 新帳號已經不能用
-        chain.append((f"gemini 備用（{g[2]}）", lambda m, t, g=g: _chat_openai(g, m, t)))
+    # 好幾把 Gemini 金鑰（GEMINI_API_KEY／GEMINI_API_KEYS，逗號隔開）：一把用完就換下一把
+    model = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"   # 2.5-flash 新帳號已經不能用；變數清空也用預設
+    for i, key in enumerate(gemini_keys(), 1):
+        g = (GEMINI_OPENAI_URL, key, model)
+        chain.append((f"gemini 備用（{model}，第 {i} 把金鑰）", lambda m, t, g=g: _chat_openai(g, m, t)))
     if os.getenv("AGENT_LLM_FALLBACK", "1").strip() == "0":
         chain = chain[:1]
     return chain

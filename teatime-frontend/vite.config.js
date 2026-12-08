@@ -30,6 +30,8 @@ function pdfjsAssets() {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), pdfjsAssets()],
+  // pdf.js 的 worker（src/classroom/pdfWorker.js）是 ES module，打包時維持 module 格式（pdf.js 用 type: 'module' 開 worker）
+  worker: { format: 'es' },
   server: {
     // 用 cloudflared 把本機開給手機／同學測試時，網址是 xxx.trycloudflare.com：要允許，不然 Vite 會擋
     allowedHosts: ['.trycloudflare.com'],

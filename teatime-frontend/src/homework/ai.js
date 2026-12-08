@@ -6,6 +6,7 @@
 // ======================================================================
 // System 1／System 2 的模式設定還是讀星星助教的 config.js。
 import { safeFetch } from '../errors.js';
+import { getAiFirst } from '../aiFirst.js';
 import { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, answerText } from './prompts.js';
 
 let cfgPromise = null;
@@ -40,7 +41,7 @@ async function askWorker({ system, content, schema, maxTokens = 2048, onRetry })
         const res = await safeFetch('/api/ai/json', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ system, content, schema, maxTokens }),
+            body: JSON.stringify({ system, content, schema, maxTokens, aiFirst: getAiFirst() }),
         });
         const data = await res.json().catch(() => null);
         const formatError = res.status === 502 || (res.ok && (typeof data?.result !== 'object' || data.result === null));

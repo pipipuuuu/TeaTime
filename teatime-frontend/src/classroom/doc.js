@@ -3,8 +3,9 @@
 // 這是什麼：上課頁用來「照原本的樣子」顯示教材：PDF 一頁一頁畫出來（pdf.js），圖片當成一頁。
 // 每頁依需要的大小重畫，放大也清楚（PDF 是向量，不會像截圖一樣糊掉）。
 // ======================================================================
+import './streamPolyfill.js'; // iPad Safari 讀 PDF 文字要用（見檔案說明）
 import * as pdfjs from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import workerUrl from './pdfWorker.js?worker&url';
 import { segmentsFromItems } from './answerKey.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -51,6 +52,15 @@ export async function openDoc(blob, mime = blob.type, name = '') {
                 }
                 return out;
             },
+            // 每頁的純文字（下課出題只用「有上到的頁面」）；掃描成圖片的頁面是空字串
+            async pageTexts() {
+                const out = [];
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const tc = await (await pdf.getPage(i)).getTextContent();
+                    out.push(tc.items.map(it => (it.str || '') + (it.hasEOL ? '\n' : '')).join('').replace(/[ \t]+/g, ' ').trim());
+                }
+                return out;
+            },
             close() { task?.cancel?.(); pdf.destroy(); },
         };
     }
@@ -70,6 +80,7 @@ export async function openDoc(blob, mime = blob.type, name = '') {
                 return c;
             },
             async textPages() { return []; },
+            async pageTexts() { return []; },
             close() { img.close(); },
         };
     }
