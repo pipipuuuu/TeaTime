@@ -34,9 +34,9 @@ from mcp.server.mcpserver import Context, MCPServer
 from models import AttemptEntity, ExamEntity
 from schemas import ExamGenerateReq, ExamSectionEntry
 from services.exam_service import MAX_QUESTIONS, ExamService
-from services.prompt_service import CONTEXT_LIMIT
+from services.prompt_service import CONTEXT_LIMIT, GROUP_MARK, ITEM_MARK
 from services.range_service import select_range
-from services.validation_service import similar_stem
+from services.validation_service import missing_context, needs_figure, similar_stem
 
 from .common import (AI_FAILED, CANCELLED, INVALID_PARAMS, NOT_FOUND, RANGE_NOT_FOUND, SOURCE_UNAVAILABLE, db_session, fail,
                      load_material, material_text, meta)
@@ -189,6 +189,13 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
 
     def add(rule, ok, level="error", detail=""):
         checks.append({"rule": rule, "pass": ok, "level": "ok" if ok else level, "detail": detail})
+
+    # 題目要能單獨作答：學生看不到解析，考卷也不能附圖（題組的小題請把共用題材一起放進 stem 再檢查）
+    figure = needs_figure(" ".join([stem] + [str(o) for o in options or []]))
+    dangling = missing_context(stem)
+    add("題目能單獨作答", not (figure or dangling),
+        detail="要看圖（或沒附上的表）才能作答，但考卷不能附圖" if figure else "沒有交代作答需要的情境或條件（例如只寫「此…」「該…」）"
+        if dangling else "")
 
     value = arithmetic_value(stem)
     if q_type == "fill":
@@ -415,8 +422,11 @@ def _unit_scope(unit_ids: List[str], use_examples: bool) -> tuple[list[dict], st
 def example_prompt_text(q: dict) -> str:
     """給 AI 看的範例：拿掉答案括號和題號，前面標大題（選擇題、填充題…）。"""
     text = re.sub(r"^\s*[(（]\s*[A-EＡ-Ｅa-e]?\s*[)）]\s*", "", q["text"])
-    text = re.sub(r"^\d{1,2}\s*[.．、]\s*", "", text)
-    return (f"（{q['section']}）" if q.get("section") else "") + text
+    text = re.sub(r"^(?:\d{1,2}\s*[.．、]|[(（]\d{1,2}[)）])\s*", "", text)
+    head = f"（{q['section']}）" if q.get("section") else ""
+    if q.get("context"):   # 題組的小題：連同共用題材一起給，AI 才看得出小題是搭配題材作答的
+        return f"{head}{GROUP_MARK}{q['context']}{ITEM_MARK}{text}"
+    return head + text
 
 
 @guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False)

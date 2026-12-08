@@ -161,6 +161,8 @@ class ExportQuestion(BaseModel):
     solutionSteps: Optional[str] = None
     modelAnswer: Optional[str] = None
     scoringPoints: Optional[List[str]] = None
+    groupId: Optional[str] = None        # 題組：同一組小題 groupId 一樣
+    groupContext: Optional[str] = None   # 題組的共用題材，印在第一個小題前面
 
 
 class WordExportReq(BaseModel):
