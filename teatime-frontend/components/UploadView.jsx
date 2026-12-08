@@ -15,6 +15,9 @@ import { ExamService, MaterialService } from '../services/api.js';
 import { friendlyError } from '../src/errors.js';
 import { callTool, ERR } from '../src/mcp/client.js';
 import { CurriculumPicker, CurriculumScope } from './CurriculumPicker.jsx';
+import { CORE_SUBJECTS, coreSubject } from '../src/subjects.js';
+import AiFirstPicker from '../src/AiFirstPicker.jsx';
+import { getAiFirst } from '../src/aiFirst.js';
 
 const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會', '其他'];
 const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
@@ -196,8 +199,14 @@ export default function UploadView({ setCurrentView }) {
     // ── 教材庫選取 ─────────────────────────────────────────────────────
     const [materials, setMaterials]           = useState([]);
     const [selectedMaterial, setSelectedMaterial] = useState(null);
+    const [matSubject, setMatSubject] = useState('');   // 教材庫選單的篩選：科目
+    const [matGrade, setMatGrade]     = useState('');   // 教材庫選單的篩選：年級
     const [matLoading, setMatLoading]         = useState(false);
     const [matError, setMatError]             = useState(false);   // 教材清單載入失敗
+
+    const filteredMaterials = materials.filter(m =>
+        m.id === selectedMaterial?.id ||
+        ((!matSubject || coreSubject(m.subject) === matSubject) && (!matGrade || m.grade === matGrade)));
 
     useEffect(() => {
         setMatLoading(true);
@@ -216,6 +225,7 @@ export default function UploadView({ setCurrentView }) {
         }
         try {
             const full = await MaterialService.getMaterialContent(mat.id);
+            if (!full.content?.trim() && full.textError) throw new Error(full.textError); // 例如超過 20 MB
             // 教材庫的科目叫「自然」，出題頁的範本叫「自然科學」
             const subj = full.subject === '自然' ? '自然科學' : full.subject;
             setUnits([]);
@@ -512,6 +522,7 @@ export default function UploadView({ setCurrentView }) {
                 grade:       formData.grade,
                 topic:       formData.topic,
                 bloom_target: formData.bloomTarget || undefined,
+                ai_first:    getAiFirst(),   // 老師選的「先用哪個 AI」（上面的 AiFirstPicker）
                 ...(unitMode
                     ? { unit_ids: units.map(u => u.unit_id), use_examples: useExamples }
                     : { document_context: scanResult || undefined,
@@ -970,6 +981,9 @@ export default function UploadView({ setCurrentView }) {
                             ))}
                         </div>
                     </div>
+
+                    {/* 先用哪個 AI（課後作業出題也共用這個設定） */}
+                    <AiFirstPicker />
                     </fieldset>
 
                     {/* 錯誤提示 */}
@@ -1049,17 +1063,28 @@ export default function UploadView({ setCurrentView }) {
                         <BookOpen className="w-3.5 h-3.5" />
                         從教材庫選取（選後直接出題）
                     </label>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap sm:flex-nowrap gap-2">
+                        {/* 先選科目、年級，下面的教材清單只列符合的 */}
+                        <select aria-label="篩選科目" value={matSubject} onChange={e => setMatSubject(e.target.value)}
+                            className="border border-[#B3B0A6] rounded-lg px-2 py-2 text-sm font-sans focus:outline-none focus:border-[#8299A8] bg-white text-[#5D5963]">
+                            <option value="">全部科目</option>
+                            {CORE_SUBJECTS.map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                        <select aria-label="篩選年級" value={matGrade} onChange={e => setMatGrade(e.target.value)}
+                            className="border border-[#B3B0A6] rounded-lg px-2 py-2 text-sm font-sans focus:outline-none focus:border-[#8299A8] bg-white text-[#5D5963]">
+                            <option value="">全部年級</option>
+                            {['國一', '國二', '國三'].map(g => <option key={g} value={g}>{g}</option>)}
+                        </select>
                         <select
-                            className="flex-1 border border-[#B3B0A6] rounded-lg px-3 py-2 text-sm font-sans focus:outline-none focus:border-[#8299A8] bg-white text-[#5D5963]"
+                            className="flex-1 min-w-0 border border-[#B3B0A6] rounded-lg px-3 py-2 text-sm font-sans focus:outline-none focus:border-[#8299A8] bg-white text-[#5D5963]"
                             value={selectedMaterial?.id || ''}
                             onChange={e => {
                                 const mat = materials.find(m => m.id === e.target.value) || null;
                                 applyMaterial(mat);
                             }}
                         >
-                            <option value="">— 選擇教材 —</option>
-                            {materials.map(m => (
+                            <option value="">{filteredMaterials.length ? '— 選擇教材 —' : '— 沒有符合的教材 —'}</option>
+                            {filteredMaterials.map(m => (
                                 <option key={m.id} value={m.id}>
                                     {m.filename}{m.subject ? ` [${m.subject}]` : ''}{m.grade ? ` ${m.grade}` : ''}
                                 </option>

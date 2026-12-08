@@ -23,12 +23,20 @@ def similar_stem(a: str, b: str) -> bool:
     fa, fb = re.sub(r"[\W_]", "", _flat_stem(a)), re.sub(r"[\W_]", "", _flat_stem(b))
     if not fa or not fb:
         return False
-    if SequenceMatcher(None, fa, fb).ratio() >= 0.75:
-        return True
     # 數字都一樣（數學換句話問同一題）。填空編號 (1)(2)、①、第 3 課這類不是題目裡的數字，先拿掉，
     # 不然兩題國文填充只要都有 (1)(2) 就會被當成重複。
-    na, nb = re.findall(r"\d+", _strip_labels(a)), re.findall(r"\d+", _strip_labels(b))
-    return len(na) >= 2 and sorted(na) == sorted(nb)
+    na, nb = _signed_numbers(a), _signed_numbers(b)
+    if len(na) >= 2 and len(nb) >= 2:
+        # 兩題都是算式：只看數字。計算題的題幹格式都一樣（「計算 (…) + (…) 的值」），
+        # 只比文字相似度會把 (−7)+15 和 (−23)−18 當成重複（實測一整份計算題只剩第 1 題沒被擋）
+        return sorted(na) == sorted(nb)
+    return SequenceMatcher(None, fa, fb).ratio() >= 0.75
+
+
+def _signed_numbers(text: str) -> list:
+    """題目裡的數字（帶正負號）：(−3)+(−2) → ['-3', '-2']"""
+    t = _strip_labels(text).replace("−", "-")
+    return re.findall(r"(?:(?<=\()-)?\d+(?:\.\d+)?", t)
 
 
 def copied_from(text: str, source: str, min_chars: int = 15) -> bool:

@@ -16,7 +16,7 @@ import { useTool } from '../../mcp/useTool.js';
 import { MaterialService } from '../../../services/api.js';
 import { driveReady } from '../../auth/google.js';
 import { ErrorBox, Btn } from './ui.jsx';
-import { createDraftAfterClass } from '../../homework/drafts.js';
+import { createDraftAfterClass, COVERED_MS } from '../../homework/drafts.js';
 import { drawStroke, inPolygon } from '../../classroom/ink.js';
 import { openDoc, canShowAsPages } from '../../classroom/doc.js';
 import PageStage from '../../classroom/PageStage.jsx';
@@ -85,6 +85,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     const [peerState, setPeerState] = useState('waiting');
     const [dcOpen, setDcOpen] = useState(false); // 和學生的資料通道（板面、隨堂練習）通了沒
     const [studentCam, setStudentCam] = useState(true); // 學生有沒有開鏡頭（關的時候不要顯示黑畫面）
+    const [studentMic, setStudentMic] = useState(false); // 學生有沒有開麥克風（星星助教一進教室預設關著）
     const [hand, setHand] = useState(false);            // 學生舉手
 
     // ---- 隨堂練習 ----
@@ -133,6 +134,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     useEffect(() => { syncTracks(); }, [camStream, screenStream, stage, micStream, syncTracks]);
     // 告訴學生老師現在有沒有畫面（沒開鏡頭時學生那邊顯示「老師沒有開鏡頭」，不是一片黑）
     useEffect(() => { boardSend({ t: 'cam', on: sendingVideo }); }, [sendingVideo, dcOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+    // 告訴學生老師的麥克風有沒有開（關著時學生那邊標示「老師的麥克風關著」）
+    useEffect(() => { boardSend({ t: 'mic', on: !!micStream }); }, [micStream, dcOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // 等學生從星星助教 APP 加入；學生一加入就由老師這邊發起連線
     const room = classId || studentId;
@@ -146,7 +149,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
         const closePeer = () => {
             clearTimeout(retryTimer);
             pcRef.current?.close(); pcRef.current = null; pending = []; peer = null;
-            setRemoteStream(null); setDcOpen(false); setStudentCam(true); setHand(false);
+            setRemoteStream(null); setDcOpen(false); setStudentCam(true); setStudentMic(false); setHand(false);
         };
         const call = async (who = null) => {
             closePeer();
@@ -167,6 +170,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                 let m;
                 try { m = JSON.parse(e.data); } catch { return; /* 看不懂的訊息 */ }
                 if (m.t === 'cam') setStudentCam(!!m.on);
+                else if (m.t === 'mic') setStudentMic(!!m.on);
                 else if (m.t === 'hand') setHand(!!m.up);
                 else practiceApi.current?.onMessage(m);
             };
@@ -541,9 +545,47 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
         }
     });
 
+    // ---- 這堂課上到哪幾頁：每頁累計停留時間、哪幾頁有畫筆記（下課出題只用這些頁） ----
+    // 只在上課中（有 session）、畫面正在顯示 PDF／圖片教材時計時；同一份教材翻回來看會累加
+    const coverage = useRef({}); // { [materialId]: { ms: { [page]: 毫秒 }, ink: Set<page> } }
+    const viewing = useRef({ id: null, page: null, since: 0 });
+    const flushPage = () => {
+        const v = viewing.current;
+        if (v.id && v.page != null && v.since) {
+            const c = (coverage.current[v.id] ||= { ms: {}, ink: new Set() });
+            c.ms[v.page] = (c.ms[v.page] || 0) + (Date.now() - v.since);
+        }
+        v.since = Date.now();
+    };
+    const showingDoc = !!(session && stage === 'material' && material?.doc);
+    useEffect(() => {
+        flushPage();
+        viewing.current = { id: showingDoc ? material.material_id : null, page: showingDoc ? page : null, since: Date.now() };
+    }, [showingDoc, page, material]); // eslint-disable-line react-hooks/exhaustive-deps
+    const markInk = (m) => {
+        if (m?.t !== 'start' || m.stage !== 'doc' || !material?.material_id) return;
+        (coverage.current[material.material_id] ||= { ms: {}, ink: new Set() }).ink.add(m.page);
+    };
+    /** 下課時算出上到的頁面：停留滿 COVERED_MS，或老師在那頁畫過筆記 */
+    const coveredPages = async () => {
+        flushPage();
+        const doc = material?.doc, c = coverage.current[material?.material_id];
+        if (!doc || !c) return null;
+        const minutes = {};
+        for (const [p, ms] of Object.entries(c.ms)) minutes[p] = Math.round(ms / 6000) / 10; // 0.1 分鐘
+        const selected = Object.keys(c.ms).map(Number).filter(p => c.ms[p] >= COVERED_MS || c.ink.has(p));
+        for (const p of c.ink) if (!selected.includes(p)) selected.push(p);
+        if (!selected.length) return null;
+        const texts = await doc.pageTexts().catch(() => []);
+        if (!texts.length) return null; // 圖片教材、讀不到文字：照原本的方式用整份教材
+        return { total: doc.pages, texts, minutes, ink: [...c.ink], selected: selected.sort((a, b) => a - b) };
+    };
+
     // 下課：後端剛睡醒時要等幾秒，等的時候按鈕會顯示「下課中…」，再按也不會送第二次（以前會出好幾份一樣的課後複習）
     const endClass = once('end', async () => {
         try {
+            // 先算有上到的頁面（掛斷、關掉教材前；沒有翻頁紀錄就用整份出題）
+            const pages = await coveredPages().catch(() => null);
             await practiceApi.current?.save().catch(() => {}); // 隨堂練習還沒存的，下課時存進學習紀錄
             const r = await callTool('records', 'end_class_session', { session_id: session.id, note });
             hangUpRef.current('end');
@@ -556,7 +598,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             createDraftAfterClass({
                 studentId, studentName, sessionId: session.id, classId,
                 subject: meta?.subject || profile.data?.student?.subjects?.[0] || '數學',
-                focus: note, materialId: id, materialTitle: material?.title || meta?.title, materialText: material?.text,
+                focus: note, materialId: id, materialTitle: material?.title || meta?.title, materialText: material?.text, pages,
             });
         } catch (e) { setError(e); }
     });
@@ -669,7 +711,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                         </div>
                     ) : material?.doc ? (
                         <PageStage doc={material.doc} title={material.title} page={page} onPage={p => setPage(Math.max(0, Math.min(material.doc.pages - 1, p)))}
-                                   pen={pen} penColor={penColor} penMode={penMode} send={boardSend} apiRef={pageApi} />
+                                   pen={pen} penColor={penColor} penMode={penMode} send={(m) => { markInk(m); boardSend(m); }} apiRef={pageApi} />
                     ) : material ? (
                         <div className="relative w-full h-full">
                         {/* 只有文字（舊教材當初沒留原始檔）：說明為什麼沒有翻頁、縮放，並可以補上原始檔 */}
@@ -726,6 +768,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                             {remoteStream ? <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
                                           : <User className="w-5 h-5 text-white/40" />}
                             {remoteStream && !studentCam && <CamOff text="學生關了鏡頭" />}
+                            {remoteStream && !studentMic && dcOpen && <span className="absolute top-0.5 right-0.5 z-10 rounded-full bg-black/60 p-0.5"><MicOff className="w-3 h-3 text-white/90" /></span>}
                             <span className="absolute bottom-0.5 left-1.5 text-[10px] font-sans text-white/80">{studentName}</span>
                         </button>
                     )}
@@ -747,7 +790,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                     <div className="flex-1 md:flex-none aspect-video rounded-xl bg-black/40 overflow-hidden relative flex flex-col items-center justify-center text-center p-2">
                         {remoteStream ? (<>
                             <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
-                            {!studentCam && <CamOff text={`${studentName} 關了鏡頭（聲音還聽得到）`} />}
+                            {!studentCam && <CamOff text={studentMic ? `${studentName} 關了鏡頭（聲音還聽得到）` : `${studentName} 關了鏡頭`} />}
+                            {!studentMic && dcOpen && <span className="absolute top-1 right-1 z-10 flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] font-sans text-white/90"><MicOff className="w-3 h-3" />麥克風關著</span>}
                         </>) : (
                             <>
                                 <User className="w-6 h-6 text-white/40" />

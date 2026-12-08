@@ -21,6 +21,7 @@ class JsonReq(BaseModel):
     content: str
     json_schema: Optional[dict] = Field(default=None, alias="schema")
     maxTokens: int = 2048
+    aiFirst: Optional[str] = None   # 先用哪個 AI：gemini／cloudflare；不填或 auto 照 .env
 
     model_config = {"populate_by_name": True}
 
@@ -37,6 +38,7 @@ def _gemini_schema(s):
 @router.post("/json")
 def ask_json(req: JsonReq):
     ai = AIService()   # 每次請求各自一份（最近一次錯誤不會和別人的混在一起）；額度冷卻是大家共用的
+    ai.choose_first(req.aiFirst)
     raw = ai._complete(req.system, req.content, _gemini_schema(req.json_schema), max(256, min(req.maxTokens, 8192)),
                        temperature=0.4, timeout=90)
     if not raw:

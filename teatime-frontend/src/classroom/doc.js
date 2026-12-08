@@ -51,6 +51,15 @@ export async function openDoc(blob, mime = blob.type, name = '') {
                 }
                 return out;
             },
+            // 每頁的純文字（下課出題只用「有上到的頁面」）；掃描成圖片的頁面是空字串
+            async pageTexts() {
+                const out = [];
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const tc = await (await pdf.getPage(i)).getTextContent();
+                    out.push(tc.items.map(it => (it.str || '') + (it.hasEOL ? '\n' : '')).join('').replace(/[ \t]+/g, ' ').trim());
+                }
+                return out;
+            },
             close() { task?.cancel?.(); pdf.destroy(); },
         };
     }
@@ -70,6 +79,7 @@ export async function openDoc(blob, mime = blob.type, name = '') {
                 return c;
             },
             async textPages() { return []; },
+            async pageTexts() { return []; },
             close() { img.close(); },
         };
     }

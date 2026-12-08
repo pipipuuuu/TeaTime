@@ -46,18 +46,22 @@ const SAMPLE_EXAMS = [
     {
         id: 'sample-fill',
         questionType: 'fill',
-        stemText: '孟子曰：「___則得之，___則失之。」說明仁義對於治國的重要性。',
-        answerText: '得道 / 失道',
+        stemText: '孟子曰：「___則得之，___則失之。」說明人的善心要主動追求才能保有。',
+        answersData: ['求', '舍'],
+        explanationText: '出自《孟子・告子上》：仁義禮智是人本來就有的，追求就能得到，放棄就會失去。',
     },
     {
         id: 'sample-calculation',
         questionType: 'calculation',
         stemText: '一列火車以時速 90 公里行駛，請問它每秒行駛幾公尺？（1 小時 ＝ 3600 秒）',
+        answerText: '25 公尺',
+        content: { solution_steps: '90 公里 ＝ 90000 公尺\n90000 ÷ 3600 ＝ 25（公尺／秒）' },
     },
     {
         id: 'sample-short',
         questionType: 'short',
         stemText: '請說明「溫室效應」的成因，並舉出兩種主要溫室氣體及其來源。',
+        content: { model_answer: '大氣中的溫室氣體吸收地表放出的熱，使地表溫度上升。例如二氧化碳（燃燒化石燃料）、甲烷（畜牧業、垃圾掩埋）。' },
     },
 ];
 

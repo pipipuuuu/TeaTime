@@ -30,8 +30,96 @@ function reply(obj, status = 200) {
   });
 }
 
+// ---- 多個 Cloudflare 帳號輪流用（每個帳號每天 10,000 neurons 免費）----
+// 順序：這個 Worker 自己的 AI 綁定 → Secret「CF_KEYS」裡的帳號一個一個試 → Gemini 備用。
+// CF_KEYS 的寫法：每個帳號一行（或用逗號隔開），「帳號 ID:API Token」，例如
+//   0123abcd...:AbCdEf...
+//   4567efgh...:GhIjKl...
+// 用完的帳號記到台灣早上 8 點（UTC 0 點，額度重置），這段時間直接跳過，不用每次都先撞一次牆。
+const spent = new Map(); // 帳號名稱 → 到什麼時候之前不要再試（毫秒）
+const nextReset = () => { const d = new Date(); d.setUTCHours(24, 0, 0, 0); return d.getTime(); };
+const isQuota = (msg) => /neuron|quota|limit|4006|allocation/i.test(msg);
+
+function accounts(env) {
+  const list = [];
+  if (env.AI) list.push({ name: "self", run: (input) => env.AI.run(MODEL, input) });
+  String(env.CF_KEYS || "").split(/[\n,]+/).map(s => s.trim()).filter(Boolean).forEach((line, i) => {
+    const at = line.indexOf(":");
+    if (at < 1) return;
+    const id = line.slice(0, at).trim(), token = line.slice(at + 1).trim();
+    list.push({ name: `key${i + 1}`, run: (input) => runRest(id, token, input) });
+  });
+  return list;
+}
+
+// 用別人帳號的 API Token 呼叫 Workers AI（REST API，結果和 env.AI.run 一樣是 { response, usage }）
+async function runRest(accountId, token, input) {
+  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${MODEL}`, {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(input)
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.success) {
+    const e = json?.errors?.[0];
+    throw new Error(`${e?.code || res.status} ${e?.message || "Workers AI REST 失敗"}`);
+  }
+  return json.result;
+}
+
+/** 依序試每個帳號：額度用完就換下一個；其他錯誤（例如 Token 打錯）也換下一個，最後一個的錯誤往外丟 */
+async function runAny(env, input) {
+  const now = Date.now();
+  const list = accounts(env).filter(a => !(spent.get(a.name) > now));
+  if (!list.length) throw new Error("4006 所有 Cloudflare 帳號今天的額度都用完了");
+  let last;
+  for (const a of list) {
+    try {
+      const out = await a.run(input);
+      return { out, account: a.name };
+    } catch (err) {
+      last = err;
+      const msg = String((err && err.message) || err);
+      if (isQuota(msg)) spent.set(a.name, nextReset());
+    }
+  }
+  throw last;
+}
+
+// 2.5-flash 新帳號已經不能用；Worker 設定裡有 GEMINI_MODEL 就用那個
+function geminiModel(env) {
+  return env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+}
+
+// ---- 多把 Gemini 金鑰輪流用 ----
+// GEMINI_API_KEY（原本那把）＋ Secret「GEMINI_KEYS」（同學的，每行一把或用逗號隔開）。
+// 一把回 429（額度或每分鐘次數用完）就先跳過 10 分鐘，換下一把；金鑰錯誤（400／403）跳過到明天。
+const GEMINI_SKIP_MS = 10 * 60 * 1000;
+function geminiKeys(env) {
+  const keys = [env.GEMINI_API_KEY, ...String(env.GEMINI_KEYS || "").split(/[\n,]+/)]
+    .map(s => (s || "").trim()).filter(Boolean);
+  return [...new Set(keys)].map((key, i) => ({ name: i === 0 && env.GEMINI_API_KEY ? "gemini" : `gemini${i + (env.GEMINI_API_KEY ? 0 : 1)}`, key }));
+}
+
 async function callGemini(env, system, messages, schema, maxTokens) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${env.GEMINI_API_KEY}`;
+  const now = Date.now();
+  const list = geminiKeys(env).filter(k => !(spent.get(k.name) > now));
+  if (!list.length) throw new Error("所有 Gemini 金鑰都暫時用完了");
+  let last;
+  for (const k of list) {
+    try { return await callGeminiOnce(env, k.key, system, messages, schema, maxTokens); }
+    catch (err) {
+      last = err;
+      const status = err.status || 0;
+      if (status === 429) spent.set(k.name, Date.now() + GEMINI_SKIP_MS);
+      else if (status === 400 || status === 401 || status === 403) spent.set(k.name, nextReset());
+    }
+  }
+  throw last;
+}
+
+async function callGeminiOnce(env, apiKey, system, messages, schema, maxTokens) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel(env)}:generateContent?key=${apiKey}`;
   const body = {
     system_instruction: { parts: [{ text: system }] },
     contents: messages.map(m => ({
@@ -49,7 +137,7 @@ async function callGemini(env, system, messages, schema, maxTokens) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body)
   });
-  if (!res.ok) throw new Error(`Gemini API 錯誤 ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`Gemini API 錯誤 ${res.status}`), { status: res.status });
   const json = await res.json();
   const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) throw new Error("Gemini 沒有回傳內容");
@@ -70,11 +158,19 @@ export default {
     // 直接用瀏覽器打開網址時，回報設定是否正確
     const tts = !!(env.AZURE_SPEECH_KEY && env.AZURE_SPEECH_REGION);
     if (request.method === "GET") {
-      return reply({ ok: !!env.AI, model: MODEL, tts, message: (env.AI ? "Worker 設定完成，可以使用。" : "找不到 AI 綁定：請在 Worker 設定中新增 Workers AI 綁定，變數名稱填 AI。") + (tts ? "雲端語音已設定。" : "雲端語音未設定（會用瀏覽器內建的聲音）。") });
+      const all = accounts(env), now = Date.now();
+      const keys = all.filter(a => a.name !== "self").length;
+      const gem = geminiKeys(env);
+      const used = [...all, ...gem].filter(a => spent.get(a.name) > now).map(a => a.name);
+      return reply({ ok: all.length > 0, model: MODEL, tts, accounts: all.length, geminiKeys: gem.length, spentToday: used,
+        message: (env.AI ? "Worker 設定完成，可以使用。" : "找不到 AI 綁定：請在 Worker 設定中新增 Workers AI 綁定，變數名稱填 AI。")
+          + (keys ? `另外有 ${keys} 個備用 Cloudflare 帳號（CF_KEYS）。` : "")
+          + (gem.length ? `Gemini 備用金鑰 ${gem.length} 把。` : "")
+          + (tts ? "雲端語音已設定。" : "雲端語音未設定（會用瀏覽器內建的聲音）。") });
     }
     if (request.method !== "POST") return reply({ error: "請用 POST 呼叫。" }, 405);
     if (new URL(request.url).pathname === "/tts") return speech(request, env, tts);
-    if (!env.AI) return reply({ error: "找不到 AI 綁定：請在 Worker 設定中新增 Workers AI 綁定，變數名稱填 AI。" }, 500);
+    if (!accounts(env).length) return reply({ error: "找不到 AI 綁定：請在 Worker 設定中新增 Workers AI 綁定，變數名稱填 AI（或在 Secrets 加 CF_KEYS）。" }, 500);
 
     let body;
     try { body = await request.json(); } catch { return reply({ error: "請求內容不是正確的 JSON。" }, 400); }
@@ -98,7 +194,7 @@ export default {
     };
 
     try {
-      const out = await env.AI.run(MODEL, input);
+      const { out, account } = await runAny(env, input);
       let result = out && out.response;
       if (schema && typeof result === "string") {
         const start = result.indexOf("{"), end = result.lastIndexOf("}");
@@ -106,15 +202,15 @@ export default {
         catch { return reply({ error: "模型沒有回傳正確格式的 JSON，請再試一次。", raw: result.slice(0, 500) }, 502); }
       }
       if (result == null || result === "") return reply({ error: "模型沒有回應，請再試一次。" }, 502);
-      return reply({ result, usage: out.usage || null, model: MODEL });
+      return reply({ result, usage: out.usage || null, model: MODEL, account });
     } catch (err) {
       const msg = String((err && err.message) || err);
-      if (/neuron|quota|limit|4006/i.test(msg)) {
-        // Workers AI 額度用完，自動切換到 Gemini 備用
-        if (env.GEMINI_API_KEY) {
+      if (isQuota(msg)) {
+        // 所有 Cloudflare 帳號的額度都用完，自動切換到 Gemini 備用
+        if (geminiKeys(env).length) {
           try {
             const result = await callGemini(env, system, clean, schema || null, Math.min(MAX_TOKENS, Number(maxTokens) || 1024));
-            return reply({ result, model: "gemini-2.5-flash" });
+            return reply({ result, model: geminiModel(env) });
           } catch (gErr) {
             return reply({ error: "Workers AI 額度已用完，Gemini 備用也失敗：" + String((gErr && gErr.message) || gErr) }, 502);
           }

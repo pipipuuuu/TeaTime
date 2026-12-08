@@ -88,9 +88,6 @@ function MaterialCard({ mat, onDelete, expanded, onToggle, onChange, onAttach })
                 {mat.fileSize && (
                     <span className="px-2 py-0.5 rounded-full bg-[#F4F4F1] text-[#B3B0A6]">{formatSize(mat.fileSize)}</span>
                 )}
-                {mat.contentLength > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#F4F4F1] text-[#B3B0A6]">{mat.contentLength.toLocaleString()} 字</span>
-                )}
                 {mat.createdAt && (
                     <span className="px-2 py-0.5 rounded-full bg-[#F4F4F1] text-[#B3B0A6]">{formatDate(mat.createdAt)}</span>
                 )}
@@ -111,7 +108,39 @@ function MaterialCard({ mat, onDelete, expanded, onToggle, onChange, onAttach })
                 </div>
             )}
 
-            {expanded && mat.source !== 'drive' && mat.contentPreview && (
+            {expanded && mat.source !== 'drive' && <OriginalPreview mat={mat} />}
+        </div>
+    );
+}
+
+// 上傳的教材：直接顯示原始檔（PDF 用瀏覽器內建的檢視器、圖片直接顯示）；沒有原始檔（Word、文字檔、舊教材）才顯示讀到的文字
+function OriginalPreview({ mat }) {
+    const [state, setState] = useState({ loading: true });
+    useEffect(() => {
+        let alive = true, url = null;
+        MaterialService.getMaterialFile(mat.id, mat)
+            .then(f => {
+                if (!alive) return;
+                if (!f) return setState({ none: true });
+                url = URL.createObjectURL(f.blob);
+                setState({ url, image: (f.mimeType || '').startsWith('image/') });
+            })
+            .catch(e => alive && setState({ error: friendlyError(e) }));
+        return () => { alive = false; if (url) URL.revokeObjectURL(url); };
+    }, [mat.id, mat.hasFile]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    if (state.loading) return <div className="flex items-center gap-2 text-xs text-[#B3B0A6] py-4 justify-center"><Loader className="w-4 h-4 animate-spin" />讀取原始檔…</div>;
+    if (state.url) return (
+        <div className="rounded-lg overflow-hidden border border-[#E8E6E1] bg-[#F4F4F1]">
+            {state.image
+                ? <img src={state.url} alt={mat.filename} className="w-full max-h-[70vh] object-contain" />
+                : <iframe title={`預覽：${mat.filename}`} src={state.url} className="w-full h-[70vh] border-0" />}
+        </div>
+    );
+    return (
+        <div className="space-y-1.5">
+            <p className="text-[11px] text-[#B3B0A6] font-sans">{state.error || '這份教材沒有原始檔可以顯示，下面是讀到的文字：'}</p>
+            {mat.contentPreview && (
                 <p className="text-xs text-[#5D5963] bg-[#F4F4F1] rounded-lg p-3 leading-relaxed whitespace-pre-wrap break-words">
                     {mat.contentPreview}{mat.contentLength > 200 ? '…' : ''}
                 </p>
@@ -136,8 +165,7 @@ export default function MaterialsView() {
     const [error, setError]         = useState('');
     const [expandedId, setExpandedId] = useState(null);
 
-    const [subject, setSubject] = useState('');
-    const [grade, setGrade]     = useState('');
+    const subject = '', grade = ''; // 不讓老師先選：後端從檔名判斷科目、年級，錯了再在教材卡片上改
 
 
     // 從 Google 雲端匯入：打開 Google 的檔案選擇器，選好的檔案只把檔名和檔案 ID 記進教材庫
@@ -238,30 +266,7 @@ export default function MaterialsView() {
             <div className="bg-white rounded-xl border border-[#E8E6E1] p-5 space-y-4">
                 <h3 className="text-sm font-semibold text-[#5D5963] font-sans">新增教材</h3>
 
-                <div className="grid grid-cols-2 gap-3">
-                    <div>
-                        <label className="block text-xs text-[#8299A8] font-sans mb-1">科目（可選）</label>
-                        <select
-                            value={subject}
-                            onChange={e => setSubject(e.target.value)}
-                            className="w-full border border-[#B3B0A6] rounded-lg px-2.5 py-1.5 text-sm font-sans focus:outline-none focus:border-[#8299A8] bg-white"
-                        >
-                            <option value="">未分類</option>
-                            {SUBJECT_OPTIONS.map(s => <option key={s}>{s}</option>)}
-                        </select>
-                    </div>
-                    <div>
-                        <label className="block text-xs text-[#8299A8] font-sans mb-1">年級（可選）</label>
-                        <select
-                            value={grade}
-                            onChange={e => setGrade(e.target.value)}
-                            className="w-full border border-[#B3B0A6] rounded-lg px-2.5 py-1.5 text-sm font-sans focus:outline-none focus:border-[#8299A8] bg-white"
-                        >
-                            <option value="">未分類</option>
-                            {GRADE_OPTIONS.map(g => <option key={g}>{g}</option>)}
-                        </select>
-                    </div>
-                </div>
+                <p className="text-xs text-[#B3B0A6] font-sans -mt-2">科目和年級會從檔名自動判斷（例如「國中國文1上_論語選.pdf」→ 國文、國一），判斷錯了可以在下面的教材卡片上直接改。</p>
 
                 {/* 從 Google 雲端匯入（建議）：檔案留在老師自己的雲端 */}
                 <div className="rounded-xl border border-[#5B7FA6]/30 bg-[#5B7FA6]/5 p-4 flex flex-col sm:flex-row sm:items-center gap-3">

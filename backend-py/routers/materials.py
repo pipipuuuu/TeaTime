@@ -10,12 +10,13 @@ import re
 from pathlib import Path
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from database import get_db
 from models import MaterialEntity
 from services.scan_service import ScanService
+from services import file_store
 from routers.owner import current_teacher
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ router = APIRouter()
 _scan = ScanService()
 
 # 上傳的原始檔留一份（上課時要照原本的版面一頁一頁顯示，只有文字會看不到圖和排版）
-FILE_DIR = Path(__file__).resolve().parent.parent / "uploads" / "materials"
+# 存在哪裡見 services/file_store.py（網站：Supabase Storage；本機：uploads/materials）
 # 上課可以直接顯示的格式：PDF 和圖片；Word、文字檔上課時顯示轉出來的文字
 VIEW_EXTS = {".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg",
              ".jpeg": "image/jpeg", ".webp": "image/webp"}
@@ -39,13 +40,25 @@ def _mine(db: Session, material_id: UUID, teacher: str) -> MaterialEntity:
     return m
 
 
-def _original(m: MaterialEntity) -> Path | None:
-    # 原始檔存成「教材 id＋副檔名」；舊教材之後補上的檔案副檔名可能和檔名不同，所以每種都找一次
+def _original(m: MaterialEntity) -> str | None:
+    """原始檔的檔名（「教材 id＋副檔名」）；沒有原始檔回 None。"""
+    if m.file_name:
+        return m.file_name
+    # 以前的教材沒記檔名，只存在本機 uploads：每種副檔名找一次
     for ext in VIEW_EXTS:
-        p = FILE_DIR / f"{m.id.hex}{ext}"
-        if p.exists():
-            return p
+        if file_store.local_exists(f"{m.id.hex}{ext}"):
+            return f"{m.id.hex}{ext}"
     return None
+
+
+def _store(m: MaterialEntity, ext: str, raw: bytes) -> None:
+    """存原始檔並記下檔名；存不進去就算了（教材還是能用，卡片上會出現「補上原始 PDF」）。"""
+    name = f"{m.id.hex}{ext}"
+    try:
+        file_store.save(name, raw, VIEW_EXTS[ext])
+        m.file_name = name
+    except Exception as e:
+        logger.warning("原始檔存檔失敗：%s", e)
 
 
 # ---- 從檔名猜科目和年級（例如「05_115國中自然1上附錄本」→ 自然、國一）----
@@ -118,11 +131,14 @@ def _rescan_if_old(m: MaterialEntity, db: Session):
     打開教材時如果看起來是舊版讀的，而且原始 PDF 還在，就用新版重讀一次存回去，老師不用重新上傳。"""
     content = m.content or ""
     looks_old = ".indd" in content or len(re.findall(r"[\u4e00-\u9fff] [\u4e00-\u9fff] [\u4e00-\u9fff]", content)) > 20
-    path = _original(m)
-    if not looks_old or not path or path.suffix.lower() != ".pdf":
+    name = _original(m)
+    if not looks_old or not name or not name.endswith(".pdf"):
         return
     try:
-        new = _scan.analyze_document(path.read_bytes(), m.filename or "x.pdf", full=True)
+        raw = file_store.load(name)
+        if raw is None:
+            return
+        new = _scan.analyze_document(raw, m.filename or "x.pdf", full=True)
         if new.strip():
             m.content = new
             db.commit()
@@ -143,10 +159,11 @@ def get_material_content(material_id: UUID, db: Session = Depends(get_db), teach
 def get_material_file(material_id: UUID, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
     """原始檔（PDF／圖片），上課頁用來照原本的版面顯示。舊教材當初沒留原檔，會回 404，上課頁改顯示文字。"""
     m = db.query(MaterialEntity).filter(MaterialEntity.id == material_id, MaterialEntity.teacher_id == teacher).first()
-    p = _original(m) if m else None
-    if not p:
+    name = _original(m) if m else None
+    data = file_store.load(name) if name else None
+    if data is None:
         raise HTTPException(status_code=404, detail="這份教材沒有原始檔")
-    return FileResponse(p, media_type=VIEW_EXTS[p.suffix.lower()], headers={"Cache-Control": "no-cache"})
+    return Response(data, media_type=VIEW_EXTS[Path(name).suffix.lower()], headers={"Cache-Control": "no-cache"})
 
 
 class DriveMaterialReq(BaseModel):
@@ -228,8 +245,8 @@ async def upload_material(
     db.commit()
     db.refresh(mat)
     if ext in VIEW_EXTS:
-        FILE_DIR.mkdir(parents=True, exist_ok=True)
-        (FILE_DIR / f"{mat.id.hex}{ext}").write_bytes(raw)
+        _store(mat, ext, raw)
+        db.commit()
     logger.info("教材已上傳：%s (%d bytes, %d chars)", mat.filename, size, len(content))
     return _material_out(mat)
 
@@ -246,10 +263,9 @@ async def attach_material_file(material_id: UUID, file: UploadFile = File(...), 
     raw = await file.read()
     if len(raw) > 20 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="檔案不能超過 20 MB")
-    if old := _original(m):
-        old.unlink(missing_ok=True)
-    FILE_DIR.mkdir(parents=True, exist_ok=True)
-    (FILE_DIR / f"{m.id.hex}{ext}").write_bytes(raw)
+    if (old := _original(m)) and old != f"{m.id.hex}{ext}":
+        file_store.delete(old)
+    _store(m, ext, raw)
     # 原本讀不到文字（例如掃描檔）的話，順便用新檔案再轉一次文字
     if ext == ".pdf" and not (m.content or "").strip():
         try:
@@ -282,8 +298,8 @@ def update_material(material_id: UUID, req: MaterialPatch, db: Session = Depends
 @router.delete("/{material_id}")
 def delete_material(material_id: UUID, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
     m = _mine(db, material_id, teacher)
-    if p := _original(m):
-        p.unlink(missing_ok=True)
+    if name := _original(m):
+        file_store.delete(name)
     db.delete(m)
     db.commit()
     return {"ok": True}

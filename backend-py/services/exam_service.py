@@ -35,9 +35,9 @@ class GenerationCancelled(Exception):
 DUP_RETRIES = 2   # 重複題最多重出幾次（每次都把已出過的題目告訴 AI）
 # 要驗算答案的科目和題型：需要計算、答案唯一的才驗（國文、英文、社會的答案多半是文字，同義不同字會誤判）
 VERIFY_SUBJECT_WORDS = ("數學", "自然", "理化", "物理", "化學", "生物", "地科", "地球科學")
-# 這些子題型優先用 Gemini 出題：實測 Cloudflare 的 Llama 寫不出正確的注音和錯別字（會改課文、配錯注音），
-# Gemini 幾乎都對。沒有設定 Gemini 時照常用 Cloudflare。
-PREFER_GEMINI_SUBTYPES = ("zh_phonetic", "zh_correction")
+# 智能出題「自動」時先用 Gemini（老師在畫面上選了別的就照老師的）：實測 Cloudflare 的 Llama 寫不出正確的注音和錯別字（會改課文、配錯注音），
+# 計算題也比較常算錯；Gemini 幾乎都對。Gemini 金鑰都用完（或沒有設定）才用 Cloudflare。
+PREFER = "gemini"
 MAX_QUESTIONS = 30
 BATCH_SIZE = 10
 
@@ -94,6 +94,7 @@ class ExamService:
         """出題並存進題庫。和前面重複、重出一次還是重複的題目不會存，原因記在 skipped。"""
         results: List[ExamEntity] = []
         self.ai.last_error = None
+        self.ai.choose_first(req.aiFirst)
         self._do_generate(req, results, lambda cur, tot: None, db, skipped if skipped is not None else [])
         self._raise_if_nothing(results)
         return results
@@ -121,6 +122,7 @@ class ExamService:
                 progress_cb("progress", {"current": cur, "total": tot})
 
             self.ai.last_error = None
+            self.ai.choose_first(req.aiFirst)
             self._flagged = []
             skipped: List[dict] = []
             self._do_generate(req, results, on_progress, db, skipped)
@@ -552,7 +554,7 @@ class ExamService:
             raw = self.ai.generate_batch(
                 system_prompt, user_prompt,
                 req.subject or "", req.topic or "", global_start, count, q_type, batch_schema,
-                prefer="gemini" if sub_type in PREFER_GEMINI_SUBTYPES else None,
+                prefer=self._prefer(sub_type),
             )
             parsed = self._parse_batch(raw)
             if parsed:
@@ -588,10 +590,16 @@ class ExamService:
             raw = self.ai.generate_question(
                 system_prompt, user_prompt,
                 req.subject or "", req.topic or "", global_start + i, q_type, schema,
-                prefer="gemini" if sub_type in PREFER_GEMINI_SUBTYPES else None,
+                prefer=self._prefer(sub_type),
             )
             results.append(raw)
         return results
+
+    def _prefer(self, sub_type: Optional[str]) -> Optional[str]:
+        """「自動」時一律先用 Gemini（Cloudflare 的模型常寫錯注音、算錯）；老師自己選了先用哪個 AI 就照老師的。"""
+        if self.ai.chosen:
+            return None
+        return PREFER
 
     # ── 試卷結構（大題、題組；和 Java 版 doGenerateSections 相同）────────────
 

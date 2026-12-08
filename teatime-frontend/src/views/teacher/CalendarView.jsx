@@ -5,7 +5,8 @@
 // 用到的 MCP 工具：calendar/list_classes
 // ======================================================================
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Video, CalendarCheck, MapPin, X, Clock, BookOpen, Lock, ExternalLink, Sun } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Video, CalendarCheck, MapPin, X, Clock, BookOpen, Lock, ExternalLink, Sun, CalendarX } from 'lucide-react';
+import { cancelClass, canCancel } from './cancelClass.js';
 import { connectFreeBusy, disconnectFreeBusy, fetchBusy, freeBusyConnected, loadCalendarStatus } from '../../auth/google.js';
 import { useTool } from '../../mcp/useTool.js';
 import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, fmtTime, JoinButton, useNow } from './ui.jsx';
@@ -72,7 +73,7 @@ export default function CalendarView({ onStartClass }) {
         return { date_from: cells[0].toISOString(), date_to: end.toISOString() };
     }, [cells]);
 
-    const { data, error, loading } = useTool('calendar', 'list_classes', range);
+    const { data, error, loading, reload } = useTool('calendar', 'list_classes', range);
 
     // Google 日曆只讀「忙碌時段」：看不到老師私人行程的內容，只知道那段時間有事
     const [connected, setConnected] = useState(freeBusyConnected);
@@ -107,6 +108,15 @@ export default function CalendarView({ onStartClass }) {
         return { date_from: d.toISOString(), date_to: e.toISOString() };
     }, []);
     const today = useTool('calendar', 'list_classes', todayRange);
+    // 取消一堂課：今日課程、月曆、點開的那天都重新整理
+    const onCancel = async (c) => {
+        try {
+            if (await cancelClass(c)) {
+                setNotice({ type: 'ok', text: `已取消 ${c.studentName} ${fmtTime(c.start)} 的${c.subject}課，學生的課表也會拿掉。` });
+                reload(); today.reload();
+            }
+        } catch (e) { setNotice({ type: 'error', error: e }); }
+    };
     const shiftMonth = (n) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
 
     const disconnectGoogle = async () => {
@@ -156,7 +166,7 @@ export default function CalendarView({ onStartClass }) {
                 </div>
             )}
 
-            <TodayClasses data={today.data} loading={today.loading} error={today.error}
+            <TodayClasses data={today.data} loading={today.loading} error={today.error} onCancel={onCancel}
                           onStartClass={(c) => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })} />
 
             <div className="morandi-card p-3 sm:p-4">
@@ -219,6 +229,7 @@ export default function CalendarView({ onStartClass }) {
                     classes={byDay[dayKey(openDay)] || []}
                     busy={busyByDay[dayKey(openDay)] || []}
                     onClose={() => setOpenDay(null)}
+                    onCancel={onCancel}
                     onStartClass={(c) => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })}
                 />
             )}
@@ -228,7 +239,7 @@ export default function CalendarView({ onStartClass }) {
 }
 
 // 行事曆最上面：今天的課，每堂寫出用的教材，線上課到時間可以直接上課
-function TodayClasses({ data, loading, error, onStartClass }) {
+function TodayClasses({ data, loading, error, onStartClass, onCancel }) {
     const now = useNow();
     const list = data?.classes || [];
     return (
@@ -241,8 +252,10 @@ function TodayClasses({ data, loading, error, onStartClass }) {
                 {list.length > 0 && <span className="text-xs font-sans text-[#8299A8]">共 {list.length} 堂</span>}
             </div>
             <ErrorBox error={error} />
+            {/* 框框固定高度：一次看得到兩堂（並排），更多的在框內捲動 */}
+            <div className={`${TODAY_H} overflow-y-auto pr-1`}>
             {loading && !data ? <Loading /> : list.length === 0 ? (
-                <div className="text-sm font-sans text-[#B3B0A6] py-2">今天沒有課</div>
+                <div className="h-full flex items-center justify-center text-sm font-sans text-[#B3B0A6]">今天沒有課</div>
             ) : (
                 <div className="grid gap-2 sm:grid-cols-2">
                     {list.map(c => {
@@ -261,8 +274,11 @@ function TodayClasses({ data, loading, error, onStartClass }) {
                                         <PlaceLine c={c} />
                                         <MaterialLine c={c} />
                                     </div>
-                                    {c.mode === 'online' && !ended && (
-                                        <div className="flex justify-end pt-1"><JoinButton cls={c} now={now} onJoin={() => onStartClass(c)} /></div>
+                                    {(canCancel(c, now) || (c.mode === 'online' && !ended)) && (
+                                        <div className="flex items-center justify-end gap-2 pt-1">
+                                            {canCancel(c, now) && <CancelBtn onClick={() => onCancel(c)} />}
+                                            {c.mode === 'online' && !ended && <JoinButton cls={c} now={now} onJoin={() => onStartClass(c)} />}
+                                        </div>
                                     )}
                                 </div>
                             </div>
@@ -270,13 +286,26 @@ function TodayClasses({ data, loading, error, onStartClass }) {
                     })}
                 </div>
             )}
+            </div>
         </div>
+    );
+}
+
+// 今日課程框框的高度：大約一排課程卡片（手機一次一張、電腦並排兩張）
+const TODAY_H = 'h-[9.5rem]';
+
+function CancelBtn({ onClick }) {
+    return (
+        <button type="button" onClick={onClick} title="取消這堂課"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-sans text-[#B3B0A6] hover:text-[#BA8781] hover:bg-[#BA8781]/10">
+            <CalendarX className="w-3.5 h-3.5" />取消課程
+        </button>
     );
 }
 
 // 點某一天：列出這天每堂課的詳細資料，按「上課」才進視訊頁面
 // 點某一天跳出的視窗：那天的課＋忙碌時段
-function DayDetail({ day, classes, busy, onClose, onStartClass }) {
+function DayDetail({ day, classes, busy, onClose, onStartClass, onCancel }) {
     const now = useNow();
     return (
         <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-4" onClick={onClose}>
@@ -315,9 +344,10 @@ function DayDetail({ day, classes, busy, onClose, onStartClass }) {
                                         <PlaceLine c={c} />
                                         <MaterialLine c={c} />
                                     </div>
-                                    {c.mode === 'online' && (
-                                        <div className="flex justify-end pt-1">
-                                            <JoinButton cls={c} now={now} onJoin={() => onStartClass(c)} />
+                                    {(canCancel(c, now) || c.mode === 'online') && (
+                                        <div className="flex items-center justify-end gap-2 pt-1">
+                                            {canCancel(c, now) && <CancelBtn onClick={() => onCancel(c)} />}
+                                            {c.mode === 'online' && <JoinButton cls={c} now={now} onJoin={() => onStartClass(c)} />}
                                         </div>
                                     )}
                                 </div>

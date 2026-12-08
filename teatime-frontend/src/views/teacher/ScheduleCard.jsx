@@ -197,7 +197,8 @@ export default function ScheduleCard({ question, onDone }) {
             const day = ymd(o.start);
             try {
                 const r = await callTool('calendar', 'list_classes', { date_from: `${day}T00:00:00+08:00`, date_to: `${day}T23:59:59+08:00`,
-                    include_google_busy: true, ask_time: `${pad(o.start.getHours())}:${pad(o.start.getMinutes())}`, ask_minutes: o.minutes });
+                    include_google_busy: true, ask_time: `${pad(o.start.getHours())}:${pad(o.start.getMinutes())}`, ask_minutes: o.minutes,
+                    check_student_id: f.studentId });  // 學生在別位老師那邊的課也算撞課
                 const problems = [...(r.askedTime?.conflicts || [])];
                 const same = (r.classes || []).filter(c => c.studentId === f.studentId);
                 if (same.length) problems.push(`${student?.name}這天已經有課（${same.map(c => c.timeTaipei).join('、')}）`);
@@ -255,15 +256,16 @@ export default function ScheduleCard({ question, onDone }) {
     // 排課第一件事：先查老師講的那幾天的行事曆（TeaTime 的課＋Google 日曆），先說哪些時段有事，再出表單
     const dayList = f.repeat === 'once' ? [...new Set(f.onceRows.map(r => r.date).filter(Boolean))].sort() : [];
     const [dayBusy, setDayBusy] = useState({}); // 日期 → 'loading' | { spans, google } | { error }
+    useEffect(() => { setDayBusy({}); }, [f.studentId]); // 換學生：重查（要算進這位學生在別位老師那邊的課）
     useEffect(() => {
         for (const d of dayList) {
             if (dayBusy[d]) continue;
             setDayBusy(x => ({ ...x, [d]: 'loading' }));
-            scanBusy(d, d)
+            scanBusy(d, d, f.studentId)
                 .then(r => setDayBusy(x => ({ ...x, [d]: { spans: busyByDate([d], r.list)[d] || [], google: r.google } })))
                 .catch(e => setDayBusy(x => ({ ...x, [d]: { error: friendlyError(e) } })));
         }
-    }, [dayList.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [dayList.join(), dayBusy]); // eslint-disable-line react-hooks/exhaustive-deps
     const dayChecking = dayList.some(d => !dayBusy[d] || dayBusy[d] === 'loading');
     // 老師一開始就講了日期：查完才出表單（之後改日期只是重查，不再收起表單）
     const formOpen = useRef(false);
@@ -437,14 +439,16 @@ function weeklyDates(weekdays, from, to) {
 }
 
 // 查一段期間的忙碌時段（Google 日曆一次最多查約兩個月，分段查）
-async function scanBusy(from, to) {
+async function scanBusy(from, to, studentId) {
     const list = [];
     let google = 'ok';
     const end = new Date(`${to}T23:59:59`);
     for (let s = new Date(`${from}T00:00:00`); s <= end;) {
         const e = new Date(Math.min(s.getTime() + 60 * 86400000, end.getTime()));
-        const r = await callTool('calendar', 'list_classes', { date_from: s.toISOString(), date_to: e.toISOString(), include_google_busy: true });
+        const r = await callTool('calendar', 'list_classes', { date_from: s.toISOString(), date_to: e.toISOString(), include_google_busy: true,
+            ...(studentId && { check_student_id: studentId }) });
         for (const c of r.classes || []) list.push({ s: new Date(c.start), e: new Date(c.end), what: `${c.studentName}的${c.subject}課` });
+        for (const b of r.studentBusy || []) list.push({ s: new Date(b.start), e: new Date(b.end), what: b.what });  // 學生在別位老師那邊的課
         if (Array.isArray(r.googleBusy)) for (const b of r.googleBusy) list.push({ s: new Date(b.start), e: new Date(b.end), what: '行事曆有事' });
         else google = r.googleBusy === null || r.googleBusy === undefined ? 'none' : 'error';
         s = new Date(e.getTime() + 1000);
@@ -517,10 +521,10 @@ function WeeklyPlanner({ init, students, onDone, onPickDates }) {
     const runScan = async () => {
         if (!allDates.length) return;
         setScanning(true); setScanError('');
-        try { setScan(await scanBusy(p.from, p.to)); } catch (e) { setScanError(friendlyError(e)); setScan(null); }
+        try { setScan(await scanBusy(p.from, p.to, p.studentId)); } catch (e) { setScanError(friendlyError(e)); setScan(null); }
         setScanning(false);
     };
-    useEffect(() => { runScan(); }, [p.from, p.to]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { runScan(); }, [p.from, p.to, p.studentId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const busyMap = useMemo(() => (scan ? busyByDate(shownDates, scan.list) : {}), [scan, shownDates]);
     const suggestion = useMemo(() => (scan && dates.length ? suggestTime(dates, busyMap, p.minutes) : null), [scan, dates, busyMap, p.minutes]);

@@ -41,6 +41,8 @@ class MaterialEntity(Base):
     source = Column(String(10), nullable=True, default="upload")
     drive_file_id = Column(String(200), nullable=True)
     mime_type = Column(String(200), nullable=True)
+    # 原始檔（PDF／圖片）存的檔名，例如 3f2a…c1.pdf；存在 Supabase Storage 或本機 uploads（見 services/file_store.py）
+    file_name = Column(String(100), nullable=True)
 
 
 class ExamEntity(Base):

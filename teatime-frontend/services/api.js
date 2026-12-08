@@ -5,6 +5,7 @@
 // ======================================================================
 import { safeFetch as fetch } from '../src/errors.js';
 import { getActor } from '../src/mcp/client.js';
+import { getAiFirst } from '../src/aiFirst.js';
 
 // 教材、智能出題的題庫是每位老師自己的：呼叫時帶上「我是誰」（Google 登入憑證；訪客示範帶老師 id）
 const who = () => {
@@ -55,7 +56,7 @@ export const ExamService = {
         const res = await mfetch(`${API_BASE_URL}/exams/generate`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(req),
+            body: JSON.stringify({ aiFirst: getAiFirst(), ...req }),
         });
         await handleResponse(res);
         return res.json();
@@ -93,7 +94,7 @@ export const ExamService = {
         const res = await mfetch(`${API_BASE_URL}/exams/generate-stream`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
+            body: JSON.stringify({ aiFirst: getAiFirst(), ...payload }),
             signal,
         });
         await handleResponse(res);
@@ -231,13 +232,26 @@ export const MaterialService = {
         if (m.source !== 'drive') return m;
         if (!driveTextCache.has(id)) {
             const { blob, filename } = await driveDownload(id, m);
-            const fd = new FormData();
-            fd.append('file', blob, filename);
-            const r = await mfetch(`${API_BASE_URL}/materials/extract`, { method: 'POST', body: fd });
-            await handleResponse(r);
-            driveTextCache.set(id, (await r.json()).content || '');
+            // 轉文字失敗（例如檔案超過後端的 20 MB 上限）不要整個失敗：上課照樣可以一頁一頁顯示 PDF，
+            // 只是沒有文字（出題、作業這些要用文字的地方會用 textError 告訴老師原因）
+            let text = '', textError = '';
+            if (blob.size > 20 * 1024 * 1024) {
+                textError = `這份教材超過 20 MB（${(blob.size / 1048576).toFixed(0)} MB），讀不到文字。上課可以照常顯示；要出題或出作業，請換成 20 MB 以內的檔案（例如只留這一課的頁面）。`;
+            } else {
+                try {
+                    const fd = new FormData();
+                    fd.append('file', blob, filename);
+                    const r = await mfetch(`${API_BASE_URL}/materials/extract`, { method: 'POST', body: fd });
+                    await handleResponse(r);
+                    text = (await r.json()).content || '';
+                } catch (e) {
+                    textError = e.message || '這份教材讀不到文字';
+                }
+            }
+            driveTextCache.set(id, { text, textError });
         }
-        return { ...m, content: driveTextCache.get(id) };
+        const t = driveTextCache.get(id);
+        return { ...m, content: t.text, textError: t.textError };
     },
 
     // 原始檔（PDF／圖片），上課時照原本的版面一頁一頁顯示。沒有原始檔（舊教材、Word、文字檔）回傳 null。

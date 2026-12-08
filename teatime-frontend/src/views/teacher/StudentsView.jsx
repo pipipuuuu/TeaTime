@@ -11,7 +11,8 @@
 //   【第 11 週 P41】AI 成效分析：交給後端 AI 助理（Orchestrator）用 MCP 工具讀資料再回答
 // ======================================================================
 import { useEffect, useMemo, useState } from 'react';
-import { TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen, Send } from 'lucide-react';
+import { TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen, Send, CalendarX } from 'lucide-react';
+import { cancelClass, canCancel } from './cancelClass.js';
 import { callTool, refreshServer, getActor } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { STAR_TUTOR_URL } from '../LoginView.jsx';
@@ -646,6 +647,15 @@ function ScheduleCard({ s, linked, onStartClass }) {
                                         )}
                                         <button type="button" onClick={() => setEditing(editing === c.id ? null : c.id)} title="填主題、教材" aria-label="填主題、教材"
                                                 className="text-[#8299A8] hover:text-[#5D5963] flex-shrink-0"><NotebookPen className="w-4 h-4" /></button>
+                                        {canCancel(c, now) && (
+                                            <button type="button" title="取消這堂課" aria-label="取消這堂課"
+                                                    onClick={async () => {
+                                                        try {
+                                                            if (await cancelClass(c, s.name)) { setNotice({ ok: true, text: `已取消 ${fmtDate(c.start)} ${fmtTime(c.start)} 的課，學生的課表也會拿掉` }); upcoming.reload(); }
+                                                        } catch (e) { setNotice({ error: e }); }
+                                                    }}
+                                                    className="text-[#B3B0A6] hover:text-[#BA8781] flex-shrink-0"><CalendarX className="w-4 h-4" /></button>
+                                        )}
                                         {c.mode === 'online'
                                             ? <JoinButton cls={c} now={now} className="!py-1 !px-2.5 text-xs flex-shrink-0" onJoin={() => onStartClass({ studentId: s.id, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })} />
                                             : <MapPin className="w-4 h-4 text-[#B3B0A6]" />}
