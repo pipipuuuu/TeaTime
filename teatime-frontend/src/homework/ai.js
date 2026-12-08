@@ -36,7 +36,7 @@ export async function strictChecks() {
 }
 
 // AI 偶爾會回傳解析不了的 JSON（後端回 502），最多重試三次；額度用完、連不上（503）就直接告訴老師
-async function askWorker({ system, content, schema, maxTokens = 2048, onRetry }) {
+export async function askWorker({ system, content, schema, maxTokens = 2048, onRetry }) {
     for (let attempt = 1; ; attempt++) {
         const res = await safeFetch('/api/ai/json', {
             method: 'POST',

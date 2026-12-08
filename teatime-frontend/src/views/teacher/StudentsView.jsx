@@ -23,6 +23,7 @@ import ClassPrepDialog from './ClassPrepDialog.jsx';
 import { MaterialService } from '../../../services/api.js';
 import { coreSubject } from '../../subjects.js';
 import { HomeworkPublish, HomeworkHistory, HomeworkEdit } from './HomeworkPanel.jsx';
+import HomeworkReport from './HomeworkReport.jsx';
 import { useAssignments, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { draftsOf, deleteDraft, DRAFT_STATUS, DRAFTS_EVENT } from '../../homework/drafts.js';
 import { friendlyError } from '../../errors.js';
@@ -804,6 +805,7 @@ const CARD_H = 'h-[19rem]';
 function HomeworkCard({ s }) {
     const [open, setOpen] = useState(null); // { type: 'new' | 'history', draft? }
     const [notice, setNotice] = useState('');
+    const [viewing, setViewing] = useState(null); // 「查看成效」打開的那份作業
     const [, refresh] = useState(0);
     const close = () => setOpen(null); // 剛發布的作業：saveAssignment 會通知 useAssignments 重畫
     // 下課後在背景出題的草稿：出好、失敗時都會發 DRAFTS_EVENT，收到就重畫
@@ -869,11 +871,18 @@ function HomeworkCard({ s }) {
                             {status === 'upcoming' && (
                                 <Btn variant="ghost" className="!py-1 text-xs flex-shrink-0" onClick={() => { setNotice(''); setOpen({ type: 'edit', assignment: a }); }}>編輯</Btn>
                             )}
+                            {/* 學生寫完、和星星助教複習完（已完成）才看得到成效分析 */}
+                            {sub?.done && (
+                                <Btn variant="ghost" className="!py-1 text-xs flex-shrink-0" onClick={() => setViewing(a)}>查看</Btn>
+                            )}
                         </li>
                     ))}
                 </ul>
             )}
             </div>
+            {viewing && submissionOf(viewing.id) && (
+                <HomeworkReport assignment={viewing} submission={submissionOf(viewing.id)} studentName={s.name} onClose={() => setViewing(null)} />
+            )}
             {list.length > 0 && (
                 <div className="flex justify-end mt-3 flex-shrink-0">
                     <button onClick={() => setOpen({ type: 'history' })} className="text-xs font-sans text-[#8299A8] hover:underline">看全部發布紀錄</button>

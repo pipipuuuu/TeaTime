@@ -101,15 +101,16 @@ function geminiKeys(env) {
   return [...new Set(keys)].map((key, i) => ({ name: i === 0 && env.GEMINI_API_KEY ? "gemini" : `gemini${i + (env.GEMINI_API_KEY ? 0 : 1)}`, key }));
 }
 
-async function callGemini(env, system, messages, schema, maxTokens) {
+async function callGemini(env, system, messages, schema, maxTokens, timeoutMs = 0) {
   const now = Date.now();
   const list = geminiKeys(env).filter(k => !(spent.get(k.name) > now));
   if (!list.length) throw new Error("所有 Gemini 金鑰都暫時用完了");
   let last;
   for (const k of list) {
-    try { return await callGeminiOnce(env, k.key, system, messages, schema, maxTokens); }
+    try { return await callGeminiOnce(env, k.key, system, messages, schema, maxTokens, timeoutMs); }
     catch (err) {
       last = err;
+      if (err.timeout) break; // 太慢不是金鑰的問題，不用換下一把，直接交給 Cloudflare
       const status = err.status || 0;
       if (status === 429) spent.set(k.name, Date.now() + GEMINI_SKIP_MS);
       else if (status === 400 || status === 401 || status === 403) spent.set(k.name, nextReset());
@@ -118,7 +119,7 @@ async function callGemini(env, system, messages, schema, maxTokens) {
   throw last;
 }
 
-async function callGeminiOnce(env, apiKey, system, messages, schema, maxTokens) {
+async function callGeminiOnce(env, apiKey, system, messages, schema, maxTokens, timeoutMs = 0) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel(env)}:generateContent?key=${apiKey}`;
   const body = {
     system_instruction: { parts: [{ text: system }] },
@@ -132,11 +133,18 @@ async function callGeminiOnce(env, apiKey, system, messages, schema, maxTokens) 
     body.generationConfig.responseMimeType = "application/json";
     body.generationConfig.responseSchema = schema;
   }
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {})
+    });
+  } catch (err) {
+    if (err && (err.name === "TimeoutError" || err.name === "AbortError")) throw Object.assign(new Error(`Gemini 超過 ${timeoutMs / 1000} 秒沒回應`), { timeout: true });
+    throw err;
+  }
   if (!res.ok) throw Object.assign(new Error(`Gemini API 錯誤 ${res.status}`), { status: res.status });
   const json = await res.json();
   const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -193,6 +201,15 @@ export default {
       max_tokens: Math.min(MAX_TOKENS, Number(maxTokens) || 1024)
     };
 
+    // prefer: "gemini"：這次先用 Gemini（解釋文法比較準），失敗或太慢（預設 6 秒，可用 GEMINI_TIMEOUT_MS 調）就改用 Cloudflare
+    let geminiErr = null;
+    if (body.prefer === "gemini" && geminiKeys(env).length) {
+      try {
+        const result = await callGemini(env, system, clean, schema || null, Math.min(MAX_TOKENS, Number(maxTokens) || 1024), Number(env.GEMINI_TIMEOUT_MS) || 6000);
+        return reply({ result, model: geminiModel(env) });
+      } catch (gErr) { geminiErr = gErr; }
+    }
+
     try {
       const { out, account } = await runAny(env, input);
       let result = out && out.response;
@@ -202,12 +219,12 @@ export default {
         catch { return reply({ error: "模型沒有回傳正確格式的 JSON，請再試一次。", raw: result.slice(0, 500) }, 502); }
       }
       if (result == null || result === "") return reply({ error: "模型沒有回應，請再試一次。" }, 502);
-      return reply({ result, usage: out.usage || null, model: MODEL, account });
+      return reply({ result, usage: out.usage || null, model: MODEL, account, ...(geminiErr ? { geminiSkipped: String(geminiErr.message || geminiErr) } : {}) });
     } catch (err) {
       const msg = String((err && err.message) || err);
       if (isQuota(msg)) {
         // 所有 Cloudflare 帳號的額度都用完，自動切換到 Gemini 備用
-        if (geminiKeys(env).length) {
+        if (geminiKeys(env).length && !geminiErr) {
           try {
             const result = await callGemini(env, system, clean, schema || null, Math.min(MAX_TOKENS, Number(maxTokens) || 1024));
             return reply({ result, model: geminiModel(env) });
@@ -222,6 +239,23 @@ export default {
   }
 };
 
+// 把一句話切成「英文的部分」和「中文的部分」：兩個字以上的英文片段用英文的聲音念，其他（中文、單一英文字）用中文的聲音念
+// （和網頁 index.html 的 speechParts 一樣）
+function speechParts(text) {
+  const out = [];
+  const push = (en, s) => { if (!s.trim()) { if (out.length) out[out.length - 1].text += s; return; }
+    const last = out[out.length - 1]; if (last && last.en === en) last.text += s; else out.push({ en, text: s }); };
+  const re = /[A-Za-z][A-Za-z0-9'’]*(?:[\s,;:'"’-]+[A-Za-z0-9][A-Za-z0-9'’]*)*[.?!]?/g;
+  let at = 0, m;
+  while ((m = re.exec(text))) {
+    push(false, text.slice(at, m.index));
+    push((m[0].match(/[A-Za-z0-9'’]+/g) || []).length >= 2, m[0]);
+    at = m.index + m[0].length;
+  }
+  push(false, text.slice(at));
+  return out.length ? out : [{ en: false, text }];
+}
+
 // 把一句話轉成語音（mp3），網頁直接播放
 async function speech(request, env, configured) {
   if (!configured) return reply({ error: "雲端語音未設定：請在 Worker 的 Secrets 加入 AZURE_SPEECH_KEY 和 AZURE_SPEECH_REGION。" }, 501);
@@ -229,9 +263,11 @@ async function speech(request, env, configured) {
   try { body = await request.json(); } catch { return reply({ error: "請求內容不是正確的 JSON。" }, 400); }
   const text = String((body && body.text) || "").trim().slice(0, MAX_TTS_CHARS);
   if (!text) return reply({ error: "沒有要朗讀的文字。" }, 400);
-  const en = body.lang === "en";
-  const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${en ? "en-US" : "zh-TW"}"><voice name="${en ? VOICE_EN : VOICE_ZH}"><prosody rate="${en ? "-5%" : "0%"}">${esc}</prosody></voice></speak>`;
+  const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const voice = (en, s) => `<voice name="${en ? VOICE_EN : VOICE_ZH}"><prosody rate="${en ? "-5%" : "0%"}">${esc(s)}</prosody></voice>`;
+  // lang：en＝整句英文、zh＝整句中文、mix（或沒給）＝中英混合：英文的部分用英文的聲音、中文的部分用中文的聲音，一句都不漏
+  const parts = body.lang === "en" ? [{ en: true, text }] : body.lang === "zh" ? [{ en: false, text }] : speechParts(text);
+  const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${parts.every(p => p.en) ? "en-US" : "zh-TW"}">${parts.map(p => voice(p.en, p.text)).join("")}</speak>`;
   let res;
   try {
     res = await fetch(`https://${env.AZURE_SPEECH_REGION}.tts.speech.microsoft.com/cognitiveservices/v1`, {
