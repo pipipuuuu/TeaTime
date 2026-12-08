@@ -88,6 +88,7 @@ export default function ExamEditModal({ exam, onClose, onSaved }) {
                 : ['A. ', 'B. ', 'C. ', 'D. '],
             answer: c.answer || 'A',
             explanation: c.explanation || '',
+            figure: c.figure?.image ? c.figure : null,   // 讀圖出題附的圖
         });
     }, [exam]);
 
@@ -110,6 +111,8 @@ export default function ExamEditModal({ exam, onClose, onSaved }) {
                 bloomLevel: form.bloomLevel,
                 difficultyLevel: form.difficultyLevel,
                 content: {
+                    ...resolveContent(exam.content),   // 其他欄位（題型、解題步驟…）照舊保留
+                    figure: form.figure || undefined,
                     stem: form.stem,
                     options: form.options,
                     answer: form.answer,
@@ -185,6 +188,16 @@ export default function ExamEditModal({ exam, onClose, onSaved }) {
                             onChange={e => setForm({ ...form, stem: e.target.value })}
                             placeholder="請輸入完整題幹（含情境描述）"
                         />
+                        {form.figure?.image && (
+                            <div className="mt-2 flex items-start gap-2">
+                                <img src={form.figure.image} alt="題目附圖"
+                                     className="max-h-48 max-w-[70%] rounded-lg border border-[#E5E3DC]" />
+                                <button type="button" onClick={() => setForm({ ...form, figure: null })}
+                                        className="text-xs font-sans text-red-500 hover:text-red-700 border border-red-200 rounded px-2 py-1">
+                                    移除附圖
+                                </button>
+                            </div>
+                        )}
                     </div>
 
                     {/* Options */}

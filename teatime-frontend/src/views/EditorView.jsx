@@ -29,6 +29,20 @@ import {
 } from '../../components/examLayoutShared.jsx';
 
 // ── Typst 代碼產生器 ───────────────────────────────────────────────────────
+// 題目文字放進 Typst 前先跳脫特殊符號：填充題的 ___ 在 Typst 是斜體記號，沒跳脫整份會編譯失敗；* # $ 等也一樣
+const tx = (v) => String(v ?? '').replace(/[\\#$*_<>@`\[\]~]/g, ch => '\\' + ch);
+
+// 讀圖出題的附圖 → Typst：圖片包在 SVG 裡直接寫進程式碼，複製到 typst.app 也看得到圖（需要 Typst 0.13 以上）
+function typstFigure(src, w, h) {
+    if (!src || !src.startsWith('data:image/')) return '';
+    const W = w || 400, H = h || 300;   // 舊題目沒記大小：用 4:3 的框，圖會等比例縮在裡面
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='${W}' height='${H}' viewBox='0 0 ${W} ${H}'>`
+        + `<image width='${W}' height='${H}' preserveAspectRatio='xMidYMid meet' xlink:href='${src}'/></svg>`;
+    // 和預覽一樣：限制在 6.5 × 4.5 公分內、等比例（圖比較寬就限寬度，比較高就限高度）
+    const size = (w && h && W / H > 65 / 45) ? 'width: 6.5cm' : 'height: 4.5cm';
+    return `#pad(left: 2em, image(bytes("${svg}"), format: "svg", ${size}))`;
+}
+
 // ---- 1. 題目 → Typst 程式碼 ----
 function buildQuestionsTypst(settings, exams) {
     if (exams.length === 0) {
@@ -56,7 +70,7 @@ function buildQuestionsTypst(settings, exams) {
         lines.push('');
 
         group.items.forEach((exam, i) => {
-            const { stem, options, type: cType } = extractContent(exam);
+            const { stem, options, type: cType, figure, figureW, figureH } = extractContent(exam);
             const qType = exam.questionType ?? cType ?? 'single';
             const intro = groupIntroAt(group.items, i, qNum);
             const num   = formatNumber(settings.numberingStyle, qNum++);
@@ -66,22 +80,30 @@ function buildQuestionsTypst(settings, exams) {
                 lines.push(typstText(intro.text));
                 lines.push('');
             }
+            const qStart = lines.length;   // 從這裡開始是這一題（題材可能很長，不包進不能換頁的那塊）
 
             if (qType === 'fill') {
-                lines.push(`${num} ${stem || '（無題幹）'}`);
+                lines.push(`${num} ${tx(stem) || '（無題幹）'}`);
             } else {
-                lines.push(`${num} ${label}${stem || '（無題幹）'}`);
+                lines.push(`${num} ${label}${tx(stem) || '（無題幹）'}`);
             }
             lines.push('');
+            if (figure) { lines.push(typstFigure(figure, figureW, figureH)); lines.push(''); }
 
             if (qType === 'single' || qType === 'multiple') {
                 if (Array.isArray(options)) {
                     options.forEach((opt, j) => {
                         const l = formatOptLabel(settings.optionStyle, j);
-                        lines.push(`　　${l} ${stripOptLabel(opt)}`);
+                        lines.push(`　　${l} ${tx(stripOptLabel(opt))}`);
                     });
                 }
-            } else if (qType === 'calculation' || qType === 'short') {
+            }
+            if (figure) {
+                // 有附圖的題目：題目、圖、選項包成不能拆開的一塊，換頁時整題移到下一頁（不會字在上一頁、圖在下一頁）
+                const body = lines.splice(qStart);
+                lines.push('#block(breakable: false)[', ...body, ']');
+            }
+            if (qType === 'calculation' || qType === 'short') {
                 const n = settings.openQuestionLines || 4;
                 if (n > 0) lines.push(`#v(${n * 1.6}em)`);
             }
@@ -105,8 +127,8 @@ function buildQuestionsTypst(settings, exams) {
                     ? (answers?.join('、') || answer || '')
                     : (answer || '');
                 if (ans) {
-                    block += `${num} 答案：(${ans})`;
-                    if (explanation) block += `　${explanation}`;
+                    block += `${num} 答案：(${tx(ans)})`;
+                    if (explanation) block += `　${tx(explanation)}`;
                     block += '\n\n';
                 }
             });
@@ -151,8 +173,8 @@ function generateTypstCode(settings, exams) {
 
 // ── 頁首 ──────────────────────────────────
 #align(center)[
-  ${settings.schoolName ? `#text(size: 14pt)[${settings.schoolName}]\n  #v(0.2em)\n  ` : ''}#text(size: 16pt, weight: "bold")[${settings.examTitle}]
-  ${metaLine ? `#v(0.3em)\n  #text(size: 10pt)[${metaLine}]` : ''}
+  ${settings.schoolName ? `#text(size: 14pt)[${tx(settings.schoolName)}]\n  #v(0.2em)\n  ` : ''}#text(size: 16pt, weight: "bold")[${tx(settings.examTitle)}]
+  ${metaLine ? `#v(0.3em)\n  #text(size: 10pt)[${tx(metaLine)}]` : ''}
 ]
 ${settings.headerLine ? '#v(0.3em)\n#line(length: 100%, stroke: 0.5pt)' : ''}
 ${infoFields ? `#v(0.2em)\n#text(size: 10pt)[${infoFields}]` : ''}
@@ -162,7 +184,7 @@ ${infoFields ? `#v(0.2em)\n#text(size: 10pt)[${infoFields}]` : ''}
 
 // ── 題目 ──────────────────────────────────
 ${questionsBlock}
-${settings.footerNote ? `\n// ── 頁尾 ─────────────────────────────────\n#v(1fr)\n#align(center)[#text(size: 9pt, fill: gray)[${settings.footerNote}]]` : ''}
+${settings.footerNote ? `\n// ── 頁尾 ─────────────────────────────────\n#v(1fr)\n#align(center)[#text(size: 9pt, fill: gray)[${tx(settings.footerNote)}]]` : ''}
 `;
 }
 
@@ -416,9 +438,9 @@ export default function EditorView({ initialExamIds = [] }) {
             : together;
         const questions = sortedExams.map(exam => {
             const { type, stem, options, answer, answers, explanation,
-                    solutionSteps, modelAnswer, scoringPoints, groupId, groupContext } = extractContent(exam);
+                    solutionSteps, modelAnswer, scoringPoints, groupId, groupContext, figure } = extractContent(exam);
             return { type, stem, options, answer, answers, explanation,
-                     solutionSteps, modelAnswer, scoringPoints, groupId, groupContext };
+                     solutionSteps, modelAnswer, scoringPoints, groupId, groupContext, figure: figure || undefined };
         });
         const blob = await ExamService.exportDocx({ settings: exportSettings, questions });
         const url  = URL.createObjectURL(blob);
@@ -1094,7 +1116,8 @@ export default function EditorView({ initialExamIds = [] }) {
                             </div>
                             <div className="px-4 pb-3 flex-shrink-0">
                                 <p className="text-xs text-[#B3B0A6] font-sans">
-                                    提示：需本機安裝 <code className="bg-[#F4F4F1] px-1 rounded">typst</code> 才能編譯 PDF。
+                                    提示：請先於電腦下載 <a href="https://github.com/typst/typst/releases" target="_blank" rel="noopener noreferrer"
+                                        className="text-[#8299A8] underline">typst</a> 才能編譯 PDF，題目附的圖片也才看得到喔。
                                     亦可複製至 <a href="https://typst.app" target="_blank" rel="noopener noreferrer"
                                         className="text-[#8299A8] underline">typst.app</a> 線上編譯。
                                 </p>

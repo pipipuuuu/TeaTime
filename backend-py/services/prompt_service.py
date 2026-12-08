@@ -29,6 +29,25 @@ def example_stem(text: str) -> str:
     return re.split(r"[(（]\s*[AＡ]\s*[)）]", t)[0].strip()
 
 
+def figure_rule(figures: list) -> str:
+    """讀圖出題：教材裡的圖（看圖步驟寫好的文字說明）列給 AI，題目要用圖就在 figure 填圖的編號。"""
+    if not figures:
+        return ""
+    lines = "\n".join(f"‧ {f['id']}（第 {f['page']} 頁{('，' + f['kind']) if f.get('kind') else ''}）：{f['description']}"
+                      for f in figures)
+    return ("\n\n【看圖出題】教材裡有下面這些圖，老師看得到圖，考卷上會把圖印在題目旁邊；你看不到圖，只能看文字說明：\n"
+            + lines + "\n"
+            "‧ 能用圖出的題目就用圖；用到圖的題目，figure 填那張圖的編號（例如 圖1）\n"
+            "‧ 同一張圖可以考不同的東西（求邊長、周長、面積、角度、反過來由斜邊求股、判斷哪個敘述正確、讀圖表的數據、比較大小…），"
+            "每一題的考點和問法都要不一樣；圖不夠出這麼多題，其餘的題目就出不用圖的，絕對不要重複\n"
+            "‧ 題幹寫「如圖」「根據下圖」，不要把圖上已經標的數字、字母、地名再寫一遍（例如不要寫「AC＝6、BC＝8」），學生要自己看圖\n"
+            "‧ 題目用到的數字、字母、地名一定要和說明裡的一樣，不能編圖上沒有的東西；說明寫「看不清楚」的地方不要考\n"
+            "‧ 不需要圖的題目，figure 填空字串")
+
+
+FIGURE_SCHEMA = {"type": "string"}
+
+
 class PromptService:
 
     DIFF_DESC = {
@@ -117,15 +136,26 @@ class PromptService:
                        "需要圖的觀念（量筒刻度、數線上的點、實驗裝置）改用文字把數據和條件寫清楚；"
                        "要用表格就把數據寫成文字表格（用「｜」分欄）直接放在題目或題材裡。\n")
 
+    def answerable_rule(self) -> str:
+        """一般出題考卷不能附圖；讀圖出題時下面【看圖出題】列的圖會印在題目旁邊，那幾張可以用"""
+        if not self.figures:
+            return self.ANSWERABLE_RULE
+        return self.ANSWERABLE_RULE.replace(
+            "考卷不能附圖：不要出要看圖才能作答的題目，也不要寫「如圖」「下圖」「附圖」；",
+            "考卷只會附下面【看圖出題】列出的圖（題目 figure 填了編號的才會印出來）：用那些圖的題目可以寫「如圖」；"
+            "沒有列出來的圖不能用，不要寫「如圖」「附圖」；")
+
     def build_group_system_prompt(self, subject: str, grade: str) -> str:
         return (self._intro(subject, grade)
                 + "題組由一段共用題材（context）與數個小題（questions）組成，所有小題都必須依據題材作答，彼此考點不重複。\n"
                 + "context 是情境、實驗、資料或短文的描述，本身不是題目：不要在 context 裡發問，也不要照抄命題範例的情境和數字。\n"
-                + self.ANSWERABLE_RULE
-                + "只輸出符合指定 JSON 格式的內容，不要附加任何說明文字。")
+                + self.answerable_rule()
+                + "只輸出符合指定 JSON 格式的內容，不要附加任何說明文字。"
+                + figure_rule(self.figures))
 
     # 命題範例（出版社這個單元的試卷題目）。ExamService 每次出題各自一份 PromptService，出題前設定
     style_examples: List[str] = []
+    figures: list = []   # 讀圖出題：教材裡的圖 [{id, page, kind, description}]，有的話提示詞和 schema 多一個 figure（圖的編號）
 
     def examples_block(self) -> str:
         """【命題範例】給 AI 看出版社試卷的題目，學段考的題型、難度、問法（few-shot）。
@@ -191,6 +221,8 @@ class PromptService:
                 "properties": {"type": s, "stem": s, "options": arr, "answer": s, "answers": arr,
                                "solution_steps": s, "model_answer": s, "scoring_points": arr, "explanation": s},
                 "required": ["type", "stem", "explanation"]}
+        if self.figures:
+            item["properties"]["figure"] = FIGURE_SCHEMA
         return {"type": "object",
                 "properties": {"context": s, "questions": {"type": "array", "items": item}},
                 "required": ["context", "questions"]}
@@ -211,7 +243,8 @@ class PromptService:
     def build_system_prompt(self, subject: str, grade: str, q_type: str = "single") -> str:
         intro = self._intro(subject, grade)
         rules = self.TYPE_RULES.get(q_type, self.TYPE_RULES["single"])
-        return intro + rules + "\n" + self.ANSWERABLE_RULE + "只輸出符合指定 JSON 格式的「題目內容」，不要輸出格式定義（schema）本身，也不要附加任何說明文字。"
+        return (intro + rules + "\n" + self.answerable_rule() + "只輸出符合指定 JSON 格式的「題目內容」，不要輸出格式定義（schema）本身，也不要附加任何說明文字。"
+                + figure_rule(self.figures))
 
     def build_user_prompt(
         self,
@@ -310,7 +343,10 @@ class PromptService:
                 "required": ["type", "stem", "model_answer", "scoring_points", "explanation"],
             },
         }
-        return schemas.get(q_type, schemas["single"])
+        out = schemas.get(q_type, schemas["single"])
+        if self.figures:   # 讀圖出題：多一個 figure（不必填）
+            out = {**out, "properties": {**out["properties"], "figure": FIGURE_SCHEMA}}
+        return out
 
     def get_batch_schema(self, q_type: str) -> Dict[str, Any]:
         return {

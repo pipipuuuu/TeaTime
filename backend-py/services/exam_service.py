@@ -85,10 +85,12 @@ class ExamService:
         return out
 
     # 【System 2】題目要能單獨作答：學生只看得到題幹、選項（題組再加上題材），看不到解析；考卷也不能附圖
+    # （讀圖出題附了圖的題目例外：那張圖會印在題目下面）
     @staticmethod
     def _unanswerable(exam: ExamEntity, context: Optional[str] = None) -> Optional[str]:
         stem = exam.stem_text or ""
-        if needs_figure(" ".join([stem, context or ""] + [str(o) for o in exam.options_data or []])):
+        has_fig = isinstance(exam.content, dict) and bool(exam.content.get("figure"))
+        if not has_fig and needs_figure(" ".join([stem, context or ""] + [str(o) for o in exam.options_data or []])):
             return "題目要看圖（或沒附上的表）才能作答，但考卷不能附圖"
         if missing_context(stem, context or ""):
             return "題目沒有交代作答需要的情境或條件（例如只寫「此…」「該…」）"
@@ -123,7 +125,7 @@ class ExamService:
 
     def _bad_context(self, ctx: str) -> Optional[str]:
         """題組的共用題材不合格的原因：要看圖、本身是題目、照抄範例。"""
-        if needs_figure(ctx):
+        if needs_figure(ctx) and not getattr(self, "_figs", None):   # 讀圖出題時題材可以提到附的圖
             return "題材要看圖（或沒附上的表），但考卷不能附圖；請改用文字把數據寫清楚，表格寫成文字表格（用「｜」分欄）"
         if re.search(r"[？?]\s*$", ctx):
             return "題材本身是一道題目；題材要寫情境、實驗或資料，問題放在小題"
@@ -184,7 +186,12 @@ class ExamService:
             self._do_generate(req, results, on_progress, db, skipped)
             self._raise_if_nothing(results)
             progress_cb("done", {"saved": len(results), "skipped": skipped,
-                                 "flagged": getattr(self, "_flagged", [])})
+                                 "flagged": getattr(self, "_flagged", []),
+                                 "ids": [str(e.id) for e in results],
+                                 # 讀圖出題：哪些題目要附圖、附哪一頁的哪一塊（前端裁好圖再交回來看圖驗算）
+                                 "figures": [{"id": str(e.id), "page": e.content["figure"]["page"],
+                                              "box_2d": e.content["figure"]["box_2d"]}
+                                             for e in results if isinstance(e.content, dict) and e.content.get("figure")]})
         except GenerationCancelled:
             # 取消＝這次出題整個不算：已經存進題庫的題目全部刪掉
             for exam in results:
@@ -255,6 +262,9 @@ class ExamService:
             stem = (node.get("stem") or "").strip()
             if not stem:
                 continue
+            fig = self._clean_figure(node.get("figure"))
+            if fig:   # 讀圖出題：驗算的 AI 看不到圖，把圖的文字說明附上（看圖驗算另外在畫面裁好圖之後做）
+                stem += f"（這題附圖，圖的內容：{fig['description']}）"
             given = (node.get("answers") if q_type in ("fill", "multiple")
                      else node.get("model_answer") if q_type == "short" else node.get("answer"))
             if not given:
@@ -423,6 +433,8 @@ class ExamService:
     @staticmethod
     def _bad_single(exam: ExamEntity) -> Optional[str]:
         """選擇題：英文選項只差一個字母（usually／usualy）幾乎一定是拼錯字當干擾選項；選項也不能重複。"""
+        if exam.options_data is not None and len(exam.options_data) != 4:
+            return f"選擇題要剛好 4 個選項（A～D），這題有 {len(exam.options_data)} 個"
         opts = [re.sub(r"^\s*[\(（]?[A-Da-d][\)）.、．]\s*", "", str(o)).strip().lower() for o in (exam.options_data or [])]
         if len(set(opts)) < len(opts):
             return "選項有重複"
@@ -496,9 +508,45 @@ class ExamService:
         return None
 
     @staticmethod
-    def _duplicate_of(exam: ExamEntity, results: List[ExamEntity]) -> Optional[int]:
+    def _answer_value(exam: ExamEntity) -> str:
+        """正確答案的內容（選擇題是答案那個選項的文字，不是字母），比較兩題是不是問同一件事用"""
+        if exam.answers_data:
+            v = "、".join(str(x) for x in exam.answers_data)
+        elif exam.options_data and exam.answer_text:
+            m = re.search(r"[A-D]", exam.answer_text.upper())
+            i = "ABCD".index(m.group(0)) if m else -1
+            v = str(exam.options_data[i]) if 0 <= i < len(exam.options_data) else ""
+            v = re.sub(r"^\s*[\(（]?[A-Da-d][\)）.、．]\s*", "", v)
+        else:
+            v = exam.answer_text or ""
+        return re.sub(r"[\s。．.]", "", v)
+
+    @staticmethod
+    def _figure_id(exam: ExamEntity) -> Optional[str]:
+        c = exam.content if isinstance(exam.content, dict) else {}
+        return (c.get("figure") or {}).get("id")
+
+    @classmethod
+    def _duplicate_of(cls, exam: ExamEntity, results: List[ExamEntity]) -> Optional[int]:
+        fig = cls._figure_id(exam)
         for k, prev in enumerate(results):
-            if exam.stem_text and prev.stem_text and similar_stem(exam.stem_text, prev.stem_text):
+            if not (exam.stem_text and prev.stem_text):
+                continue
+            if fig and fig == cls._figure_id(prev):
+                # 同一張圖的題目：開頭常常都在描述同一張圖、數字也都是圖上的（6、8），
+                # 只比「問什麼」——拿掉兩題共同的開頭，剩下的問法一樣才算重複
+                a, b = exam.stem_text.strip(), prev.stem_text.strip()
+                n = 0
+                while n < min(len(a), len(b)) and a[n] == b[n]:
+                    n += 1
+                ra, rb = a[n:], b[n:]
+                if not ra or not rb or (len(ra) >= 4 and len(rb) >= 4 and similar_stem(ra, rb)):
+                    return k + 1
+                va, vb = cls._answer_value(exam), cls._answer_value(prev)
+                if va and va == vb:   # 同一張圖、正確答案也一樣（「AB 多長」和「斜邊多長」都是 10）：換句話問同一題
+                    return k + 1
+                continue
+            if similar_stem(exam.stem_text, prev.stem_text):
                 return k + 1
         return None
 
@@ -536,6 +584,11 @@ class ExamService:
         skipped: Optional[List[dict]] = None,
     ):
         skipped = skipped if skipped is not None else []
+        # 讀圖出題：教材裡的圖（看圖步驟寫好的文字說明）放進提示詞，schema 多一個 figure（圖的編號）。
+        # 出題本身不送圖片，所以 Cloudflare、Gemini 照原本的順序輪流用
+        self._figs = {f.id: f for f in (req.figures or [])[:15]}
+        self.prompt.figures = [{"id": f.id, "page": f.page, "kind": f.kind, "description": f.description}
+                               for f in self._figs.values()]
         req = self._prepare_context(req)
         self.prompt.style_examples = [e for e in (req.styleExamples or []) if e and e.strip()][:8]
         if req.sections and any(self._section_count(s) > 0 for s in req.sections):
@@ -843,6 +896,19 @@ class ExamService:
 
     # ── ExamEntity 建構 ──────────────────────────────────────────────────────
 
+    def _clean_figure(self, f) -> Optional[dict]:
+        """AI 說這題要附哪張圖（圖的編號，例如「圖2」）：要是這次真的有的圖，不然就不附圖"""
+        figs = getattr(self, "_figs", None) or {}
+        if isinstance(f, dict):
+            f = f.get("id")
+        key = re.sub(r"\s", "", str(f or ""))
+        if key and key not in figs and key.isdigit():
+            key = f"圖{key}"
+        ref = figs.get(key)
+        if not ref:
+            return None
+        return {"id": ref.id, "page": ref.page, "box_2d": list(ref.box_2d), "description": ref.description}
+
     def _build_exam(
         self,
         req: ExamGenerateReq,
@@ -894,6 +960,11 @@ class ExamService:
                 exam.answer_text = node.get("answer", "").strip() or None
 
             exam.title = self._build_title(req, q_type, batch_order, exam.stem_text)
+            fig = self._clean_figure(node.get("figure"))
+            if fig:
+                node["figure"] = fig
+            else:
+                node.pop("figure", None)
             exam.content = node
 
         except Exception as e:
