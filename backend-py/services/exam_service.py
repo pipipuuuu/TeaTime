@@ -35,9 +35,9 @@ class GenerationCancelled(Exception):
 DUP_RETRIES = 2   # 重複題最多重出幾次（每次都把已出過的題目告訴 AI）
 # 要驗算答案的科目和題型：需要計算、答案唯一的才驗（國文、英文、社會的答案多半是文字，同義不同字會誤判）
 VERIFY_SUBJECT_WORDS = ("數學", "自然", "理化", "物理", "化學", "生物", "地科", "地球科學")
-# 這些子題型優先用 Gemini 出題：實測 Cloudflare 的 Llama 寫不出正確的注音和錯別字（會改課文、配錯注音），
-# Gemini 幾乎都對。沒有設定 Gemini 時照常用 Cloudflare。
-PREFER_GEMINI_SUBTYPES = ("zh_phonetic", "zh_correction")
+# 智能出題一律先用 Gemini：實測 Cloudflare 的 Llama 寫不出正確的注音和錯別字（會改課文、配錯注音），
+# 計算題也比較常算錯；Gemini 幾乎都對。Gemini 金鑰都用完（或沒有設定）才用 Cloudflare。
+PREFER = "gemini"
 MAX_QUESTIONS = 30
 BATCH_SIZE = 10
 
@@ -539,7 +539,7 @@ class ExamService:
             raw = self.ai.generate_batch(
                 system_prompt, user_prompt,
                 req.subject or "", req.topic or "", global_start, count, q_type, batch_schema,
-                prefer="gemini" if sub_type in PREFER_GEMINI_SUBTYPES else None,
+                prefer=PREFER,
             )
             parsed = self._parse_batch(raw)
             if parsed:
@@ -575,7 +575,7 @@ class ExamService:
             raw = self.ai.generate_question(
                 system_prompt, user_prompt,
                 req.subject or "", req.topic or "", global_start + i, q_type, schema,
-                prefer="gemini" if sub_type in PREFER_GEMINI_SUBTYPES else None,
+                prefer=PREFER,
             )
             results.append(raw)
         return results
