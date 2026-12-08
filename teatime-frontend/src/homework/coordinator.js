@@ -40,9 +40,9 @@ const snapshot = (round, questions, review) => ({
  * 出題 → 審查 → 退回重出。onStep(訊息) 用來在畫面上顯示目前在哪一步。
  * 回傳 { title, questions, review（最後一次審查結果）, log（每一輪的紀錄） }
  */
-export async function coordinateQuestions({ subject, focus, material, materialId }, onStep) {
+export async function coordinateQuestions({ subject, focus, material, materialId, avoid }, onStep) {
     onStep?.('出題代理出題中…');
-    const first = await generateQuestions({ subject, focus, material });
+    const first = await generateQuestions({ subject, focus, material, avoid });
     let questions = first.questions;
     onStep?.('驗證中（程式驗算＋驗證代理獨立解題）…');
     let review = await reviewQuestions({ subject, materialId, questions });
@@ -52,7 +52,7 @@ export async function coordinateQuestions({ subject, focus, material, materialId
         const bad = review.results.filter(r => !r.valid).map(r => r.index);
         onStep?.(`第 ${round} 輪：${bad.length} 題沒通過，退回出題代理重出…`);
         let fresh;
-        try { fresh = (await generateQuestions({ subject, focus, material })).questions; }
+        try { fresh = (await generateQuestions({ subject, focus, material, avoid })).questions; }
         catch { break; } // 重出失敗就停在這裡，沒過的題目照樣標紅給老師看
         // 新題和留下來的好題一起審查（才查得到「新題和舊題重複」）
         const kept = questions.filter((_, i) => !bad.includes(i));

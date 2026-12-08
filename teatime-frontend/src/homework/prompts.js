@@ -44,6 +44,8 @@ const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上
   - explain：一句繁體中文解析，只說明正確答案為什麼對，不能寫出其他選項也符合教材的內容。解析的意思必須和正確答案一致，寫完後再對一次。
   - point：這題考的知識點，簡短。
 5 題都要考今天的教學重點，可以從不同角度出題（例如定義、比較、原因、例子），題目與選項不要重複，不要出教材沒教到的內容。
+教學重點列了好幾項時（例如「文法、單字」），每一項都至少要出一題，題數盡量平均分配，不能只出其中一項；point 的開頭寫這題考的是哪一項，例如「文法：be 動詞」「單字：grandfather」。
+選擇題的 4 個選項都一定要寫出內容，不能留空。
 數學科以計算題為主，題目裡的數字和答案要自己算過一次；規則要照教材的說法，不要自己改寫定義，也不要出「某種方法的優點是什麼」這種教材沒寫的問題。
 選擇題的正確答案位置要分散在 0 到 3，不要集中在同一個選項。除了英文科的題目和選項，全部使用繁體中文，不要出現簡體字。`;
 
@@ -77,20 +79,52 @@ function normalizeQuestions(x) {
     }).filter(q => q.q)
   };
 }
+// ---- 教學重點的每一項都有考到嗎（老師寫「文法、單字」，AI 常常只出單字）----
+// 把「主要希望學生了解文法、單字」拆成「文法」「單字」；寫成一整段話的教學重點不拆（拆不準就不檢查）
+const FOCUS_FILLER = /^(今天|這堂課|本課|主要|重點是|重點|希望|讓|學生|能夠|能|會|要|去|了解|理解|學會|熟悉|認識|複習|練習|加強|教|的|是)+/;
+const FOCUS_ALIAS = { 單字: ["單字", "單詞", "字彙", "詞彙", "vocabulary", "word"], 文法: ["文法", "語法", "句型", "grammar"] };
+function focusItems(focus) {
+  const parts = String(focus || "").split(/[、，,；;／/\n]+|以及|和|跟|與|及/)
+    .map(p => p.trim().replace(FOCUS_FILLER, "").replace(/(的部分|部分|等等|等)$/, "").trim()).filter(Boolean);
+  if (parts.length < 2 || parts.some(p => p.length > 12)) return [];
+  return [...new Set(parts)];
+}
+/** 這一題有沒有考到教學重點的這一項（看知識點和題目）。「一元一次方程式的移項」這種，知識點寫「移項」也算 */
+function coversItem(q, item) {
+  const names = FOCUS_ALIAS[item] || [item, item.split("的").pop()];
+  return names.some(n => `${q.point || ""} ${q.q || ""}`.toLowerCase().includes(n.toLowerCase()));
+}
+/** 教學重點裡哪幾項沒有任何一題考到 */
+function missingFocus(qs, focus) {
+  return focusItems(focus).filter(item => !arr(qs).some(q => coversItem(q, item)));
+}
+
 // common characters that only appear in simplified Chinese
 const SIMPLIFIED = /[们这个说时为么还没过来对开关见间问题学习应该与数将会让从发经变确实现识读写课练讲试]/;
 // 【System 2】AI 出完題後用程式逐題檢查
-function checkQuestions(qs, SYS2) {
+// 「選項空白、沒選答案」是表單本身不完整（學生根本沒辦法作答），sys1 也擋；其他檢查只在 sys2 跑
+function checkQuestions(qs, SYS2, focus = "") {
   const warns = [], blocks = [];
-  if (!SYS2) return { warns, blocks };
+  if (!SYS2) {
+    qs.forEach((q, i) => {
+      const n = `第 ${i + 1} 題`;
+      if (!q.q) blocks.push(`${n}沒有題目。`);
+      if (q.type === "choice" && (q.options.length !== 4 || q.options.some(o => !String(o).trim()))) blocks.push(`${n}的選項要剛好 4 個而且都要填。`);
+      else if (q.type === "choice" && !(q.answer >= 0 && q.answer < 4)) blocks.push(`${n}還沒選正確答案。`);
+      else if (q.type !== "choice" && !q.accept.length) blocks.push(`${n}（填充題）還沒填可接受的答案。`);
+    });
+    return { warns, blocks };
+  }
   if (!qs.length) blocks.push("至少要有一題。");
+  const miss = qs.length ? missingFocus(qs, focus) : [];
+  if (miss.length) warns.push(`教學重點寫了「${miss.join("」「")}」，系統自動補題也沒補到（可能教材裡沒有這部分），請自己加一題或確認教材。`);
   const words = t => new Set(String(t).toLowerCase().match(/[a-z0-9']+|[一-鿿]/g) || []);
   const optKey = q => q.options.map(o => o.toLowerCase()).sort().join("|");
   qs.forEach((q, i) => {
     const n = `第 ${i + 1} 題`;
     if (!q.q) blocks.push(`${n}沒有題目。`);
     if (q.type === "choice") {
-      if (q.options.length !== 4 || q.options.some(o => !o)) blocks.push(`${n}的選項要剛好 4 個而且都要填。`);
+      if (q.options.length !== 4 || q.options.some(o => !String(o).trim())) blocks.push(`${n}的選項要剛好 4 個而且都要填。`);
       else if (!(q.answer >= 0 && q.answer < 4)) blocks.push(`${n}還沒選正確答案。`);
       else if (new Set(q.options.map(o => o.toLowerCase())).size < 4) warns.push(`${n}有重複的選項。`);
     } else if (!q.accept.length) blocks.push(`${n}（填充題）還沒填可接受的答案。`);
@@ -110,6 +144,8 @@ function checkQuestions(qs, SYS2) {
   return { warns, blocks };
 }
 
-const answerText = q => q.type === "choice" ? `${"ABCD"[q.answer]}. ${stripOptionLabel(q.options[q.answer], q.answer)}` : q.accept.join(" 或 ");
+const answerText = q => q.type === "choice"
+  ? (q.answer >= 0 && q.answer < q.options.length ? `${"ABCD"[q.answer]}. ${stripOptionLabel(q.options[q.answer], q.answer)}` : "（還沒選答案）")
+  : (q.accept.length ? q.accept.join(" 或 ") : "（還沒填答案）");
 
-export { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, checkQuestions, answerText, SIMPLIFIED, stripOptionLabel, cleanQuestion };
+export { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, checkQuestions, answerText, SIMPLIFIED, stripOptionLabel, cleanQuestion, focusItems, missingFocus, coversItem };
