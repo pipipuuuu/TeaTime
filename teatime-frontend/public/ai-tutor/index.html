@@ -529,7 +529,7 @@ async function askAI(opts) { return useClaude() ? askClaude(opts) : askWorker(op
 
 // Workers AI takes system notes only at the start, so a mid-conversation note is folded into the last student line.
 // Llama now and then writes JSON that cannot be parsed; those requests are retried up to two more times.
-// prefer: "gemini"＝請 Worker 先用 Gemini（助教對話要判斷答案、解釋文法：比 Cloudflare 的 Llama 準，也比較快），失敗才用 Cloudflare
+// prefer: "gemini"＝請 Worker 先用 Gemini（學生發問、要解釋理由時用；超過 6 秒或失敗就改用 Cloudflare）
 async function askWorker({ system, messages, schema = null, maxTokens = 1024, onRetry = null, prefer = null }) {
   const msgs = [];
   for (const m of messages) {
@@ -1850,6 +1850,8 @@ async function tutorTurn(studentText) {
   let out, guarded = null;
   // 程式先判斷學生這句話：是作答、發問，還是只說「我懂了」；作答的話先和助教上一題記下的正確答案比對
   const judge = judgeNote(sub, studentText);
+  // 學生在發問（為什麼、可是…）才先用 Gemini 把理由講清楚；其他時候用 Cloudflare 比較快
+  const preferAI = judge.intent === "question" ? "gemini" : null;
   try {
     if (hasAI()) {
       const msgs = sub.chat.length
@@ -1859,7 +1861,7 @@ async function tutorTurn(studentText) {
       if (judge.note) msgs[msgs.length - 1].content += `
 
 （系統說明，學生看不到：${judge.note}）`;
-      out = parseTutor(await askAI({ system: tutorSystem(a, sub), messages: msgs, effort: "low", maxTokens: 500, prefer: "gemini" }));
+      out = parseTutor(await askAI({ system: tutorSystem(a, sub), messages: msgs, effort: "low", maxTokens: 500, prefer: preferAI }));
       // SYS2：送出前檢查有沒有說出還不能說的答案；有就請 AI 重寫一次，再不行就換固定引導句
       if (SYS2) {
         const ids = protectedQuestions(a, sub), draft = cleanSpoken(out.say);
@@ -1867,7 +1869,7 @@ async function tutorTurn(studentText) {
         if (leaks.length) {
           let action = "replaced";
           try {
-            const again = parseTutor(await askAI({ system: tutorSystem(a, sub), effort: "low", maxTokens: 500, prefer: "gemini", messages: [...msgs,
+            const again = parseTutor(await askAI({ system: tutorSystem(a, sub), effort: "low", maxTokens: 500, prefer: preferAI, messages: [...msgs,
               { role: "assistant", content: draft },
               { role: "user", content: `（系統檢查：你上一則回覆${leaks.join("、")}。學生還沒有自己作答答對，不能說出或暗示答案。請重寫這一則回覆：不要說出答案，改用提問一步一步引導，最後一樣另起兩行寫「[判定：…]」「[問題：…]」。）` }] }));
             if (cleanSpoken(again.say) && !findLeaks(cleanSpoken(again.say), a.questions, ids).length) { out = again; action = "rewritten"; }

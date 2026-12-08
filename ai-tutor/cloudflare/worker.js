@@ -101,15 +101,16 @@ function geminiKeys(env) {
   return [...new Set(keys)].map((key, i) => ({ name: i === 0 && env.GEMINI_API_KEY ? "gemini" : `gemini${i + (env.GEMINI_API_KEY ? 0 : 1)}`, key }));
 }
 
-async function callGemini(env, system, messages, schema, maxTokens) {
+async function callGemini(env, system, messages, schema, maxTokens, timeoutMs = 0) {
   const now = Date.now();
   const list = geminiKeys(env).filter(k => !(spent.get(k.name) > now));
   if (!list.length) throw new Error("所有 Gemini 金鑰都暫時用完了");
   let last;
   for (const k of list) {
-    try { return await callGeminiOnce(env, k.key, system, messages, schema, maxTokens); }
+    try { return await callGeminiOnce(env, k.key, system, messages, schema, maxTokens, timeoutMs); }
     catch (err) {
       last = err;
+      if (err.timeout) break; // 太慢不是金鑰的問題，不用換下一把，直接交給 Cloudflare
       const status = err.status || 0;
       if (status === 429) spent.set(k.name, Date.now() + GEMINI_SKIP_MS);
       else if (status === 400 || status === 401 || status === 403) spent.set(k.name, nextReset());
@@ -118,7 +119,7 @@ async function callGemini(env, system, messages, schema, maxTokens) {
   throw last;
 }
 
-async function callGeminiOnce(env, apiKey, system, messages, schema, maxTokens) {
+async function callGeminiOnce(env, apiKey, system, messages, schema, maxTokens, timeoutMs = 0) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel(env)}:generateContent?key=${apiKey}`;
   const body = {
     system_instruction: { parts: [{ text: system }] },
@@ -132,11 +133,18 @@ async function callGeminiOnce(env, apiKey, system, messages, schema, maxTokens) 
     body.generationConfig.responseMimeType = "application/json";
     body.generationConfig.responseSchema = schema;
   }
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {})
+    });
+  } catch (err) {
+    if (err && (err.name === "TimeoutError" || err.name === "AbortError")) throw Object.assign(new Error(`Gemini 超過 ${timeoutMs / 1000} 秒沒回應`), { timeout: true });
+    throw err;
+  }
   if (!res.ok) throw Object.assign(new Error(`Gemini API 錯誤 ${res.status}`), { status: res.status });
   const json = await res.json();
   const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -193,11 +201,11 @@ export default {
       max_tokens: Math.min(MAX_TOKENS, Number(maxTokens) || 1024)
     };
 
-    // prefer: "gemini"：這次先用 Gemini（星星助教對話要判斷學生答案、解釋文法，Gemini 比較準也比較快），失敗才用 Cloudflare
+    // prefer: "gemini"：這次先用 Gemini（解釋文法比較準），失敗或太慢（預設 6 秒，可用 GEMINI_TIMEOUT_MS 調）就改用 Cloudflare
     let geminiErr = null;
     if (body.prefer === "gemini" && geminiKeys(env).length) {
       try {
-        const result = await callGemini(env, system, clean, schema || null, Math.min(MAX_TOKENS, Number(maxTokens) || 1024));
+        const result = await callGemini(env, system, clean, schema || null, Math.min(MAX_TOKENS, Number(maxTokens) || 1024), Number(env.GEMINI_TIMEOUT_MS) || 6000);
         return reply({ result, model: geminiModel(env) });
       } catch (gErr) { geminiErr = gErr; }
     }
@@ -211,7 +219,7 @@ export default {
         catch { return reply({ error: "模型沒有回傳正確格式的 JSON，請再試一次。", raw: result.slice(0, 500) }, 502); }
       }
       if (result == null || result === "") return reply({ error: "模型沒有回應，請再試一次。" }, 502);
-      return reply({ result, usage: out.usage || null, model: MODEL, account });
+      return reply({ result, usage: out.usage || null, model: MODEL, account, ...(geminiErr ? { geminiSkipped: String(geminiErr.message || geminiErr) } : {}) });
     } catch (err) {
       const msg = String((err && err.message) || err);
       if (isQuota(msg)) {
