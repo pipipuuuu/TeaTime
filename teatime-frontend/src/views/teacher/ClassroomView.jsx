@@ -10,7 +10,7 @@
 // 按「確定下課」後，會用這堂課的教材＋備忘錄寫的教學重點，在背景產生課後複習草稿（homework/drafts.js），老師審過才發布。
 // ======================================================================
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MonitorUp, BookOpen, Loader2, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Lasso, Trash2, FolderOpen, PanelRightClose, PanelRightOpen, ClipboardCheck, KeyRound, X } from 'lucide-react';
+import { MonitorUp, BookOpen, Loader2, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Lasso, Trash2, Undo2, Redo2, FolderOpen, PanelRightClose, PanelRightOpen, ClipboardCheck, KeyRound, X } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { MaterialService } from '../../../services/api.js';
@@ -112,6 +112,10 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     const [penMode, setPenMode] = useState('draw'); // draw：畫線；lasso：圈起來刪掉
     const dcRef = useRef(null);
     const strokesRef = useRef({ material: [], screen: [] });
+    // 畫筆的上一步／下一步：一般教材、分享畫面各記一份（PDF 教材由 PageStage 自己記，每頁一份）
+    const histRef = useRef({});
+    const [, setHistTick] = useState(0);
+    const [docHist, setDocHist] = useState({ undo: false, redo: false });
     const pageWrapRef = useRef(null), pageRef = useRef(null), pageInkRef = useRef(null), screenInkRef = useRef(null);
     const [zoom, setZoom] = useState(1);
     // PDF／圖片教材：照原本的版面一頁一頁顯示（PageStage）
@@ -250,7 +254,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     };
     useEffect(() => { sendBoardStateRef.current(); }, [stage, material]);
     // 換教材時，舊教材上的筆跡清掉
-    useEffect(() => { strokesRef.current.material = []; redraw('material'); }, [material]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { strokesRef.current.material = []; histRef.current.material = { undo: [], redo: [] }; setHistTick(t => t + 1); redraw('material'); }, [material]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // 教材用固定寬度排版，再依畫面寬度縮放（CSS zoom）
     useEffect(() => {
@@ -336,6 +340,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
         const [x, y] = toPoint(e.currentTarget, e.clientX, e.clientY);
         if (penMode === 'lasso') { lassoRef.current = [[x, y]]; drawing.current = 'lasso'; return; }
         const st = { id: Date.now() + Math.random(), color: penColor, size: stage === 'material' ? 3 : 4, pts: [[x, y]] };
+        rememberInk(stage);
         strokesRef.current[stage].push(st);
         drawing.current = st;
         boardSend({ t: 'start', stage, id: st.id, color: st.color, size: st.size, x, y });
@@ -370,13 +375,61 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             // 筆跡只要有一個點在圈圈裡就刪掉
             const ids = poly.length > 2 ? strokesRef.current[stage].filter(s => s.pts.some(p => inPolygon(p, poly))).map(s => s.id) : [];
             if (ids.length) {
+                rememberInk(stage);
                 strokesRef.current[stage] = strokesRef.current[stage].filter(s => !ids.includes(s.id));
                 boardSend({ t: 'erase', stage, ids });
             }
             redraw(stage);
         } else if (st) flushPts();
     };
-    const clearInk = () => { if (stage === 'material' && material?.doc) { pageApi.current?.clearInk(); return; } strokesRef.current[stage] = []; boardSend({ t: 'clear', stage }); redraw(stage); };
+    const clearInk = () => {
+        if (stage === 'material' && material?.doc) { pageApi.current?.clearInk(); return; }
+        if (!strokesRef.current[stage].length) return;
+        rememberInk(stage);
+        strokesRef.current[stage] = []; boardSend({ t: 'clear', stage }); redraw(stage);
+    };
+    // ---- 上一步／下一步 ----
+    const histOf = (which) => (histRef.current[which] ||= { undo: [], redo: [] });
+    const rememberInk = (which) => {
+        const h = histOf(which);
+        h.undo.push(strokesRef.current[which].slice());
+        if (h.undo.length > 100) h.undo.shift();
+        h.redo = [];
+        setHistTick(t => t + 1);
+    };
+    const stepInk = (from, to) => {
+        const which = stage, h = histOf(which);
+        if (!h[from].length) return;
+        h[to].push(strokesRef.current[which].slice());
+        strokesRef.current[which] = h[from].pop();
+        // 學生那邊：先清掉，再一筆一筆重送（用原本就有的訊息）
+        boardSend({ t: 'clear', stage: which });
+        for (const st of strokesRef.current[which]) {
+            const [x, y] = st.pts[0];
+            boardSend({ t: 'start', stage: which, id: st.id, color: st.color, size: st.size, x, y });
+            for (let i = 1; i < st.pts.length; i += 200) boardSend({ t: 'pts', stage: which, id: st.id, pts: st.pts.slice(i, i + 200) });
+        }
+        redraw(which);
+        setHistTick(t => t + 1);
+    };
+    const onDoc = stage === 'material' && !!material?.doc;
+    const undoInk = () => (onDoc ? pageApi.current?.undo() : stepInk('undo', 'redo'));
+    const redoInk = () => (onDoc ? pageApi.current?.redo() : stepInk('redo', 'undo'));
+    const canUndo = onDoc ? docHist.undo : !!histRef.current[stage]?.undo.length;
+    const canRedo = onDoc ? docHist.redo : !!histRef.current[stage]?.redo.length;
+    // 快捷鍵：Ctrl+Z 上一步；Ctrl+Y 或 Ctrl+Shift+Z 下一步（在輸入框裡打字時不算）
+    const inkKeys = useRef({});
+    inkKeys.current = { undoInk, redoInk };
+    useEffect(() => {
+        const onKey = (e) => {
+            if (!(e.ctrlKey || e.metaKey) || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+            const k = e.key.toLowerCase();
+            if (k === 'z' && !e.shiftKey) { e.preventDefault(); inkKeys.current.undoInk(); }
+            else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); inkKeys.current.redoInk(); }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, []);
     const scrollRaf = useRef(0);
     const onPageScroll = (e) => {
         boardSend({ t: 'scroll', y: e.currentTarget.scrollTop / zoom });
@@ -733,7 +786,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                         </div>
                     ) : material?.doc ? (
                         <PageStage doc={material.doc} title={material.title} page={page} onPage={p => setPage(Math.max(0, Math.min(material.doc.pages - 1, p)))}
-                                   pen={pen} penColor={penColor} penMode={penMode} send={(m) => { markInk(m); boardSend(m); }} apiRef={pageApi} />
+                                   pen={pen} penColor={penColor} penMode={penMode} send={(m) => { markInk(m); boardSend(m); }} apiRef={pageApi} onHistory={setDocHist} />
                     ) : material ? (
                         <div className="relative w-full h-full">
                         {/* 只有文字（舊教材當初沒留原始檔）：說明為什麼沒有翻頁、縮放，並可以補上原始檔 */}
@@ -848,6 +901,11 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                             <button key={c} onClick={() => { setPenColor(c); setPenMode('draw'); }} aria-label="筆的顏色"
                                     className={`w-6 h-6 rounded-full border-2 ${penMode === 'draw' && penColor === c ? 'border-white' : 'border-transparent'}`} style={{ backgroundColor: c }} />
                         ))}
+                        <span className="w-px h-5 bg-white/20 mx-0.5" />
+                        <button onClick={undoInk} disabled={!canUndo} title="上一步（Ctrl+Z）" aria-label="上一步"
+                                className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-transparent"><Undo2 className="w-4 h-4" /></button>
+                        <button onClick={redoInk} disabled={!canRedo} title="下一步（Ctrl+Y）" aria-label="下一步"
+                                className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-transparent"><Redo2 className="w-4 h-4" /></button>
                         <span className="w-px h-5 bg-white/20 mx-0.5" />
                         <button onClick={() => setPenMode('lasso')} title="圈起來刪掉" aria-label="圈起來刪掉"
                                 className={`h-7 px-2 rounded-full flex items-center gap-1 text-xs ${penMode === 'lasso' ? 'bg-white text-gray-900' : 'hover:bg-white/20'}`}><Lasso className="w-4 h-4" />圈選刪除</button>
