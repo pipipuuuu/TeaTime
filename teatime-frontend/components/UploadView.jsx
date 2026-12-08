@@ -1,18 +1,23 @@
 // ======================================================================
 // 檔案：teatime-frontend/components/UploadView.jsx
-// 這是什麼：「智能出題」頁（System 1 原本的功能）：選教材和範圍、設定題型題數，AI 一題一題出（串流顯示進度）。
+// 這是什麼：「智能出題」頁：選教材（課本單元／上傳／貼上）和範圍、設定題型題數，AI 一題一題出（串流顯示進度）。
+//          出題全程走 MCP：課本單元用 library 的工具讀（CurriculumPicker.jsx），出題呼叫 questions 的 generate_exam，
+//          進度用 MCP 的 progress notification 回來，按「取消出題」就中斷連線（server 收到取消，刪掉這次已存的題目）。
 // 對應課程（PPT）：【第 10 週 P34】串流與漸進式結果；【第 12 週 P3】先取教材範圍（Retrieval）再交給 AI 出題
 // ======================================================================
 import { useRef, useState, useEffect, useCallback } from 'react';
 import {
     UploadCloud, Play, CheckCircle, XCircle, AlertTriangle, Loader,
     ChevronDown, ChevronUp, FileText, Plus, Minus, BookOpen, Image,
-    AlignLeft, Bell, BellOff, Camera, Layers, X, Crosshair,
+    AlignLeft, Bell, BellOff, Camera, Layers, X, Crosshair, Library, Sparkles,
 } from 'lucide-react';
 import { ExamService, MaterialService } from '../services/api.js';
 import { friendlyError } from '../src/errors.js';
+import { callTool, ERR } from '../src/mcp/client.js';
+import { CurriculumPicker, CurriculumScope } from './CurriculumPicker.jsx';
 import { CORE_SUBJECTS, coreSubject } from '../src/subjects.js';
 import AiFirstPicker from '../src/AiFirstPicker.jsx';
+import { getAiFirst } from '../src/aiFirst.js';
 
 const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會', '其他'];
 const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
@@ -223,6 +228,7 @@ export default function UploadView({ setCurrentView }) {
             if (!full.content?.trim() && full.textError) throw new Error(full.textError); // 例如超過 20 MB
             // 教材庫的科目叫「自然」，出題頁的範本叫「自然科學」
             const subj = full.subject === '自然' ? '自然科學' : full.subject;
+            setUnits([]);
             setSelectedMaterial(mat);
             setScanResult(full.content || '');
             setStatus('configuring');
@@ -240,17 +246,25 @@ export default function UploadView({ setCurrentView }) {
     }, []);
 
     // ── 上傳模式 #6 #7 ─────────────────────────────────────────────────
+    // 'curriculum' = 課本單元（康軒，選科目、冊別、單元）
     // 'file' = 文件上傳（PDF/DOCX/TXT）
     // 'image' = 圖片/截圖/掃描
     // 'text' = 直接貼上文字
-    const [inputMode, setInputMode] = useState('file');
+    const [inputMode, setInputMode] = useState('curriculum');
+    // 課本單元：選了就用課本內容出題（不用 scanResult）。lastUnits：按「重新選單元」回來時保留上次的選擇
+    const [units, setUnits]             = useState([]);
+    const [useExamples, setUseExamples] = useState(true);
+    const [unitChars, setUnitChars]     = useState(0);
+    const [examplesUsed, setExamplesUsed] = useState(0);
+    const [lastUnits, setLastUnits] = useState([]);
+    const unitMode = units.length > 0;
     const [imagePreview, setImagePreview] = useState(null); // base64 preview URL
 
     const [status, setStatus]               = useState('idle');
     const [scanResult, setScanResult]       = useState('');
     const [showScanFull, setShowScanFull]   = useState(false);
     const [error, setError]                 = useState('');
-    const [progress, setProgress]           = useState({ current: 0, total: 0 });
+    const [progress, setProgress]           = useState({ current: 0, total: 0, message: '' });
     const [savedCount, setSavedCount]       = useState(0);
     const [skippedList, setSkippedList]     = useState([]);   // 後端沒存的題目和原因（例如重複題）
     const [flaggedList, setFlaggedList]     = useState([]);   // 驗算答案對不上、標成「AI 驗證未通過」的題目
@@ -291,7 +305,8 @@ export default function UploadView({ setCurrentView }) {
     const totalCount = typeCfg.reduce((s, r) => s + rowCount(r), 0);
     const totalScore = typeCfg.reduce((s, r) => s + rowCount(r) * r.points, 0);
     // AI 實際看得到的教材字數：有出題範圍就是範圍那段（最多 8,000 字），沒有就是濃縮後的約 4,000 字
-    const usableChars = !scanResult ? 0
+    const usableChars = unitMode ? Math.min(unitChars, 8000)   // 課本單元：合起來最多 8,000 字
+        : !scanResult ? 0
         : (formData.materialRange.trim() && rangeCheck && rangeCheck.chars > 0) ? Math.min(rangeCheck.chars, 8000)
         : Math.min(scanResult.replace(/\s+/g, '').length, 4000);
     const thinMaterial = usableChars > 0 && totalCount > 0 && totalCount <= MAX_TOTAL
@@ -385,6 +400,7 @@ export default function UploadView({ setCurrentView }) {
         setError('');
         try {
             const result = await ExamService.uploadDocument(file);
+            setUnits([]);
             setScanResult(result);
             applyGuessFromName(file.name);
             setStatus('configuring');
@@ -422,6 +438,7 @@ export default function UploadView({ setCurrentView }) {
         setError('');
         try {
             const result = await ExamService.uploadImage(file);
+            setUnits([]);
             setScanResult(result);
             applyGuessFromName(file.name);
             setStatus('configuring');
@@ -443,9 +460,26 @@ export default function UploadView({ setCurrentView }) {
     const [directText, setDirectText] = useState('');
     const handleDirectTextSubmit = () => {
         if (!directText.trim()) { setError('請先貼上教材內容'); return; }
+        setUnits([]);
         setScanResult(directText.trim());
         setStatus('configuring');
         setError('');
+    };
+
+    // ── 課本單元選好：科目、年級、主題跟著單元走，試卷結構換成該科的段考範本 ──
+    const applyUnits = (picked) => {
+        const head = picked[0];
+        const subject = head.subject === '自然' ? '自然科學' : head.subject;
+        setLastUnits(picked);
+        setUnits(picked);
+        setUnitChars(0);
+        setSelectedMaterial(null);
+        setScanResult('');
+        setError('');
+        setFormData(prev => ({ ...prev, subject, grade: head.grade, materialRange: '',
+                               topic: picked.map(u => u.label).join('、') }));
+        setTypeCfg(defaultSections(subject));
+        setStatus('configuring');
     };
 
     // ── 出題 ─────────────────────────────────────────────────────────────
@@ -461,10 +495,11 @@ export default function UploadView({ setCurrentView }) {
         if (totalCount > MAX_TOTAL) { setError(`單次最多出 ${MAX_TOTAL} 題（目前 ${totalCount} 題），請減少題數，或分兩次出題`); return; }
 
         setStatus('generating');
-        setProgress({ current: 0, total: totalCount });
+        setProgress({ current: 0, total: totalCount, message: '' });
         setError('');
         setSkippedList([]);
         setFlaggedList([]);
+        setExamplesUsed(0);
 
         // #14 請求通知權限
         requestNotificationPermission();
@@ -480,38 +515,40 @@ export default function UploadView({ setCurrentView }) {
                     : { kind: 'single', title: r.label, type: r.type, subType: r.subType,
                         count: r.count, points: r.points });
 
-            const req = {
-                subject:         formData.subject === '其他' ? formData.customSubject.trim() : formData.subject,
-                grade:           formData.grade,
-                topic:           formData.topic,
-                questionCount:   totalCount,
-                documentContext: scanResult,
-                materialRange:   formData.materialRange.trim(),
-                bloomTarget:     formData.bloomTarget || '',
+            // 【MCP】出題呼叫 questions 的 generate_exam：教材是課本單元（unit_ids）或上傳／貼上的文字（document_context）
+            const args = {
                 sections,
+                subject:     formData.subject === '其他' ? formData.customSubject.trim() : formData.subject,
+                grade:       formData.grade,
+                topic:       formData.topic,
+                bloom_target: formData.bloomTarget || undefined,
+                ai_first:    getAiFirst(),   // 老師選的「先用哪個 AI」（上面的 AiFirstPicker）
+                ...(unitMode
+                    ? { unit_ids: units.map(u => u.unit_id), use_examples: useExamples }
+                    : { document_context: scanResult || undefined,
+                        material_range:   formData.materialRange.trim() || undefined }),
             };
 
-            let _savedCount = 0;
-            let _flagged = 0;
             abortRef.current = new AbortController();
-            await ExamService.generateExamStream(req,
-                ({ current, total }) => setProgress({ current, total }),
-                ({ saved, skipped, flagged }) => {
-                    _savedCount = saved;
-                    _flagged = Array.isArray(flagged) ? flagged.length : 0;
-                    setSavedCount(saved);
-                    setSkippedList(Array.isArray(skipped) ? skipped : []);
-                    setFlaggedList(Array.isArray(flagged) ? flagged : []);
-                    // #14 傳送瀏覽器通知
-                    if (notifyEnabled) {
-                        sendNotification(
-                            _savedCount >= totalCount ? 'TeaTime 出題完成 ✓' : 'TeaTime 出題部分完成',
-                            `已儲存 ${saved} / ${totalCount} 道題目至題庫`
-                        );
-                    }
-                },
-                abortRef.current.signal,
-            );
+            const result = await callTool('questions', 'generate_exam', args, {
+                signal: abortRef.current.signal,
+                onProgress: ({ progress: current, total, message }) =>
+                    setProgress({ current, total: total || totalCount, message: message || '' }),
+            });
+            const { saved = 0, skipped, flagged, examples_used: used = 0 } = result;
+            const _savedCount = saved;
+            const _flagged = Array.isArray(flagged) ? flagged.length : 0;
+            setSavedCount(saved);
+            setSkippedList(Array.isArray(skipped) ? skipped : []);
+            setFlaggedList(Array.isArray(flagged) ? flagged : []);
+            setExamplesUsed(used);
+            // #14 傳送瀏覽器通知
+            if (notifyEnabled) {
+                sendNotification(
+                    _savedCount >= totalCount ? 'TeaTime 出題完成 ✓' : 'TeaTime 出題部分完成',
+                    `已儲存 ${saved} / ${totalCount} 道題目至題庫`
+                );
+            }
 
             setStatus('done');
             // 全數成功才自動跳轉；有失敗則留在畫面讓老師看清楚原因
@@ -519,7 +556,7 @@ export default function UploadView({ setCurrentView }) {
                 setTimeout(() => setCurrentView('dashboard'), 2500);
             }
         } catch (err) {
-            if (err.name === 'AbortError') {
+            if (err.cancelled || err.code === ERR.CANCELLED || err.name === 'AbortError') {
                 // 老師自己按了取消：回到設定畫面，後端會把這次已經存的題目刪掉
                 setError('已取消出題');
                 setTimeout(() => setError(prev => (prev === '已取消出題' ? '' : prev)), 3000);   // 3 秒後自動消失
@@ -531,7 +568,7 @@ export default function UploadView({ setCurrentView }) {
         } finally {
             abortRef.current = null;
         }
-    }, [formData, totalCount, typeCfg, scanResult, notifyEnabled, setCurrentView, rangeCheck, status]);
+    }, [formData, totalCount, typeCfg, scanResult, notifyEnabled, setCurrentView, rangeCheck, status, unitMode, units, useExamples]);
 
     // ── #17 鍵盤快捷鍵 ────────────────────────────────────────────────
     useEffect(() => {
@@ -549,6 +586,7 @@ export default function UploadView({ setCurrentView }) {
 
     const reset = () => {
         setStatus('idle');
+        setUnits([]);
         setScanResult('');
         setImagePreview(null);
         setDirectText('');
@@ -582,6 +620,12 @@ export default function UploadView({ setCurrentView }) {
                     {' '}/ {totalCount} 道題目至題庫
                     {allSaved && flaggedList.length === 0 && <span className="text-[#9CB39E]">　正在跳轉…</span>}
                 </p>
+                {examplesUsed > 0 && (
+                    <p className="text-xs text-[#B3B0A6] font-sans mt-1 inline-flex items-center gap-1">
+                        <Sparkles className="w-3.5 h-3.5 text-[#C49A5A]" />
+                        參考了 {examplesUsed} 題康軒試卷題目的出題風格（題目都是重新出的）
+                    </p>
+                )}
                 {/* 驗算答案對不上的題目：已存進題庫，但標成未通過，請老師確認 */}
                 {flaggedList.length > 0 && (
                     <div className="mt-5 bg-[#FBEFEE] border border-[#E6C3BF] rounded-xl p-4 text-left text-sm font-sans space-y-2">
@@ -609,7 +653,7 @@ export default function UploadView({ setCurrentView }) {
                         </p>
                         {dupCount > 0 && (
                             <div className="text-amber-700 text-xs leading-relaxed">
-                                <p>{dupCount} 題和前面的題目重複，系統自動擋下來：</p>
+                                <p>{dupCount} 題沒通過程式檢查（和前面的題目重複，或太像出版社的範例題），系統自動擋下來：</p>
                                 <ul className="list-disc pl-5 mt-1 space-y-0.5">
                                     {skippedList.slice(0, 5).map((s, i) => (
                                         <li key={i}>第 {s.order} 題{s.stem ? `「${s.stem.length > 24 ? s.stem.slice(0, 24) + '…' : s.stem}」` : ''}：{s.reason}</li>
@@ -657,6 +701,12 @@ export default function UploadView({ setCurrentView }) {
     if (status === 'configuring' || status === 'generating' || status === 'error') {
         return (
             <div className="max-w-3xl mx-auto mt-6 px-2 sm:px-0">
+                {/* 課本單元：每個單元的內容、原檔、命題範例（經過 library MCP） */}
+                {unitMode && (
+                    <CurriculumScope key={units.map(u => u.unit_id).join(',')} units={units}
+                        useExamples={useExamples} onUseExamples={setUseExamples}
+                        onChars={setUnitChars} disabled={status === 'generating'} />
+                )}
                 {/* SCAN 結果 */}
                 {scanResult && (
                     <div className="morandi-card p-5 mb-5">
@@ -709,8 +759,13 @@ export default function UploadView({ setCurrentView }) {
                     <div className="grid grid-cols-2 gap-4">
                         <div>
                             <label className="block text-sm text-[#5D5963] font-sans mb-1">科目</label>
-                            <ThemedSelect value={formData.subject} options={SUBJECT_OPTIONS}
-                                onChange={handleSubjectChange} />
+                            {unitMode ? (
+                                <div className="w-full border border-[#E8E6E1] rounded-lg px-3 py-2 font-sans text-sm bg-[#F4F4F1] text-[#5D5963]"
+                                    title="由課本單元決定">{formData.subject}</div>
+                            ) : (
+                                <ThemedSelect value={formData.subject} options={SUBJECT_OPTIONS}
+                                    onChange={handleSubjectChange} />
+                            )}
                             {formData.subject === '其他' && (
                                 <input className="mt-2 w-full border border-[#B3B0A6] rounded-lg px-3 py-2 font-sans text-sm focus:outline-none focus:border-[#8299A8] bg-white"
                                     placeholder="科目名稱，例如：作業系統、會計、程式設計"
@@ -720,8 +775,13 @@ export default function UploadView({ setCurrentView }) {
                         </div>
                         <div>
                             <label className="block text-sm text-[#5D5963] font-sans mb-1">年級</label>
-                            <ThemedSelect value={formData.grade} options={GRADE_OPTIONS}
-                                onChange={grade => setFormData(prev => ({ ...prev, grade }))} />
+                            {unitMode ? (
+                                <div className="w-full border border-[#E8E6E1] rounded-lg px-3 py-2 font-sans text-sm bg-[#F4F4F1] text-[#5D5963]"
+                                    title="由課本單元決定">{formData.grade}{units[0].semester}學期</div>
+                            ) : (
+                                <ThemedSelect value={formData.grade} options={GRADE_OPTIONS}
+                                    onChange={grade => setFormData(prev => ({ ...prev, grade }))} />
+                            )}
                         </div>
                     </div>
 
@@ -797,7 +857,7 @@ export default function UploadView({ setCurrentView }) {
                         {thinMaterial && (
                             <p className="text-xs font-sans text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
                                 教材內容約 {usableChars.toLocaleString()} 字，要出 {totalCount} 題，平均每題不到 {CHARS_PER_QUESTION} 字，考點容易不夠分、題目容易重複。
-                                建議減少題數，或在「出題範圍」多填幾課。
+                                {unitMode ? '建議減少題數，或多選幾個單元。' : '建議減少題數，或在「出題範圍」多填幾課。'}
                             </p>
                         )}
 
@@ -943,7 +1003,7 @@ export default function UploadView({ setCurrentView }) {
                         ) : (
                             <button type="button" onClick={reset}
                                 className="px-5 py-2.5 rounded-lg font-sans text-sm text-[#8299A8] border border-[#B3B0A6] hover:bg-[#F4F4F1] transition-colors">
-                                重新上傳
+                                {unitMode ? '重新選單元' : '重新上傳'}
                             </button>
                         )}
                         <button type="submit" disabled={status === 'generating' || totalCount === 0 || totalCount > MAX_TOTAL}
@@ -953,7 +1013,7 @@ export default function UploadView({ setCurrentView }) {
                                 <span>
                                     {progress.current > 0
                                         ? `出題中（第 ${progress.current}／${progress.total} 題）…`
-                                        : 'AI 準備中…'}
+                                        : progress.message || 'AI 準備中…'}
                                 </span></>
                             ) : (
                                 <><Play className="w-5 h-5" />
@@ -989,7 +1049,7 @@ export default function UploadView({ setCurrentView }) {
                     語義文件佈局分析 (SCAN)
                 </h2>
                 <p className="text-[#8299A8] font-sans text-sm sm:text-base">
-                    上傳教材，AI 萃取關鍵知識後自動命題。
+                    選課本單元或上傳教材，AI 萃取關鍵知識後自動命題。
                 </p>
             </div>
 
@@ -1048,12 +1108,13 @@ export default function UploadView({ setCurrentView }) {
             )}
 
             <p className="text-xs text-[#B3B0A6] font-sans text-center mb-3">
-                — 或上傳新教材 —
+                — 或選課本單元、上傳新教材 —
             </p>
 
             {/* ── #6/#7 輸入模式切換 Tab ────────────────────────────────── */}
             <div className="flex bg-[#F4F4F1] rounded-xl p-1 mb-4 gap-1">
                 {[
+                    { id: 'curriculum', icon: Library, label: '課本單元', desc: '康軒・各科各冊' },
                     { id: 'file',  icon: FileText, label: '文件上傳',  desc: 'PDF / DOCX / TXT' },
                     { id: 'image', icon: Camera,   label: '圖片 / 截圖', desc: 'JPG / PNG / WEBP' },
                     { id: 'text',  icon: AlignLeft, label: '直接輸入', desc: '貼上教材文字' },
@@ -1072,6 +1133,11 @@ export default function UploadView({ setCurrentView }) {
                     </button>
                 ))}
             </div>
+
+            {/* ── 課本單元（科目 → 冊別 → 單元）────────────────────────── */}
+            {inputMode === 'curriculum' && (
+                <CurriculumPicker initialUnits={lastUnits} onConfirm={applyUnits} />
+            )}
 
             {/* ── 文件上傳 ─────────────────────────────────────────────── */}
             {inputMode === 'file' && (
@@ -1184,7 +1250,7 @@ export default function UploadView({ setCurrentView }) {
             )}
 
             <div className="mt-4 text-center">
-                <button onClick={() => { setScanResult(''); setStatus('configuring'); }}
+                <button onClick={() => { setUnits([]); setScanResult(''); setStatus('configuring'); }}
                     className="text-sm text-[#B3B0A6] font-sans hover:text-[#8299A8] underline">
                     沒有教材？直接設定出題參數
                 </button>

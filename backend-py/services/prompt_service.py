@@ -3,11 +3,19 @@
 # 這是什麼：組出題用的 system prompt／user prompt，以及要求 AI 回傳的 JSON Schema（結構化輸出）。
 # 對應課程（PPT）：【第 5 週 P14–P17】提示設計原則；【第 6 週 P26】提示是 AI 推理的橋樑
 # ======================================================================
+import re
 from typing import Optional, Dict, Any, List
 
 from services.prompt_catalog import SUB_TYPES, GROUP_TYPES
 
 CONTEXT_LIMIT = 8000  # 給 AI 的教材上限（字）；exam_service 會先依「出題範圍」或濃縮縮到這以內
+
+
+def example_stem(text: str) -> str:
+    """命題範例的題幹：拿掉開頭的答案括號「( C )」、題號「1.」，和 (A) 之後的選項。比對有沒有照抄時用。"""
+    t = re.sub(r"^\s*[(（]\s*[A-EＡ-Ｅa-e]?\s*[)）]\s*", "", text or "")
+    t = re.sub(r"^\d{1,2}\s*[.．、]\s*", "", t)
+    return re.split(r"[(（]\s*[AＡ]\s*[)）]", t)[0].strip()
 
 
 class PromptService:
@@ -94,6 +102,20 @@ class PromptService:
                 + "題組由一段共用題材（context）與數個小題（questions）組成，所有小題都必須依據題材作答，彼此考點不重複。\n"
                 + "只輸出符合指定 JSON 格式的內容，不要附加任何說明文字。")
 
+    # 命題範例（出版社這個單元的試卷題目）。ExamService 每次出題各自一份 PromptService，出題前設定
+    style_examples: List[str] = []
+
+    def examples_block(self) -> str:
+        """【命題範例】給 AI 看出版社試卷的題目，學段考的題型、難度、問法（few-shot）。
+        明確要求不可照抄；存題前 ExamService._copied_example 會再用程式檢查一次。"""
+        exs = [e.strip() for e in (self.style_examples or []) if e and e.strip()][:6]
+        if not exs:
+            return ""
+        listed = "\n".join(f"範例{i + 1}：{e[:260]}" for i, e in enumerate(exs))
+        return ("\n【命題範例：出版社這個單元的試卷題目】\n" + listed + "\n"
+                "以上範例只用來參考題型、難度、敘述方式和段考的出題風格，不可以照抄或只換幾個字："
+                "題幹、數字、情境、選項都要重新設計，考點要來自下方的講義內容。\n")
+
     @staticmethod
     def avoid_block(avoid_stems: Optional[List[str]]) -> str:
         """這份考卷前面已經出過的題目。出題是分很多次叫 AI 的（Cloudflare 一次只出 3 題），
@@ -134,6 +156,7 @@ class PromptService:
         if concise:
             parts.append("‧ 回覆長度有限：context 控制在 250 字以內，每個 explanation 控制在 60 字以內\n")
         parts.append(self.avoid_block(avoid_stems))
+        parts.append(self.examples_block())
         if document_context:
             trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
             parts.append(f"\n【講義內容節錄，請依此設計題材與題目】\n{trimmed}\n")
@@ -190,6 +213,7 @@ class PromptService:
         parts.append(self.TYPE_SUFFIX.get(q_type, self.TYPE_SUFFIX["single"]))
         parts.append(self.sub_type_instruction(sub_type))
         parts.append(self.avoid_block(avoid_stems))
+        parts.append(self.examples_block())
         if document_context:
             trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
             parts.append(f"\n【講義內容節錄，請依此設計題目與選項】\n{trimmed}\n")
@@ -227,6 +251,7 @@ class PromptService:
         parts.append(self.sub_type_instruction(sub_type))
         parts.append("各題目之間題幹與選項須有明顯差異，避免重複。\n")
         parts.append(self.avoid_block(avoid_stems))
+        parts.append(self.examples_block())
         if document_context:
             trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
             parts.append(f"\n【講義內容節錄，請依此設計題目與選項】\n{trimmed}\n")

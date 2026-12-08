@@ -2,10 +2,11 @@
 # 檔案：backend-py/mcp_servers/questions.py
 # 這是什麼：Question Bank MCP Server（題庫）。AI 出題 ＋ 用「程式」逐題檢查（System 2 的驗證工具）。
 # 誰會用到：AI 助理、老師端智能出題
-# 提供的能力：validate_question（程式檢查一題）、generate_questions（出題＋自動檢查）、recommend_practice（依弱點推薦練習題）
+# 提供的能力：validate_question（程式檢查一題）、generate_questions（出題＋自動檢查）、
+#            generate_exam（智能出題頁的整份考卷：課本單元或上傳教材、命題範例、進度通知、取消）、recommend_practice（依弱點推薦練習題）
 # 這個檔案的區塊：
 #   1. 上半部 check_question()、mark_duplicates()：檢查規則（純程式，不用 AI）
-#   2. 下半部三個 Tool
+#   2. 下半部四個 Tool
 # 對應課程（PPT）：
 #   【期末報告 System 2】AI 驗證：用程式規則擋住 System 1 的幻覺（每條規則都對應 Verification Log 的一個缺陷）
 #   【第 11 週 P44】專業團隊模式：出題（AI）和檢查（程式）分開，各做各的專業
@@ -22,19 +23,23 @@ validate_question 針對 Verification Log 裡的缺陷各有一條規則：
 """
 import ast
 import re
+import threading
 import unicodedata
 from fractions import Fraction
 from typing import List, Optional, Union
 
+import anyio
 from mcp.server.mcpserver import Context, MCPServer
 
 from models import AttemptEntity, ExamEntity
-from schemas import ExamGenerateReq
-from services.exam_service import ExamService
+from schemas import ExamGenerateReq, ExamSectionEntry
+from services.exam_service import MAX_QUESTIONS, ExamService
+from services.prompt_service import CONTEXT_LIMIT
 from services.range_service import select_range
 from services.validation_service import similar_stem
 
-from .common import AI_FAILED, INVALID_PARAMS, RANGE_NOT_FOUND, db_session, fail, load_material, material_text, meta
+from .common import (AI_FAILED, CANCELLED, INVALID_PARAMS, NOT_FOUND, RANGE_NOT_FOUND, SOURCE_UNAVAILABLE, db_session, fail,
+                     load_material, material_text, meta)
 from .security import STUDENT, TEACHER, ToolGuard, student_of, visible_subjects
 from services.errors import user_message
 
@@ -50,6 +55,7 @@ SUFFIX = re.compile(r"(省|市|縣|鄉|鎮|區|國|州|人|族)$")
 mcp = MCPServer(
     "TeaTime Question Bank",
     instructions="出題與題目檢查。出題用 generate_questions（會自動檢查每一題）；"
+                 "要用課本單元出題，先用 library 的 list_curriculum 找 unit_id，再傳給 generate_questions 或 generate_exam（整份考卷）；"
                  "自己寫或修改過的題目，用 validate_question 檢查答案是否唯一、解析是否一致、內容是否在教材範圍內。"
                  "要幫學生找練習題用 recommend_practice（依最常錯的觀念）。",
 )
@@ -306,22 +312,36 @@ def validate_question(stem: str, options: List[str], answer: Union[str, List[str
 
 # 【第 12 週 P3 RAG 生成】依教材範圍出題 → 每一題都跑 check_question → 回傳通過／失敗數
 @guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False)
-def generate_questions(material_id: str, range: str, ctx: Context, count: int = 5, subject: Optional[str] = None,
-                       grade: Optional[str] = None, difficulty: int = 2) -> dict:
-    """依教材的某個範圍出單選題，並用 validate_question 的規則逐題檢查；只有通過檢查的題目會留在題庫，沒過的列在 rejected（附原因）。
-    range 必填（課次、課名或觀念），只把那部分教材交給 AI，避免像 System 1 一樣只看到被截斷的片段。
-    題目會存進題庫（智能出題頁看得到）。"""
+def generate_questions(ctx: Context, material_id: Optional[str] = None, range: str = "",
+                       unit_ids: Optional[List[str]] = None, count: int = 5, subject: Optional[str] = None,
+                       grade: Optional[str] = None, difficulty: int = 2, use_examples: bool = True,
+                       ai_first: Optional[str] = None) -> dict:
+    """依教材出單選題，並用 validate_question 的規則逐題檢查；只有通過檢查的題目會留在題庫，沒過的列在 rejected（附原因）。
+    教材二選一：unit_ids（課本單元，從 library 的 list_curriculum 拿；會帶出版社試卷當命題範例），
+    或 material_id＋range（老師上傳的教材，range 必填：課次、課名或觀念，只把那部分教材交給 AI）。
+    題目會存進題庫（智能出題頁看得到）。要出有題組、填充、計算的整份考卷用 generate_exam。
+    ai_first：先用哪個 AI（gemini／cloudflare；不填或 auto 照後端設定），另一個當備用。"""
     with guard.check(ctx) as actor:
-        if not range.strip():
-            raise fail(INVALID_PARAMS, "range 必填", "先用 library 的 list_lessons 看有哪幾課，例如填「第3課」或「論語選」")
         if not 1 <= count <= 20:
             raise fail(INVALID_PARAMS, "count 要在 1 到 20 之間")
-        scope = _scope(material_id, range)
+        if unit_ids:
+            units, scope, examples = _unit_scope(unit_ids, use_examples)
+            req = ExamGenerateReq(subject=subject or CORE_FOR_PROMPT.get(units[0]["subject"], units[0]["subject"]),
+                                  grade=grade or units[0]["grade"], topic="、".join(u["label"] for u in units),
+                                  questionCount=count, documentContext=scope, difficultyLevel=difficulty,
+                                  questionTypes=[{"type": "single", "count": count}], styleExamples=examples or None,
+                                  contextLimit=CONTEXT_LIMIT, aiFirst=ai_first)
+        else:
+            if not material_id or not range.strip():
+                raise fail(INVALID_PARAMS, "請給 unit_ids（課本單元），或 material_id＋range（上傳的教材）",
+                           "課本單元用 library 的 list_curriculum；上傳的教材先用 list_lessons 看有哪幾課，例如填「第3課」")
+            scope = _scope(material_id, range)
         with db_session() as db:
-            m = load_material(db, material_id, actor.id)  # 只能用自己的教材出題
-            req = ExamGenerateReq(subject=subject or m.subject, grade=grade or m.grade, topic=range, questionCount=count,
-                                  documentContext=m.content, materialRange=range, difficultyLevel=difficulty,
-                                  questionTypes=[{"type": "single", "count": count}])
+            if not unit_ids:
+                m = load_material(db, material_id, actor.id)  # 只能用自己的教材出題
+                req = ExamGenerateReq(subject=subject or m.subject, grade=grade or m.grade, topic=range, questionCount=count,
+                                      documentContext=m.content, materialRange=range, difficultyLevel=difficulty,
+                                      questionTypes=[{"type": "single", "count": count}], aiFirst=ai_first)
             skipped: List[dict] = []
             exam_svc = ExamService()   # 每次出題各自一份，多位老師同時出題時不會互相干擾
             exam_svc.teacher_id = actor.id
@@ -351,6 +371,122 @@ def generate_questions(material_id: str, range: str, ctx: Context, count: int = 
     rejected += [{"id": None, "stem": x["stem"], "reasons": [x["reason"]]} for x in skipped]
     return {"questions": kept, "passed": len(kept), "failed": len(rejected), "rejected": rejected,
             **meta("questions", scope_chars=len(scope), model=exam_svc.ai.provider, saved_only_valid=True)}
+
+
+# ======================================================================
+# generate_exam：智能出題頁的整份考卷，全程走 MCP
+#   1. Retrieval：課本單元（unit_ids）→ 用 library 的資料層讀課本內容；或老師上傳／貼上的教材（document_context）
+#   2. 命題範例：同一個單元的出版社試卷題目（few-shot），只學風格
+#   3. 生成＋System 2 檢查：ExamService 分批出題，重複題、格式不合、照抄範例都重出；驗算對不上標成未通過
+#   4. 進度：MCP progress notification（client 帶 _meta.progressToken 才會送）
+#   5. 取消：client 中斷連線 → 這裡收到取消 → 叫出題的執行緒停下來，這次已存的題目全部刪掉
+# 對應課程（PPT）：【第 12 週 P3】RAG；【第 10 週 P34】串流與漸進式結果；【第 6 週 P6】韌性；【期末 System 2】
+# ======================================================================
+CORE_FOR_PROMPT = {"自然": "自然科學"}   # 出題頁的段考範本、提示詞用「自然科學」
+EXAMPLES_PER_EXAM = 6
+
+
+def _unit_scope(unit_ids: List[str], use_examples: bool) -> tuple[list[dict], str, List[str]]:
+    """課本單元 → (單元清單, 合併後的課本內容, 命題範例)。會下載，所以在背景執行緒跑。"""
+    from curriculum import store as curriculum
+    from curriculum.drive import DriveError
+
+    units = []
+    for uid in dict.fromkeys(u.strip() for u in unit_ids if u and u.strip()):
+        unit = curriculum.find_unit(uid)
+        if not unit:
+            raise fail(NOT_FOUND, f"找不到課本單元 {uid}", "先用 library 的 list_curriculum 取得 unit_id")
+        units.append(unit)
+    if len({(u["subject"], u["grade"]) for u in units}) > 1:
+        raise fail(INVALID_PARAMS, "一次只能選同一科、同一個年級的單元")
+    texts, examples = [], []
+    per_unit = max(1, -(-EXAMPLES_PER_EXAM // len(units)))
+    with db_session() as db:
+        for u in units:
+            try:
+                texts.append(f"【{u['label']}】\n{curriculum.unit_text(db, u)}")
+            except DriveError as e:
+                raise fail(SOURCE_UNAVAILABLE, f"「{u['label']}」的課本下載失敗：{e}", "稍後再試一次")
+            if use_examples:
+                examples += [example_prompt_text(q) for q in curriculum.exam_examples(db, u, per_unit)]
+    return units, "\n\n".join(texts), examples[:EXAMPLES_PER_EXAM]
+
+
+def example_prompt_text(q: dict) -> str:
+    """給 AI 看的範例：拿掉答案括號和題號，前面標大題（選擇題、填充題…）。"""
+    text = re.sub(r"^\s*[(（]\s*[A-EＡ-Ｅa-e]?\s*[)）]\s*", "", q["text"])
+    text = re.sub(r"^\d{1,2}\s*[.．、]\s*", "", text)
+    return (f"（{q['section']}）" if q.get("section") else "") + text
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False)
+async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids: Optional[List[str]] = None,
+                        document_context: Optional[str] = None, material_range: str = "",
+                        subject: Optional[str] = None, grade: Optional[str] = None, topic: Optional[str] = None,
+                        bloom_target: Optional[str] = None, use_examples: bool = True,
+                        ai_first: Optional[str] = None) -> dict:
+    """依試卷結構（sections：每個大題的題型、題數或題組）出一整份考卷，存進題庫。
+    教材來源三選一：unit_ids（課本單元，從 library 的 list_curriculum 拿，可以選好幾課）、
+    document_context（老師上傳或貼上的教材文字，可再用 material_range 指定範圍）、都不給（只依科目和主題出題）。
+    use_examples 為 true 時，會拿同一單元的出版社試卷題目當命題範例（只學風格；照抄的題目會被擋下重出）。
+    ai_first：先用哪個 AI（gemini／cloudflare；不填或 auto 照後端設定），另一個當備用。
+    出題要幾分鐘：有帶 _meta.progressToken 會用 progress notification 回報第幾題。"""
+    with guard.check(ctx) as actor:
+        total = sum(sum(s.groupSizes or []) if s.kind == "group" else max(0, s.count) for s in sections)
+        if total <= 0:
+            raise fail(INVALID_PARAMS, "請至少設定一種題型的題數")
+        if total > MAX_QUESTIONS:
+            raise fail(INVALID_PARAMS, f"單次最多出 {MAX_QUESTIONS} 題（目前 {total} 題）", "減少題數，或分兩次出題")
+        units, examples, context_text = [], [], document_context or ""
+        if unit_ids:
+            await ctx.report_progress(0, total, "讀取課本內容…")
+            units, context_text, examples = await anyio.to_thread.run_sync(_unit_scope, unit_ids, use_examples)
+            material_range = ""
+        first = units[0] if units else {}
+        subj = subject or CORE_FOR_PROMPT.get(first.get("subject"), first.get("subject"))
+        if not subj:
+            raise fail(INVALID_PARAMS, "請指定科目（subject），或選課本單元", "例如 subject=數學")
+        req = ExamGenerateReq(
+            subject=subj, grade=grade or first.get("grade") or "", topic=topic or "、".join(u["label"] for u in units) or subj,
+            questionCount=total, documentContext=context_text or None, materialRange=material_range or None,
+            bloomTarget=bloom_target or None, sections=sections, styleExamples=examples or None,
+            contextLimit=CONTEXT_LIMIT if units else None, aiFirst=ai_first)
+
+        cancel = threading.Event()
+        outcome: dict = {}
+
+        def work():
+            def on_event(kind: str, data: dict):
+                if kind != "progress":
+                    outcome[kind] = data
+                    return
+                try:   # 從背景執行緒回到 MCP 的事件迴圈送進度（client 斷線後送不出去也沒關係）
+                    anyio.from_thread.run(ctx.report_progress, data["current"], data["total"],
+                                          f"出題中（第 {data['current']}／{data['total']} 題）")
+                except Exception:
+                    pass
+            svc = ExamService()           # 每次出題各自一份，多位老師同時出題不會互相干擾
+            svc.teacher_id = actor.id
+            with db_session() as db:
+                svc.generate_with_progress(req, on_event, db, cancel)
+            outcome["provider"] = svc.ai.provider
+
+        try:
+            await anyio.to_thread.run_sync(work, abandon_on_cancel=True)
+        except anyio.get_cancelled_exc_class():
+            cancel.set()   # client 斷線（老師按取消、關分頁）：出題執行緒做完手上這批就停，已存的題目會刪掉
+            raise
+        if "error" in outcome:
+            raise fail(AI_FAILED, outcome["error"].get("message") or "出題失敗，請稍後再試。", "稍後再試一次，或減少題數")
+        if "done" not in outcome:
+            raise fail(CANCELLED, "已取消出題")
+        done = outcome["done"]
+    return {"saved": done.get("saved", 0), "total": total, "skipped": done.get("skipped") or [],
+            "flagged": done.get("flagged") or [], "examples_used": len(examples),
+            "units": [{"unit_id": u["unit_id"], "label": u["label"]} for u in units],
+            **meta("questions", model=outcome.get("provider"), scope_chars=len(context_text),
+                   retrieval="curriculum" if units else ("document" if context_text else "none"),
+                   style_examples=len(examples), checked_by="program")}
 
 
 # ---------- 驗證代理（Auditor Agent）：和出題的 AI 分開的角色，只負責獨立解題、審題 ----------
