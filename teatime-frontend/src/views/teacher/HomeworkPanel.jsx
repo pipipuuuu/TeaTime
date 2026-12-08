@@ -11,6 +11,7 @@ import { callTool } from '../../mcp/client.js';
 import { MaterialService } from '../../../services/api.js';
 import { Btn, ErrorBox, fmtDate, fmtTime } from './ui.jsx';
 import { generateQuestions, generatePlans, MismatchError, strictChecks } from '../../homework/ai.js';
+import AiFirstPicker from '../../AiFirstPicker.jsx';
 import { checkQuestions, answerText, SIMPLIFIED } from '../../homework/prompts.js';
 import { useAssignments, saveAssignment, deleteAssignment, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { deleteDraft, questionMaterial, rangeLabel, rangeText, rangeUsable } from '../../homework/drafts.js';
@@ -335,11 +336,14 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
 
             <Section n={4} title="題目" done={qs.length > 0 && !checks.blocks.length && !checks.pending?.length} hint={qs.length ? `共 ${qs.length} 題，可以直接修改` : ''}>
                 {!qs.length ? (
+                    <div className="space-y-3">
+                    <AiFirstPicker disabled={!!busy} />
                     <div className="flex flex-wrap items-center gap-3">
                         <Btn onClick={makeQuestions} disabled={!!busy || !mat || !focus.trim()}><Sparkles className="w-4 h-4" />AI 依教材出題</Btn>
                         {!busy && (!mat || !focus.trim()) && (
                             <span className="text-xs font-sans text-[#B3B0A6]">{!mat ? '要先在第 1 步準備教材' : '要先在第 2 步寫今天的教學重點'}</span>
                         )}
+                    </div>
                     </div>
                 ) : (
                     <div className="space-y-3">

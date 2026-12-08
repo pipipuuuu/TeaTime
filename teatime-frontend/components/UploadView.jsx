@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { ExamService, MaterialService } from '../services/api.js';
 import { friendlyError } from '../src/errors.js';
+import AiFirstPicker from '../src/AiFirstPicker.jsx';
 
 const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會', '其他'];
 const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
@@ -912,6 +913,9 @@ export default function UploadView({ setCurrentView }) {
                             ))}
                         </div>
                     </div>
+
+                    {/* 先用哪個 AI（課後作業出題也共用這個設定） */}
+                    <AiFirstPicker />
                     </fieldset>
 
                     {/* 錯誤提示 */}

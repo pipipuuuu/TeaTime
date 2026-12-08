@@ -44,6 +44,7 @@ class ExamGenerateReq(BaseModel):
     bloomTarget: Optional[str] = None
     questionTypes: Optional[List[QuestionTypeEntry]] = None
     sections: Optional[List[ExamSectionEntry]] = None   # 試卷結構（出題頁的大題設定）
+    aiFirst: Optional[str] = None   # 先用哪個 AI：gemini／cloudflare；不填或 auto 照 .env 的 AI_PROVIDER
 
 
 class ExamUpdateReq(BaseModel):

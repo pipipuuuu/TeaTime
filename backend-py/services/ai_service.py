@@ -65,10 +65,10 @@ class AIService:
         self.last_error: Optional[str] = None
 
         # Gemini 金鑰可以有好幾把：GEMINI_API_KEY（原本那把）＋ GEMINI_API_KEYS（同學的，逗號或換行隔開）。
-        # 一把次數用完（429）就換下一把，全部用完才算 Gemini 沒額度。
+        # 一把次數用完（429）就換下一把，全部用完才算 Gemini 沒額度。每把都會去掉前後空白（Render 後台貼上常多空格）
         self.api_keys = gemini_keys()
         self.api_key = self.api_keys[0] if self.api_keys else ""
-        self.model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")   # 2.5-flash 新帳號已經不能用
+        self.model = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"   # 2.5-flash 新帳號已經不能用；變數清空也用預設
         if self.provider == "cloudflare":
             self.throttle_ms = int(os.getenv("WORKER_THROTTLE_MS", "0"))
             # Worker 單次回覆上限約 2048 tokens，一次只出幾題，避免題目被截斷
@@ -90,6 +90,17 @@ class AIService:
         self._throttles = {"cloudflare": int(os.getenv("WORKER_THROTTLE_MS", "0")),
                            "gemini": int(os.getenv("GEMINI_THROTTLE_MS", "7000")) // max(1, len(self.api_keys))}
         self.last_provider: Optional[str] = None  # 最近一次真的出題的是哪一個
+        self.chosen = False   # 老師這次有沒有自己選「先用哪個 AI」
+
+    def choose_first(self, name: Optional[str]) -> None:
+        """老師在出題畫面選的「先用哪個 AI」：gemini 或 cloudflare；auto／沒選就照 .env 的 AI_PROVIDER。
+        選的那個沒設定（例如 Render 沒有 GEMINI_API_KEY）就照舊；另一個還是當備用。"""
+        name = (name or "").strip().lower()
+        if name not in ("cloudflare", "gemini") or not self._has(name):
+            return
+        self.provider, self.chosen = name, True
+        self.batch_size = 3 if name == "cloudflare" else 10   # 和 __init__ 一樣：Worker 一次回覆的長度有限
+        self.throttle_ms = self._throttles[name]
 
     def _has(self, name: str) -> bool:
         return bool(self.worker_url) if name == "cloudflare" else bool(self.api_key)
