@@ -26,8 +26,9 @@ DEFAULT_WORKER_URL = "https://tutor.sapple0403.workers.dev"  # 和 AI 助教共�
 
 
 def gemini_keys() -> list:
-    """所有 Gemini 金鑰（去掉重複和空白），原本的 GEMINI_API_KEY 排第一。"""
-    raw = [os.getenv("GEMINI_API_KEY", "")] + os.getenv("GEMINI_API_KEYS", "").replace("\n", ",").split(",")
+    """所有 Gemini 金鑰（去掉重複和空白），GEMINI_API_KEY 的排前面。
+    GEMINI_API_KEY 和 GEMINI_API_KEYS 都可以用逗號（或換行）放好幾把，填在哪一個都行。"""
+    raw = (os.getenv("GEMINI_API_KEY", "") + "," + os.getenv("GEMINI_API_KEYS", "")).replace("\n", ",").split(",")
     keys = []
     for k in (x.strip() for x in raw):
         if k and k not in keys:
