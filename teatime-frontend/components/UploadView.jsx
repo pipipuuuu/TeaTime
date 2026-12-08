@@ -220,6 +220,7 @@ export default function UploadView({ setCurrentView }) {
         }
         try {
             const full = await MaterialService.getMaterialContent(mat.id);
+            if (!full.content?.trim() && full.textError) throw new Error(full.textError); // 例如超過 20 MB
             // 教材庫的科目叫「自然」，出題頁的範本叫「自然科學」
             const subj = full.subject === '自然' ? '自然科學' : full.subject;
             setSelectedMaterial(mat);
