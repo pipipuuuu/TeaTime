@@ -88,9 +88,6 @@ function MaterialCard({ mat, onDelete, expanded, onToggle, onChange, onAttach })
                 {mat.fileSize && (
                     <span className="px-2 py-0.5 rounded-full bg-[#F4F4F1] text-[#B3B0A6]">{formatSize(mat.fileSize)}</span>
                 )}
-                {mat.contentLength > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-[#F4F4F1] text-[#B3B0A6]">{mat.contentLength.toLocaleString()} 字</span>
-                )}
                 {mat.createdAt && (
                     <span className="px-2 py-0.5 rounded-full bg-[#F4F4F1] text-[#B3B0A6]">{formatDate(mat.createdAt)}</span>
                 )}
@@ -111,7 +108,39 @@ function MaterialCard({ mat, onDelete, expanded, onToggle, onChange, onAttach })
                 </div>
             )}
 
-            {expanded && mat.source !== 'drive' && mat.contentPreview && (
+            {expanded && mat.source !== 'drive' && <OriginalPreview mat={mat} />}
+        </div>
+    );
+}
+
+// 上傳的教材：直接顯示原始檔（PDF 用瀏覽器內建的檢視器、圖片直接顯示）；沒有原始檔（Word、文字檔、舊教材）才顯示讀到的文字
+function OriginalPreview({ mat }) {
+    const [state, setState] = useState({ loading: true });
+    useEffect(() => {
+        let alive = true, url = null;
+        MaterialService.getMaterialFile(mat.id, mat)
+            .then(f => {
+                if (!alive) return;
+                if (!f) return setState({ none: true });
+                url = URL.createObjectURL(f.blob);
+                setState({ url, image: (f.mimeType || '').startsWith('image/') });
+            })
+            .catch(e => alive && setState({ error: friendlyError(e) }));
+        return () => { alive = false; if (url) URL.revokeObjectURL(url); };
+    }, [mat.id, mat.hasFile]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    if (state.loading) return <div className="flex items-center gap-2 text-xs text-[#B3B0A6] py-4 justify-center"><Loader className="w-4 h-4 animate-spin" />讀取原始檔…</div>;
+    if (state.url) return (
+        <div className="rounded-lg overflow-hidden border border-[#E8E6E1] bg-[#F4F4F1]">
+            {state.image
+                ? <img src={state.url} alt={mat.filename} className="w-full max-h-[70vh] object-contain" />
+                : <iframe title={`預覽：${mat.filename}`} src={state.url} className="w-full h-[70vh] border-0" />}
+        </div>
+    );
+    return (
+        <div className="space-y-1.5">
+            <p className="text-[11px] text-[#B3B0A6] font-sans">{state.error || '這份教材沒有原始檔可以顯示，下面是讀到的文字：'}</p>
+            {mat.contentPreview && (
                 <p className="text-xs text-[#5D5963] bg-[#F4F4F1] rounded-lg p-3 leading-relaxed whitespace-pre-wrap break-words">
                     {mat.contentPreview}{mat.contentLength > 200 ? '…' : ''}
                 </p>

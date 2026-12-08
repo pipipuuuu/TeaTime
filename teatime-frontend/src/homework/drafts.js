@@ -8,7 +8,8 @@
 //          【期末 System 2】出題後一樣跑 HomeworkPublish 的系統檢查，老師審過才發布
 // ======================================================================
 import { MaterialService } from '../../services/api.js';
-import { generateQuestions, generatePlans, MismatchError } from './ai.js';
+import { generateQuestions, generatePlans, MismatchError, strictChecks } from './ai.js';
+import { coordinateQuestions } from './coordinator.js';
 import { friendlyError } from '../errors.js';
 
 const K_DRAFTS = 'teatime.homeworkDrafts';
@@ -21,7 +22,8 @@ const write = (all) => {
 };
 
 // 出題中途關掉頁面，草稿會一直停在 generating：超過 3 分鐘就當作中斷，讓老師自己按出題
-const STALE_MS = 3 * 60 * 1000;
+// （sys2 會多跑驗證和退回重出，最久要 3～4 分鐘，所以抓 6 分鐘）
+const STALE_MS = 6 * 60 * 1000;
 const fixStale = (d) => (d.status === 'generating' && Date.now() - d.createdAt > STALE_MS
     ? { ...d, status: 'error', error: '出題中斷（出題時頁面被關掉了），請打開後按「AI 依教材出題」' } : d);
 export const draftsOf = (studentId) => read().filter(d => d.studentId === studentId).map(fixStale).sort((a, b) => b.createdAt - a.createdAt);
@@ -61,9 +63,14 @@ export async function createDraftAfterClass({ studentId, studentName, sessionId,
         } catch { text = materialText || ''; } // 讀不到全文就用上課畫面上那份
         if (!text.trim()) throw new Error('這份教材讀不到文字（可能是掃描的圖片 PDF）');
         d.material = text;
-        const q = await generateQuestions({ subject, focus: d.focus, material: text });
+        // sys1：直接用 AI 的題目。sys2：交給協調器（出題 → MCP 驗證 → 沒過的退回重出），審查結果和每一輪紀錄一起存進草稿
+        const strict = await strictChecks();
+        const q = strict
+            ? await coordinateQuestions({ subject, focus: d.focus, material: text, materialId })
+            : await generateQuestions({ subject, focus: d.focus, material: text });
         const plans = await generatePlans({ subject, focus: d.focus, material: text, questions: q.questions });
-        saveDraft({ ...d, title: q.title, questions: q.questions, plans, status: 'ready' });
+        saveDraft({ ...d, title: q.title, questions: q.questions, plans, status: 'ready',
+            review: q.review || null, reviewLog: q.log || [] });
     } catch (e) {
         const msg = e instanceof MismatchError ? `教學重點和教材對不上：${friendlyError(e)}` : (friendlyError(e, '出題失敗'));
         saveDraft({ ...d, status: 'error', error: msg });

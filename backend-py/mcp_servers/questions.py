@@ -20,7 +20,10 @@ validate_question 針對 Verification Log 裡的缺陷各有一條規則：
   - 國文 Case 2「分批出題重複」：generate_questions 整批比對 → 「題目不重複」
 這些檢查都是程式做的，不靠 AI 自己判斷，所以 AI 說錯也擋得住。
 """
+import ast
 import re
+import unicodedata
+from fractions import Fraction
 from typing import List, Optional, Union
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -82,14 +85,113 @@ def _sentences(text: str) -> List[str]:
     return [s for s in re.split(r"[。；;！!？?\n]", text or "") if s.strip()]
 
 
-# 【System 2 驗證】一題選擇題的所有規則。每條規則都回傳 pass／level／detail，前端照著顯示紅黃綠
+# ---------- 計算題驗算（Verification Log：下課自動出題把 (−3)+(−2) 的答案標成 −7） ----------
+# AI 不會真的算，答案代號常常和選項對錯格，改 prompt 只能降低機率。
+# 題目問「計算…的值／等於多少」，而且題幹裡剛好有一個純數字算式時，由程式自己算，和 AI 標的答案比對。
+ASKS_VALUE = re.compile(r"計算|求|的值|等於|結果|多少|=")
+MATH_RUN = re.compile(r"[\d.\s+\-*/()]+")
+
+
+def _math_text(text: str) -> str:
+    t = unicodedata.normalize("NFKC", str(text or ""))  # 全形數字、＋、－、（）轉成半形
+    for a, b in (("−", "-"), ("–", "-"), ("—", "-"), ("×", "*"), ("÷", "/"), ("[", "("), ("]", ")"), ("{", "("), ("}", ")")):
+        t = t.replace(a, b)
+    return t
+
+
+def _eval_node(node) -> Fraction:
+    """只算四則運算（用分數算，不會有 0.1+0.2 的誤差）；其他語法一律不算。"""
+    if isinstance(node, ast.Expression):
+        return _eval_node(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        return Fraction(str(node.value))
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        v = _eval_node(node.operand)
+        return v if isinstance(node.op, ast.UAdd) else -v
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "abs"
+            and len(node.args) == 1 and not node.keywords):  # 絕對值 |x|
+        return abs(_eval_node(node.args[0]))
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+        a, b = _eval_node(node.left), _eval_node(node.right)
+        if isinstance(node.op, ast.Add):
+            return a + b
+        if isinstance(node.op, ast.Sub):
+            return a - b
+        if isinstance(node.op, ast.Mult):
+            return a * b
+        return a / b  # 除以 0 會丟 ZeroDivisionError，當作「算不出來」
+    raise ValueError("不是單純的四則運算")
+
+
+def arithmetic_value(stem: str) -> Optional[Fraction]:
+    """題幹裡唯一的純數字算式的值。沒有算式、有好幾個、或含未知數（2x+3）時回傳 None：不檢查，也不亂判。"""
+    text = _math_text(stem)
+    if not ASKS_VALUE.search(text):
+        return None
+    found = []
+    for m in MATH_RUN.finditer(text):
+        expr = m.group().strip()
+        if len(re.findall(r"\d+(?:\.\d+)?", expr)) < 2 or not re.search(r"\d\s*\)*\s*[-+*/]\s*\(*\s*[-+]?\s*\d", expr):
+            continue
+        before, after = text[:m.start()].rstrip()[-1:], text[m.end():].lstrip()[:1]
+        if re.match(r"[A-Za-z]", before) or re.match(r"[A-Za-z]", after):
+            return None
+        try:
+            found.append(_eval_node(ast.parse(expr, mode="eval")))
+        except (SyntaxError, ValueError, ZeroDivisionError, TypeError):
+            continue
+    return found[0] if len(found) == 1 else None
+
+
+def number_value(text: str) -> Optional[Fraction]:
+    """選項或填充答案是不是一個數字（-5、2.5、3/4、x=3），是就回傳數值，不是就回傳 None。"""
+    t = _math_text(OPTION_PREFIX.sub("", str(text or ""))).replace(" ", "")
+    t = re.sub(r"^[A-Za-z]=", "", t)
+    if not re.fullmatch(r"[-+]?\d+(\.\d+)?(/\d+)?", t):
+        return None
+    try:
+        return Fraction(t)
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
+def option_value(text: str) -> Optional[Fraction]:
+    """選項的數值：數字（-5），或純數字算式（－(3＋2)、｜2－(－5)｜）。不是就回傳 None。"""
+    n = number_value(text)
+    if n is not None:
+        return n
+    t = _math_text(OPTION_PREFIX.sub("", str(text or ""))).strip()
+    t = re.sub(r"\|([^|]+)\|", r"abs(\1)", t)
+    if not re.search(r"\d", t) or not re.fullmatch(r"(abs|[\d.\s+\-*/()])+", t):
+        return None
+    try:
+        return _eval_node(ast.parse(t, mode="eval"))
+    except (SyntaxError, ValueError, ZeroDivisionError, TypeError):
+        return None
+
+
+def _show(v: Fraction) -> str:
+    return str(v.numerator) if v.denominator == 1 else f"{v.numerator}/{v.denominator}"
+
+
+# 【System 2 驗證】一題的所有規則（選擇題、填充題）。每條規則都回傳 pass／level／detail，前端照著顯示紅黃綠
 def check_question(stem: str, options: List[str], answer: Union[str, List[str]], explanation: str = "",
-                   q_type: str = "single", scope_text: str = "") -> dict:
-    """程式檢查一題選擇題。回傳 checks（每條規則的結果）和 valid（沒有 error 就算通過）。"""
+                   q_type: str = "single", scope_text: str = "", accept: Optional[List[str]] = None) -> dict:
+    """程式檢查一題。回傳 checks（每條規則的結果）和 valid（沒有 error 就算通過）。
+    q_type：single／multiple 是選擇題（answer 填字母）；fill 是填充題（可接受的答案放 accept）。"""
     checks = []
 
     def add(rule, ok, level="error", detail=""):
         checks.append({"rule": rule, "pass": ok, "level": "ok" if ok else level, "detail": detail})
+
+    value = arithmetic_value(stem)
+    if q_type == "fill":
+        accept = [str(a) for a in (accept or []) if str(a).strip()]
+        add("填充題有可接受的答案", bool(accept), detail="" if accept else "沒有填可接受的答案")
+        if value is not None and accept:
+            wrong = [a for a in accept if (n := number_value(a)) is not None and n != value]
+            add("計算題答案正確", not wrong, detail=f"程式算出 {_show(value)}，但答案寫 {'、'.join(wrong)}" if wrong else "")
+        return {"valid": not any(c["level"] == "error" for c in checks), "checks": checks}
 
     cores = [_flat(_core(o)) for o in options]
     dup = {c for c in cores if c and cores.count(c) > 1}
@@ -104,11 +206,24 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
 
     marked = {valid_letters.index(l) for l in letters if l in valid_letters}
     answer_cores = [cores[i] for i in marked if cores[i]]
+
+    nums = [option_value(o) for o in options]  # 每個選項的數值（數字或純數字算式），不是就 None
+    if value is not None:
+        right = [LETTERS[i] for i, n in enumerate(nums) if n == value]
+        given = [nums[i] for i in marked]
+        if marked and all(n is not None for n in given):
+            ok = all(n == value for n in given)
+            add("計算題答案正確", ok, detail="" if ok else
+                f"程式算出 {_show(value)}，但答案標 {'、'.join(LETTERS[i] for i in sorted(marked))}"
+                f"（{'、'.join(_show(n) for n in given)}）" + (f"，正確的是 {'、'.join(right)}" if right else "，而且四個選項都不是正確答案"))
     affirmed, mentioned = [], []
     stem_flat = _flat(stem)
     for i, c in enumerate(cores):
         # 題目本身就出現的詞（例如算式裡的數字）是已知條件，解析提到它不代表它是答案
         if i in marked or len(c) < 2 or _mentions(stem_flat, c):
+            continue
+        # 選項是算式時比數值：「3+2」只是答案「−(3+2)」字串的一部分，值不同就不算被肯定（值相同交給下面的「算式選項」規則）
+        if nums[i] is not None and any(nums[j] is not None for j in marked):
             continue
         for s in _sentences(explanation):
             if _mentions(_flat(s), c):
@@ -124,6 +239,12 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
             "解析提到未標示的選項：" + "、".join(f"{l}「{c}」" for l, c, _ in affirmed) + "，請確認是不是也算對")
     else:
         add("解析沒有肯定未標示的選項", True)
+
+    # 選項都是數字或算式時：值和答案一樣的未標示選項＝答案不只一個（例如 −5 和 −(3+2) 同時出現）
+    if marked and all(nums[j] is not None for j in marked):
+        same = [LETTERS[i] for i, n in enumerate(nums) if i not in marked and n is not None and n in {nums[j] for j in marked}]
+        add("沒有和答案等值的其他選項", not same,
+            detail=f"選項 {'、'.join(same)} 的值和答案一樣，答案不只一個" if same else "")
 
     if scope_text:
         flat = re.sub(r"\s", "", scope_text)
@@ -230,6 +351,117 @@ def generate_questions(material_id: str, range: str, ctx: Context, count: int = 
     rejected += [{"id": None, "stem": x["stem"], "reasons": [x["reason"]]} for x in skipped]
     return {"questions": kept, "passed": len(kept), "failed": len(rejected), "rejected": rejected,
             **meta("questions", scope_chars=len(scope), model=exam_svc.ai.provider, saved_only_valid=True)}
+
+
+# ---------- 驗證代理（Auditor Agent）：和出題的 AI 分開的角色，只負責獨立解題、審題 ----------
+# 程式規則只擋得住「算得出來」的錯；觀念題（例如 A「加法交換律和結合律」和 D「交換律和結合律」意思一樣，答案不只一個）
+# 要另一個 AI 看。它看不到出題者的答案，先自己解，再由程式比對兩邊答案是否一致。
+AUDITOR_SYSTEM = ("你是台灣國中{subject}老師，負責審查同事出的課後練習題。你看不到出題者的答案。"
+                  "請只根據題目本身，獨立、仔細地解出每一題：先在 work 寫出簡短的計算或判斷過程，"
+                  "再在 answer 寫出答案（選擇題只寫正確選項的字母 A/B/C/D；填充題寫最終答案）。"
+                  "另外替每一題審題：題目真的有錯才在 issue 寫出問題（例如不只一個選項正確、兩個選項意思相同、"
+                  "沒有正確選項、條件不足或互相矛盾），沒有問題就寫空字串。只挑真正的錯誤，不要挑寫作風格或難易度。")
+AUDITOR_SCHEMA = {"type": "object", "required": ["results"], "properties": {"results": {"type": "array", "items": {
+    "type": "object", "required": ["work", "answer", "issue"],
+    "properties": {"work": {"type": "string"}, "answer": {"type": "string"}, "issue": {"type": "string"}}}}}}
+
+
+def audit_with_agent(subject: str, items: List[dict]) -> tuple:
+    """請驗證代理獨立解出每一題。items 是 {stem, options}。
+    回傳 (每題的 {work, answer, issue}, "")；AI 沒回應時回傳 (None, 原因)，原因會顯示給老師看。"""
+    import json
+    import logging
+    from services.ai_service import AIService, friendly_ai_error
+    lines = []
+    for k, it in enumerate(items, 1):
+        lines.append(f"第 {k} 題：{it['stem']}" + ("\n" + "\n".join(it["options"]) if it["options"] else "（填充題）"))
+    user = f"請解出並審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n" + "\n\n".join(lines)
+    ai = AIService()
+    try:
+        raw = ai._complete(AUDITOR_SYSTEM.format(subject=subject or ""), user, AUDITOR_SCHEMA,
+                           max_tokens=2048, temperature=0.1, timeout=120)
+    except Exception as e:  # 連不上、逾時
+        raw, ai.last_error = None, str(e)
+    if not raw:
+        reason = friendly_ai_error(ai.last_error)
+        logging.getLogger(__name__).warning("驗證代理沒有回應：%s", ai.last_error)
+        return None, reason
+    try:
+        res = json.loads(AIService._pick_json(raw))["results"]
+    except (ValueError, KeyError, TypeError):
+        return None, "驗證代理回傳的格式不對"
+    if not isinstance(res, list) or len(res) != len(items):
+        return None, f"驗證代理回了 {len(res) if isinstance(res, list) else '?'} 題，題目有 {len(items)} 題"
+    return res, ""
+
+
+def _same_fill(got: str, accept: List[str]) -> bool:
+    n = number_value(got)
+    if n is not None and any(number_value(a) == n for a in accept):
+        return True
+    return _flat(_math_text(got)).lower() in {_flat(_math_text(a)).lower() for a in accept}
+
+
+# 【System 2 多代理驗證】出題代理（AI）→ 驗證工具（程式規則）＋ 驗證代理（另一個 AI 獨立解題）→ 協調器決定退回或放行
+@guard.tool(mcp, roles=TEACHER)
+def review_questions(questions: List[dict], ctx: Context, subject: str = "", material_id: Optional[str] = None,
+                     use_agent: bool = True) -> dict:
+    """System 2 審查一整份練習題（下課自動出題、發布作業用）。每題先跑程式規則（含計算題驗算、題目不重複），
+    再請驗證代理（另一個 AI，看不到答案）獨立解題，答案對不上就標成 error。
+    questions 每題：{type: "choice"|"fill", q, options（選擇題 4 個）, answer（選擇題正確選項的編號 0–3）, accept（填充題可接受的答案）, explain}。
+    回傳 results（每題的 valid 和 checks）、passed、failed。"""
+    with guard.check(ctx):
+        if not questions:
+            raise fail(INVALID_PARAMS, "questions 不能是空的")
+        if len(questions) > 20:
+            raise fail(INVALID_PARAMS, "一次最多審查 20 題")
+        scope = _scope(material_id, "") if material_id else ""
+        items = []
+        for q in questions:
+            fill = q.get("type") == "fill"
+            opts = [str(o) for o in (q.get("options") or [])]
+            idx = q.get("answer")
+            letter = LETTERS[idx] if isinstance(idx, int) and 0 <= idx < len(opts) else ""
+            stem = str(q.get("q") or "")
+            v = check_question(stem, opts, letter, str(q.get("explain") or ""), "fill" if fill else "single", scope,
+                               accept=q.get("accept") or [])
+            items.append({"stem": stem, "options": [] if fill else opts, "letter": letter, "fill": fill,
+                          "accept": [str(a) for a in (q.get("accept") or [])], "validation": v})
+        mark_duplicates(items)
+
+        verdicts, agent_error = audit_with_agent(subject, items) if use_agent else (None, "")
+        for it, r in zip(items, verdicts or [None] * len(items)):
+            if r is None:
+                continue
+            checks = it["validation"]["checks"]
+            got = str(r.get("answer") or "").strip()
+            program_checked = any(c["rule"] == "計算題答案正確" for c in checks)  # 程式算得出來的，以程式為準
+            if got and not program_checked:
+                if it["fill"]:
+                    ok, shown = _same_fill(got, it["accept"]), "、".join(it["accept"])
+                else:
+                    # 只認單獨的大寫字母（「B」「選 B」）；答案裡的 a、b 可能是算式的未知數，不能當成選項
+                    m = re.search(r"(?<![A-Za-z])([A-E])(?![A-Za-z])", got)
+                    if m:
+                        got = m.group(1)
+                    else:  # 代理寫了選項內容而不是字母：用內容對回選項
+                        hit = [LETTERS[k] for k, o in enumerate(it["options"]) if _flat(_core(o)) == _flat(_core(got))]
+                        got = hit[0] if len(hit) == 1 else ""
+                    ok, shown = (not got or got == it["letter"]), it["letter"]
+                checks.append({"rule": "驗證代理獨立解題一致", "pass": ok, "level": "ok" if ok else "error",
+                               "detail": "" if ok else f"驗證代理獨立解出 {got}，和標示的答案 {shown} 不一致"})
+            if not ExamService._no_issue(r.get("issue")):
+                checks.append({"rule": "驗證代理審題", "pass": False, "level": "warning",
+                               "detail": str(r.get("issue")).strip()[:120]})
+            it["agent"] = {"answer": got, "work": str(r.get("work") or "")[:300]}
+            it["validation"]["valid"] = not any(c["level"] == "error" for c in checks)
+
+    results = [{"index": i, "valid": it["validation"]["valid"], "checks": it["validation"]["checks"],
+                "agent": it.get("agent")} for i, it in enumerate(items)]
+    failed = sum(not r["valid"] for r in results)
+    return {"results": results, "passed": len(results) - failed, "failed": failed,
+            "agent": {"ran": verdicts is not None, "requested": use_agent, "error": agent_error},
+            **meta("questions", checked_by="program+agent" if verdicts is not None else "program")}
 
 
 def _weak_topics(db, student_id: str, subjects: Optional[List[str]]) -> List[str]:

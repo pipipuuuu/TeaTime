@@ -84,9 +84,14 @@ function checkQuestions(qs, SYS2) {
     } else if (!q.accept.length) blocks.push(`${n}（填充題）還沒填可接受的答案。`);
     if (SIMPLIFIED.test(q.q + q.options.join("") + q.explain)) warns.push(`${n}可能有簡體字，請檢查。`);
   });
+  // 題目裡的數字（帶正負號）。兩題都是算式時只比數字：計算題格式都一樣（「計算 (…)+(…) 的值」），
+  // 用字幾乎相同，只比用字會把每一題都當成重複（和後端 validation_service.similar_stem 同一條規則）
+  const nums = t => (String(t).replace(/[－−]/g, "-").replace(/\s/g, "").match(/(?:(?<=\()-)?\d+(?:\.\d+)?/g) || []).sort().join(",");
   for (let i = 0; i < qs.length; i++) for (let j = i + 1; j < qs.length; j++) {
     const a = words(qs[i].q), b = words(qs[j].q);
-    const same = [...a].filter(w => b.has(w)).length / Math.max(1, Math.max(a.size, b.size));
+    const na = nums(qs[i].q), nb = nums(qs[j].q);
+    const bothMath = na.split(",").length >= 2 && nb.split(",").length >= 2;
+    const same = bothMath ? (na === nb ? 1 : 0) : [...a].filter(w => b.has(w)).length / Math.max(1, Math.max(a.size, b.size));
     if (same > 0.9) warns.push(`第 ${i + 1} 題和第 ${j + 1} 題幾乎一樣，建議換一題。`);
     else if (qs[i].type === "choice" && qs[j].type === "choice" && optKey(qs[i]) === optKey(qs[j])) warns.push(`第 ${i + 1} 題和第 ${j + 1} 題的四個選項完全相同，學生可能用刪去法猜出答案。`);
   }

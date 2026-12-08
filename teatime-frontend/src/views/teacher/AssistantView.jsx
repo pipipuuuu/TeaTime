@@ -11,7 +11,7 @@
 //   【第 11 週 P52】每個 Agent 只拿得到自己的工具（tool scoping）；【第 9 週 P52】攔截器；【第 5 週 P22】Elicitation（核准）
 //   【第 7 週 P7、第 12 週 P14】能力探索；【第 9 週 P36】稽核；【期末 System 2】驗證結果要讓使用者看得到
 // ======================================================================
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { Fragment, useRef, useState, useEffect, useCallback } from 'react';
 import { Send, Bot, Wrench, ScrollText, ListTree, CheckCircle2, XCircle, Zap, ShieldCheck, ShieldAlert, Brain, RefreshCw, GitBranch, UserCog, Pencil, Plus, X, Trash2 } from 'lucide-react';
 import { getActor, listCapabilities } from '../../mcp/client.js';
 import { MCP_SERVERS, PLANNED_TOOLS } from '../../mcp/catalog.js';
@@ -142,7 +142,16 @@ function approvalRequest(p) {
 // 對話紀錄存在這台瀏覽器（每位老師分開），換頁、重新整理、明天再打開都還在；按「清除對話」才會刪掉
 const chatKey = () => `teatime_assistant_chat_${getActor()?.id || 'guest'}`;
 const MAX_SAVED = 60;
-const GREETING = { role: 'assistant', greeting: true, text: '有其他想知道的，直接問我：查學生成效、看課表、排課、整理繳費、傳訊息給家長都可以。下面是常用問題，點了就會問，也可以按「編輯」改成你常問的。' };
+// 每天是新的一段對話：用「——— 12/08 (二) ———」隔開，今天那段最上面是助理主動整理的「今天要注意的事」
+const dayOf = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+const dayLabel = (ms) => { const d = new Date(ms); return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} (${'日一二三四五六'[d.getDay()]})`; };
+function DayDivider({ at }) {
+    return (
+        <div className="flex items-center gap-3 text-xs font-sans text-[#B3B0A6] py-1">
+            <span className="flex-1 border-t border-[#D9D6CF]" />{dayLabel(at)}<span className="flex-1 border-t border-[#D9D6CF]" />
+        </div>
+    );
+}
 function loadChat() {
     try {
         const saved = JSON.parse(localStorage.getItem(chatKey()));
@@ -152,8 +161,8 @@ function loadChat() {
 }
 
 function Chat({ onStartClass, onNavigate }) {
-    // 第一則是助理主動傳的「今天」（規則查的，不經過 LLM，每次打開都重新查）；第二則是打招呼；後面接著以前的對話
-    const [messages, setMessages] = useState(() => [{ role: 'assistant', brief: true }, GREETING, ...loadChat()]);
+    // 以前的對話（每則有 at＝時間）；今天那段最上面固定放「今天」訊息（規則查的，不經過 LLM，每次打開都重新查）
+    const [messages, setMessages] = useState(loadChat);
     const [input, setInput] = useState('');
     const [busy, setBusy] = useState(false);
     const [approval, setApproval] = useState(null);
@@ -162,15 +171,21 @@ function Chat({ onStartClass, onNavigate }) {
     useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
     // 回答完成才存（還在思考中的不存），只留最近 MAX_SAVED 則
     useEffect(() => {
-        const keep = messages.filter(m => !m.brief && !m.greeting && !m.pending).slice(-MAX_SAVED);
+        const keep = messages.filter(m => !m.pending).slice(-MAX_SAVED);
         try { localStorage.setItem(chatKey(), JSON.stringify(keep)); } catch { /* 存不了（無痕模式、空間滿）就算了 */ }
     }, [messages]);
     const clearChat = async () => {
         if (busy || !(await confirmDialog('要清除和 AI 助理的對話紀錄嗎？', { okText: '清除' }))) return;
         localStorage.removeItem(chatKey());
-        setMessages([{ role: 'assistant', brief: true }, GREETING]);
+        setMessages([]);
     };
-    const hasHistory = messages.some(m => !m.brief && !m.greeting);
+    const hasHistory = messages.length > 0;
+    // 每則訊息記下時間；舊紀錄沒有時間的，當成以前的
+    const add = (...ms) => setMessages(m => [...m, ...ms.map(x => ({ at: Date.now(), ...x }))]);
+    const today = dayOf(Date.now());
+    const isToday = (m) => !!m.at && dayOf(m.at) === today;
+    const past = messages.filter(m => !isToday(m));
+    const todays = messages.filter(isToday);
 
     const askApproval = (req) => new Promise(resolve => setApproval({ ...req, resolve }));
 
@@ -180,16 +195,17 @@ function Chat({ onStartClass, onNavigate }) {
         setInput('');
         // 「幫我排…課」：不讓 AI 猜，開排課單一次問清楚（不呼叫 LLM）
         if (isScheduleRequest(q)) {
-            setMessages(m => [...m, { role: 'user', text: q }, { role: 'assistant', id: Date.now(), scheduleQ: q, scheduleOpen: true,
+            add({ role: 'user', text: q }, { role: 'assistant', id: Date.now(), scheduleQ: q, scheduleOpen: true,
                 text: isWeeklyRequest(q)
                     ? '好，我先查您的行事曆，看這段期間哪些時段有事，再幫您挑固定的上課時間：'
-                    : '好，我先查您的行事曆（TeaTime 的課和 Google 日曆），再請您填排課資料：' }]);
+                    : '好，我先查您的行事曆（TeaTime 的課和 Google 日曆），再請您填排課資料：' });
             return;
         }
         setBusy(true);
-        const history = messages.filter(m => m.text && !m.error && !m.greeting).map(m => ({ role: m.role, content: m.text }));
+        // 每天是新的對話：只把今天的對話給 AI 當前後文
+        const history = todays.filter(m => m.text && !m.error).map(m => ({ role: m.role, content: m.text }));
         const turnId = Date.now();
-        setMessages(m => [...m, { role: 'user', text: q }, { role: 'assistant', id: turnId, text: '', pending: true }]);
+        add({ role: 'user', text: q }, { role: 'assistant', id: turnId, text: '', pending: true });
         const update = (patch) => setMessages(m => m.map(x => x.id === turnId ? { ...x, ...patch } : x));
 
         try {
@@ -212,36 +228,16 @@ function Chat({ onStartClass, onNavigate }) {
     return (
         <div className="flex-1 min-h-0 morandi-card flex flex-col">
             <div className="flex-1 overflow-auto p-4 space-y-4">
-                {messages.map((m, i) => m.brief ? (
-                    // 「今天」訊息自己分成好幾個對話框
-                    <TodayBrief key={i} onStartClass={onStartClass} onNavigate={onNavigate} />
-                ) : (
-                    <div key={i} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
-                        <div className={`max-w-[85%] ${m.role === 'user' ? 'bg-[#8299A8] text-white' : 'bg-[#F4F4F1] text-[#5D5963]'} rounded-2xl px-4 py-2.5`}>
-                            {m.steps?.length > 0 && <Trace steps={m.steps} />}
-                            {m.pending && !m.text ? <span className="text-sm font-sans text-[#B3B0A6]">思考中…</span> : (
-                                <div className={`text-sm font-sans whitespace-pre-wrap leading-relaxed ${m.error ? 'text-[#BA8781]' : ''}`}>{m.text}</div>
-                            )}
-                            {m.verification && <Verification checks={m.verification} />}
-                        </div>
-                        {m.scheduleOpen && (
-                            <div className="w-full mt-2">
-                                <ScheduleCard question={m.scheduleQ} onDone={(result, followup) => setMessages(ms => [
-                                    ...ms.map(x => (x.id === m.id ? { ...x, scheduleOpen: false } : x)),
-                                    { role: 'assistant', id: Date.now(), text: result || '好，這次先不排。', ...(followup && { followup }) },
-                                ])} />
-                            </div>
-                        )}
-                        {m.followup && !m.followup.done && (
-                            <div className="w-full mt-2">
-                                <ScheduleFollowup followup={m.followup} onDone={(result) => setMessages(ms => [
-                                    ...ms.map(x => (x.id === m.id ? { ...x, followup: { ...x.followup, done: true } } : x)),
-                                    ...(result ? [{ role: 'assistant', text: result }] : []),
-                                ])} />
-                            </div>
-                        )}
-                    </div>
+                {past.map((m, i) => (
+                    <Fragment key={'p' + i}>
+                        {m.at && (i === 0 || !past[i - 1].at || dayOf(past[i - 1].at) !== dayOf(m.at)) && <DayDivider at={m.at} />}
+                        {renderMsg(m, 'p' + i)}
+                    </Fragment>
                 ))}
+                <DayDivider at={Date.now()} />
+                {/* 今天一打開最上面：上課提醒和其他要注意的事（自己分成好幾個對話框） */}
+                <TodayBrief onStartClass={onStartClass} onNavigate={onNavigate} />
+                {todays.map((m, i) => renderMsg(m, 't' + i))}
                 <div ref={endRef} />
             </div>
             <div className="border-t border-[#E8E6E1] p-3">
@@ -259,6 +255,36 @@ function Chat({ onStartClass, onNavigate }) {
             />
         </div>
     );
+
+    function renderMsg(m, key) {
+        return (
+                    <div key={key} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
+                        <div className={`max-w-[85%] ${m.role === 'user' ? 'bg-[#8299A8] text-white' : 'bg-[#F4F4F1] text-[#5D5963]'} rounded-2xl px-4 py-2.5`}>
+                            {m.steps?.length > 0 && <Trace steps={m.steps} />}
+                            {m.pending && !m.text ? <span className="text-sm font-sans text-[#B3B0A6]">思考中…</span> : (
+                                <div className={`text-sm font-sans whitespace-pre-wrap leading-relaxed ${m.error ? 'text-[#BA8781]' : ''}`}>{m.text}</div>
+                            )}
+                            {m.verification && <Verification checks={m.verification} />}
+                        </div>
+                        {m.scheduleOpen && (
+                            <div className="w-full mt-2">
+                                <ScheduleCard question={m.scheduleQ} onDone={(result, followup) => setMessages(ms => [
+                                    ...ms.map(x => (x.id === m.id ? { ...x, scheduleOpen: false } : x)),
+                                    { role: 'assistant', id: Date.now(), at: Date.now(), text: result || '好，這次先不排。', ...(followup && { followup }) },
+                                ])} />
+                            </div>
+                        )}
+                        {m.followup && !m.followup.done && (
+                            <div className="w-full mt-2">
+                                <ScheduleFollowup followup={m.followup} onDone={(result) => setMessages(ms => [
+                                    ...ms.map(x => (x.id === m.id ? { ...x, followup: { ...x.followup, done: true } } : x)),
+                                    ...(result ? [{ role: 'assistant', at: Date.now(), text: result }] : []),
+                                ])} />
+                            </div>
+                        )}
+                    </div>
+        );
+    }
 }
 
 // 執行過程：後端 orchestrator 回傳的每一步

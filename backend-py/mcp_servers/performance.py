@@ -27,20 +27,37 @@ def attempts_of(db, student_id: str, subjects: Optional[list] = None, subject: O
 
 
 # 高階：把原始紀錄整理成摘要
-def summarize(rows) -> dict:
-    """平均、趨勢、最常錯的觀念。紀錄少時 confidence 較低（第 6 週 P25：把不確定性告訴使用者）。"""
+# 成績分兩種：上課的「隨堂測驗」（calendar 的 class-practice）和星星助教的「課後作業」（其他來源）
+def kind_of(a) -> str:
+    return "quiz" if a.source == "class-practice" else "homework"
+
+
+def _avg_trend(rows) -> dict:
     if not rows:
-        return {"average": None, "trend": "unknown", "weakTopics": [], "history": [], "confidence": 0.0, "sample_size": 0}
+        return {"average": None, "trend": "unknown", "count": 0}
     scores = [a.score for a in rows]
     first, last = scores[0], scores[-1]
-    trend = "up" if last - first >= 5 else "down" if first - last >= 5 else "flat"
+    return {"average": round(sum(scores) / len(scores)),
+            "trend": "up" if last - first >= 5 else "down" if first - last >= 5 else "flat",
+            "count": len(scores)}
+
+
+def summarize(rows) -> dict:
+    """平均、趨勢、最常錯的觀念。紀錄少時 confidence 較低（第 6 週 P25：把不確定性告訴使用者）。
+    byKind：隨堂測驗（quiz）和課後作業（homework）分開算的平均和趨勢。"""
+    by_kind = {k: _avg_trend([a for a in rows if kind_of(a) == k]) for k in ("quiz", "homework")}
+    if not rows:
+        return {"average": None, "trend": "unknown", "weakTopics": [], "history": [], "byKind": by_kind,
+                "confidence": 0.0, "sample_size": 0}
+    overall = _avg_trend(rows)
     counts = Counter(t for a in rows for t in (a.wrong_topics or []))
     return {
-        "average": round(sum(scores) / len(scores)),
-        "trend": trend,
+        "average": overall["average"],
+        "trend": overall["trend"],
+        "byKind": by_kind,
         "weakTopics": [{"topic": t, "count": c} for t, c in counts.most_common()],
         "history": [{"date": iso(a.taken_at), "subject": a.subject, "unit": a.unit, "score": a.score,
-                     "wrongTopics": a.wrong_topics or []} for a in rows],
+                     "kind": kind_of(a), "wrongTopics": a.wrong_topics or []} for a in rows],
         # 【第 6 週 P25】可信度：5 筆以上才算 1.0，筆數少時提醒老師資料不夠
         "confidence": round(min(1.0, len(rows) / 5), 2),
         "sample_size": len(rows),

@@ -5,7 +5,7 @@
 // 對應課程（PPT）：【期末 System 1 / System 2】AI 出的題目和教法，老師都可以先看、先改，才發布給學生（human-in-the-loop）
 // 下課自動產生的草稿（homework/drafts.js）也從這裡打開：題目、教法都先填好，老師只要檢查、設定開放時間再發布。
 // ======================================================================
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Upload, Loader, Sparkles, Plus, Trash2, CheckCircle2, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Send, Cloud } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { MaterialService } from '../../../services/api.js';
@@ -14,6 +14,7 @@ import { generateQuestions, generatePlans, MismatchError, strictChecks } from '.
 import { checkQuestions, answerText, SIMPLIFIED } from '../../homework/prompts.js';
 import { useAssignments, saveAssignment, deleteAssignment, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { deleteDraft } from '../../homework/drafts.js';
+import { coordinateQuestions, reviewQuestions, errorsOf, warningsOf } from '../../homework/coordinator.js';
 import { friendlyError } from '../../errors.js';
 import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
 import { guessSubjectFromName } from '../../subjects.js';
@@ -122,7 +123,42 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
     const [error, setError] = useState(null);
     const [strict, setStrict] = useState(false);
     useEffect(() => { strictChecks().then(setStrict); }, []);
-    const checks = useMemo(() => checkQuestions(qs, strict), [qs, strict]);
+    // 【System 2】MCP 審查結果（questions/review_questions）。記下審查當時每題的內容（sigs）：
+    // 老師改過的題目和驗證過的不一樣，按「AI 規劃教學方式」或「發布」時會自動重新驗證，沒通過就停下來（防護欄，不靠老師記得按）
+    const sig = (q) => JSON.stringify([q.type, q.q, q.options, q.answer, q.accept]);
+    const [review, setReview] = useState(() => (draft?.review ? { ...draft.review, sigs: (draft.questions || []).map(sig) } : null));
+    const baseChecks = useMemo(() => checkQuestions(qs, strict), [qs, strict]);
+    const combine = (list, rv) => {
+        if (!strict || !list.length) return { ...baseChecks, pending: [] };
+        const base = checkQuestions(list, strict);
+        const blocks = [...base.blocks], warns = [...base.warns], pending = [];
+        list.forEach((q, i) => {
+            const r = rv?.results?.[i];
+            if (!r || rv.sigs?.[i] !== sig(q)) { pending.push(i + 1); return; }
+            errorsOf(r).forEach(t => blocks.push(`第 ${i + 1} 題：${t}`));
+            warningsOf(r).forEach(t => warns.push(`第 ${i + 1} 題：${t}`));
+        });
+        return { blocks, warns, pending };
+    };
+    const checks = useMemo(() => combine(qs, review), [baseChecks, strict, qs, review]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    /** 有題目還沒驗證（新加的、老師改過的）就先自動跑一次 MCP 驗證，回傳最新的檢查結果 */
+    const ensureChecked = async () => {
+        if (!strict || !checks.pending.length) return checks;
+        setBusy('MCP 自動驗證修改過的題目（程式驗算＋驗證代理獨立解題），約 10 秒…');
+        const r = await reviewQuestions({ subject: mat?.subject || subject, materialId: mat?.materialId, questions: qs });
+        const rv = { ...r, sigs: qs.map(sig) };
+        setReview(rv);
+        return combine(qs, rv);
+    };
+
+    // 打開還沒驗證過的草稿（例如 sys1 時出的）：先自動驗證一次，讓老師在修改前就看到 AI 原本的錯
+    const autoChecked = useRef(false);
+    useEffect(() => {
+        if (!strict || autoChecked.current || !qs.length || review) return;
+        autoChecked.current = true;
+        ensureChecked().catch(e => setError({ message: `驗證失敗：${friendlyError(e)}` })).finally(() => setBusy(''));
+    }, [strict]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const ctx = () => ({ subject: mat?.subject || subject, focus: focus.trim(), material: mat?.text || '' });
     const retry = (n) => setBusy(b => b.replace(/（.*）$/, '') + `（AI 格式不對，重試第 ${n} 次）`);
@@ -133,6 +169,12 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
         if (!focus.trim()) return setError({ message: '請先寫今天的教學重點' });
         setBusy('AI 正在依教材出題，約 10～30 秒…');
         try {
+            if (strict) { // sys2：交給協調器（出題 → MCP 驗證 → 沒過的退回重出）
+                const r = await coordinateQuestions({ ...ctx(), materialId: mat?.materialId }, setBusy);
+                setQs(r.questions); setTitle(r.title); setPlans([]);
+                setReview({ ...r.review, sigs: r.questions.map(sig) });
+                return;
+            }
             const r = await generateQuestions(ctx(), retry);
             setQs(r.questions); setTitle(r.title); setPlans([]);
         } catch (e) {
@@ -143,7 +185,11 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
     };
     const makePlans = async () => {
         setError(null);
-        if (checks.blocks.length) return setError({ message: '題目還有問題，請先修正：' + checks.blocks.join(' ') });
+        try {
+            const c = await ensureChecked();
+            setBusy('');
+            if (c.blocks.length) return setError({ message: '題目還有問題，請先修正：' + c.blocks.join(' ') });
+        } catch (e) { setBusy(''); return setError({ message: `驗證失敗：${friendlyError(e)}` }); }
         setBusy('AI 正在規劃每一題的教學方式，約 10～30 秒…');
         try { setPlans(await generatePlans({ ...ctx(), questions: qs }, retry)); }
         catch (e) { setError({ message: `產生教學方式失敗：${friendlyError(e)}` }); }
@@ -163,7 +209,11 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
         if (plans.length !== qs.length) problems.push('還沒有產生教學方式。');
         const missing = plans.map((p, i) => (!p.remind || !p.guide || !p.check ? i + 1 : 0)).filter(Boolean);
         if (missing.length) problems.push(`第 ${missing.join('、')} 題的教學方式還有欄位沒填。`);
-        if (checks.blocks.length) problems.push(...checks.blocks);
+        let checked;
+        try { checked = await ensureChecked(); }
+        catch (e) { return setError({ message: `驗證失敗：${friendlyError(e)}` }); }
+        finally { setBusy(''); }
+        if (checked.blocks.length) problems.push(...checked.blocks);
         if (problems.length) return setError({ message: problems.join(' ') });
         const c = ctx();
         const a = {
@@ -244,7 +294,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                 </div>
             </Section>
 
-            <Section n={4} title="題目" done={qs.length > 0 && !checks.blocks.length} hint={qs.length ? `共 ${qs.length} 題，可以直接修改` : ''}>
+            <Section n={4} title="題目" done={qs.length > 0 && !checks.blocks.length && !checks.pending?.length} hint={qs.length ? `共 ${qs.length} 題，可以直接修改` : ''}>
                 {!qs.length ? (
                     <div className="flex flex-wrap items-center gap-3">
                         <Btn onClick={makeQuestions} disabled={!!busy || !mat || !focus.trim()}><Sparkles className="w-4 h-4" />AI 依教材出題</Btn>
@@ -259,6 +309,18 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                             <Btn variant="ghost" className="!py-1.5 text-xs" onClick={() => { setQs([...qs, emptyQuestion()]); setPlans([]); }}><Plus className="w-3.5 h-3.5" />加一題</Btn>
                             <Btn variant="ghost" className="!py-1.5 text-xs" disabled={!!busy} onClick={makeQuestions}><RefreshCw className="w-3.5 h-3.5" />重新出題</Btn>
                         </div>
+                        {strict && review && (
+                            <div className="text-xs font-sans text-[#8299A8]">
+                                MCP 驗證：{review.passed}／{review.results.length} 題通過
+                                {review.agent?.ran ? '（程式規則＋驗證代理）' : `（只跑了程式規則；驗證代理沒有執行：${review.agent?.error || 'AI 沒有回應'}）`}
+                                {draft?.reviewLog?.length > 1 && `・下課出題時退回重出 ${draft.reviewLog.length - 1} 輪`}
+                            </div>
+                        )}
+                        {strict && checks.pending.length > 0 && (
+                            <div className="text-xs font-sans text-[#8299A8]">
+                                第 {checks.pending.join('、')} 題修改過，按「AI 規劃教學方式」或「發布」時會自動重新驗證
+                            </div>
+                        )}
                         {[...checks.blocks, ...checks.warns].length > 0 && (
                             <div className="rounded-lg bg-[#E5D298]/25 px-3 py-2 text-xs font-sans text-[#9A6B2F] space-y-0.5">
                                 {[...checks.blocks, ...checks.warns].map((t, k) => <div key={k} className="flex gap-1"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />系統檢查：{t}</div>)}
