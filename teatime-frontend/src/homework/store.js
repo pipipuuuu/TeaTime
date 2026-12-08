@@ -7,6 +7,10 @@
 // ======================================================================
 import { useEffect, useState } from 'react';
 import { callTool } from '../mcp/client.js';
+import { cleanQuestion } from './prompts.js';
+
+// 舊作業的選項可能是「A. 問號」：讀進來時整理掉，畫面才不會出現「A. A. 問號」
+const tidy = (a) => (a && Array.isArray(a.questions) ? { ...a, questions: a.questions.map(cleanQuestion) } : a);
 
 export const ASSIGNMENTS_EVENT = 'teatime:assignments'; // 讀到新的資料時通知畫面重畫
 
@@ -19,7 +23,7 @@ export async function loadAssignments(studentId) {
     const ids = new Set(r.assignments.map(a => a.id));
     const keep = (a) => (studentId ? a.studentId !== studentId : false); // 只換掉這次讀的範圍
     cache = {
-        assignments: [...cache.assignments.filter(keep), ...r.assignments],
+        assignments: [...cache.assignments.filter(keep), ...r.assignments.map(tidy)],
         submissions: [...cache.submissions.filter(s => !ids.has(s.assignmentId) && cache.assignments.some(a => a.id === s.assignmentId && keep(a))),
                       ...r.submissions],
     };
@@ -35,9 +39,9 @@ export const submissionOf = (id) => submissions().find(s => s.assignmentId === i
 // 發布（或修改還沒開始的）作業：後端存成功才算數，失敗會丟錯讓頁面顯示
 export async function saveAssignment(a) {
     const r = await callTool('records', 'publish_assignment', { assignment: a });
-    cache = { ...cache, assignments: [...cache.assignments.filter(x => x.id !== a.id), r.assignment] };
+    cache = { ...cache, assignments: [...cache.assignments.filter(x => x.id !== a.id), tidy(r.assignment)] };
     changed();
-    return r.assignment;
+    return tidy(r.assignment);
 }
 export async function deleteAssignment(id) {
     await callTool('records', 'delete_assignment', { assignment_id: id });

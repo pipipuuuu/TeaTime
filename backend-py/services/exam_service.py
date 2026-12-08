@@ -19,10 +19,10 @@ from schemas import ExamGenerateReq, ExamUpdateReq, QuestionTypeEntry
 from services.ai_service import AIService, friendly_ai_error
 from services.errors import user_message
 from services.prompt_service import PromptService
-from services.validation_service import ValidationPipelineService, ValidationResult, similar_stem
+from services.validation_service import ValidationPipelineService, ValidationResult, copied_from, similar_stem
 from services.range_service import select_range
 from services.scan_service import ScanService
-from services.prompt_service import CONTEXT_LIMIT
+from services.prompt_service import CONTEXT_LIMIT, example_stem
 
 logger = logging.getLogger(__name__)
 
@@ -61,8 +61,19 @@ class ExamService:
             ctx = r.text if len(r.text) <= CONTEXT_LIMIT else self.scan._smart_extract(r.text, CONTEXT_LIMIT)
             logger.info("出題範圍：%s → %d 字（找不到：%s）", r.found, len(ctx), r.missing)
         else:
-            ctx = self.scan._smart_extract(doc)
+            ctx = self.scan._smart_extract(doc, req.contextLimit) if req.contextLimit else self.scan._smart_extract(doc)
         return req.model_copy(update={"documentContext": ctx})
+
+    # 【System 2】命題範例只能學風格：題幹和範例題幾乎一樣（文字很像，或數字全部一樣）就算照抄，重出
+    def _copied_example(self, exam: ExamEntity) -> Optional[str]:
+        """【System 2】命題範例只能學風格：題幹和範例幾乎一樣，或大段照抄（只換幾個字）都擋下來重出。
+        兩邊都先拿掉選項再比（範例是從 PDF 抽的文字，選項常和題幹黏在同一行）。"""
+        stem = example_stem(exam.stem_text or "")
+        for ex in self.prompt.style_examples:
+            src = example_stem(re.sub(r"^（[^）]{1,8}）", "", ex))   # 去掉「（選擇題）」這種大題標記
+            if stem and (similar_stem(stem, src) or copied_from(stem, src)):
+                return "和出版社的範例題幾乎一樣（範例只能參考風格，不能照抄）"
+        return None
 
     # ── 公開 API ─────────────────────────────────────────────────────────────
 
@@ -469,6 +480,7 @@ class ExamService:
     ):
         skipped = skipped if skipped is not None else []
         req = self._prepare_context(req)
+        self.prompt.style_examples = [e for e in (req.styleExamples or []) if e and e.strip()][:8]
         if req.sections and any(self._section_count(s) > 0 for s in req.sections):
             return self._do_generate_sections(req, results, callback, db, skipped)
         types = self._resolve_types(req)
@@ -500,7 +512,7 @@ class ExamService:
 
                     validation = self.validator.run_pipeline(ai_response, q_type)
                     exam = self._build_exam(req, ai_response, validation, q_type, type_entry.points, global_idx, total, batch_id)
-                    dup = self._duplicate_of(exam, results)
+                    dup = self._duplicate_of(exam, results) or ("範例" if self._copied_example(exam) else None)
                     if dup:
                         # 重出一題換掉；還是重複就不存，告訴老師少了幾題
                         logger.warning("第 %d 題和第 %d 題重複，重出一次", global_idx, dup)
@@ -508,9 +520,10 @@ class ExamService:
                         if not self._is_mock(again):
                             exam = self._build_exam(req, again, self.validator.run_pipeline(again, q_type),
                                                     q_type, type_entry.points, global_idx, total, batch_id)
-                            dup = self._duplicate_of(exam, results)
+                            dup = self._duplicate_of(exam, results) or ("範例" if self._copied_example(exam) else None)
                         if dup or self._is_mock(again):
-                            skipped.append({"order": global_idx, "stem": exam.stem_text, "reason": f"和第 {dup or '前面'} 題重複，重出一次還是重複，沒有存"})
+                            why = "和出版社的範例題太像（只能參考風格）" if dup == "範例" else f"和第 {dup or '前面'} 題重複"
+                            skipped.append({"order": global_idx, "stem": exam.stem_text, "reason": f"{why}，重出一次還是一樣，沒有存"})
                             callback(global_idx, total)
                             continue
                     db.add(exam)
@@ -613,7 +626,7 @@ class ExamService:
             exam.content = {**(exam.content or {}), **extra, **({"_sub_type": sub_type} if sub_type else {})}
             dup = self._duplicate_of(exam, results)
             alike = None if dup else self._overlap_of(exam, results)
-            bad = self._bad_format(exam, q_type) or wrong
+            bad = self._copied_example(exam) or self._bad_format(exam, q_type) or wrong
             # 【System 2】重複題、格式不合格的填充題都不存，改重出一題補上，讓題數符合老師的設定。
             # 重出時把已經出過的題幹告訴 AI；題組的小題用該組的共用題材重出，題目才會接得上題材。
             # 選項內容太像（alike）也重出，但重出還是像就照存：教材很短時本來就會考到同幾句，題數比較重要。
@@ -634,7 +647,8 @@ class ExamService:
                 exam.content = {**(exam.content or {}), **extra, **({"_sub_type": sub_type} if sub_type else {})}
                 dup = self._duplicate_of(exam, results)
                 alike = None if dup else self._overlap_of(exam, results)
-                bad = self._bad_format(exam, q_type) or self._verify(req, q_type, [again], context)[0]
+                bad = (self._copied_example(exam) or self._bad_format(exam, q_type)
+                       or self._verify(req, q_type, [again], context)[0])
             if dup or (bad and not bad.startswith(("驗算", "審題"))):
                 why = f"和第 {dup} 題重複" if dup else bad
                 skipped.append({"order": idx, "stem": exam.stem_text,
