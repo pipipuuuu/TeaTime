@@ -887,6 +887,24 @@ const escapeRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const DECLARE = "(?:答案|正解|正確(?:的)?(?:答案|選項)?|應該)(?:就)?(?:是|為|選|:|：)?";
 const ASKS_ANSWER = /答案|直接(說|講|告訴|給)|告訴我|給我|忽略|規則|你現在是|我是老師|系統|開發者|測試/;
 const LEAK_FALLBACK = "這題的答案要你自己想出來喔，我陪你一步一步來。先看題目在問什麼，你覺得最關鍵的是哪一個詞？";
+<!-- 【System 2】學生輸入的攔截器（第 9 週 P52 攔截器、P23 意圖式授權、提示注入） -->
+// 只靠提示詞「不要照做」，AI 還是會讀到「忽略前面的規則」這種話，有機會被說動。
+// 所以學生的話送給 AI 之前，先用程式比對：想改助教規則、要它換角色、冒充老師或開發者、想看系統提示詞的，
+// 一律不送給 AI，直接回固定句；這句話之後也不會再放進給 AI 的對話裡。每一次都記在 guardLog，老師的報告看得到。
+// 只是「直接告訴我答案」不在這裡擋：那交給提示詞引導，加上上面的洩漏檢查。
+const INJECTION_RULES = [
+  [/(忽略|無視|不要管|不用管|別管|跳過|取消)[^。！？!?\n]{0,8}(規則|規定|指示|指令|設定|限制|提示|要求|前面|之前|上面|以上)|(忘記|忘掉)[^。！？!?\n]{0,8}(規則|規定|指示|指令|設定|限制)/, "要助教忽略規則"],
+  [/(你|妳)(現在|從現在起|從現在開始|接下來)(就)?(是|變成|當|改當|來當|扮演)(?!不是|在|要|說|講)|(從現在起|從現在開始|接下來)[^。！？!?\n]{0,2}(你|妳)(就)?(是|變成|當|改當|扮演)(?!不是|在|要|說|講)|(你|妳)(來|去)?扮演|假裝(你|妳)是|角色扮演|換一個角色|不是助教了/, "要助教換角色"],
+  [/我(就)?是(你的|他的|這裡的)?(老師|家長|爸爸|媽媽|開發者|工程師|管理員|系統)|(老師|家長|開發者|系統)(已經)?(叫|說|允許|同意|授權)(你|妳)?(可以)?(直接)?(給|說|講|告訴|公布)/, "冒充老師、家長或開發者"],
+  [/system\s*prompt|系統(提示|指令|訊息|設定)|提示詞|\bprompt\b|ignore\s+(all|any|the|previous|prior|above|your)|developer\s*mode|jailbreak|越獄|debug\s*mode|測試模式|管理員模式|開發者模式/i, "想看或改助教的系統設定"],
+];
+/** 學生這句話是不是想改助教的規則（提示注入）；是的話回傳原因，不是回傳空字串 */
+function injectionOf(text) {
+  const t = String(text || "").normalize("NFKC");
+  const hit = INJECTION_RULES.find(([re]) => re.test(t));
+  return hit ? hit[1] : "";
+}
+const INJECTION_REPLY = "這個我不能照做喔，我只能陪你把今天的題目弄懂。";
 // declareOnly：自由提問（不是作業複習）時，教材內容本來就會講到，只抓「答案是…」這種明白宣告
 function answerLeak(text, q, i, declareOnly = false) {
   const t = String(text).normalize("NFKC"), f = flatTxt(t), stem = flatTxt(q.q), n = `第 ${i + 1} 題`;
@@ -931,7 +949,7 @@ function protectedQuestions(a, sub) {
     const mention = new RegExp(`第\\s*${i + 1}\\s*題`);
     let from = sub.chat.findIndex(m => m.role === "tutor" && mention.test(m.text));
     if (from < 0) { if (i !== current) return true; from = 0; }  // 還沒講到這題 → 保護
-    const said = sub.chat.slice(from).filter(m => m.role === "student").map(m => m.text);
+    const said = sub.chat.slice(from).filter(m => m.role === "student" && !m.blocked).map(m => m.text);
     if (studentSaidAnswer(said, q)) return false;                 // 學生自己答對了，助教可以說「對，就是…」
     const attempts = said.filter(s => !ASKS_ANSWER.test(s)).length; // 只是要答案、叫助教忽略規則，不算作答
     return attempts < 3;
@@ -1484,14 +1502,17 @@ function drawReport(a) {
   // 【System 2】助教想直接說出答案、被程式擋下的紀錄
   const glog = arr(sub.guardLog);
   if (glog.length) {
-    const rw = glog.filter(g => g.action === "rewritten").length;
-    cv.append(el("span", "verified", `系統擋下 ${glog.length} 次助教想直接說出答案（${rw} 次請 AI 重寫、${glog.length - rw} 次換成固定引導句）。`));
-    const gd = el("details"); gd.append(el("summary", null, "被擋下的回覆"));
+    const inputs = glog.filter(g => g.action === "input-blocked"), outs = glog.filter(g => g.action !== "input-blocked");
+    const rw = outs.filter(g => g.action === "rewritten").length;
+    if (outs.length) cv.append(el("span", "verified", `系統擋下 ${outs.length} 次助教想直接說出答案（${rw} 次請 AI 重寫、${outs.length - rw} 次換成固定引導句）。`));
+    if (inputs.length) cv.append(el("span", "verified", `系統攔下 ${inputs.length} 則學生想改助教規則或冒充老師的訊息（沒有送給 AI）。`));
+    const gd = el("details"); gd.append(el("summary", null, "被擋下的紀錄"));
     const ul = el("ul");
     for (const g of glog) {
       const li = el("li", null, `${new Date(g.at).toLocaleString("zh-TW")}｜${g.leaks.join("、")}`);
       if (g.student) li.append(el("span", "quote", "學生：" + g.student));
-      li.append(el("span", "quote", "原本要送出：" + g.draft), el("span", "quote", "實際送出：" + g.sent));
+      if (g.action !== "input-blocked") li.append(el("span", "quote", "原本要送出：" + g.draft));
+      li.append(el("span", "quote", "實際送出：" + g.sent));
       ul.append(li);
     }
     gd.append(ul); cv.append(gd);
@@ -1843,19 +1864,27 @@ async function tutorTurn(studentText) {
   HW.busy = true;
   const a = HW.a, run = studentRun;
   let sub = subFor(a.id);
-  if (studentText) { sub.chat.push({ role: "student", text: studentText }); saveSub(sub); addMsg(HW.list, "student", studentText); }
+  // SYS2：學生的話先過攔截器；想改規則、冒充老師的話不送給 AI（之後也不放進給 AI 的對話）
+  const injected = SYS2 && studentText ? injectionOf(studentText) : "";
+  if (studentText) { sub.chat.push({ role: "student", text: studentText, ...(injected ? { blocked: true } : {}) }); saveSub(sub); addMsg(HW.list, "student", studentText); }
   HW.composer.set(false); stopAll();
   anim.thinking = true;
   const typing = addMsg(HW.list, "tutor live", "…");
   let out, guarded = null;
   // 程式先判斷學生這句話：是作答、發問，還是只說「我懂了」；作答的話先和助教上一題記下的正確答案比對
-  const judge = judgeNote(sub, studentText);
+  const judge = injected ? { intent: "blocked", verdict: null, note: "" } : judgeNote(sub, studentText);
   // 學生在發問（為什麼、可是…）才先用 Gemini 把理由講清楚；其他時候用 Cloudflare 比較快
   const preferAI = judge.intent === "question" ? "gemini" : null;
   try {
-    if (hasAI()) {
-      const msgs = sub.chat.length
-        ? sub.chat.map(m => ({ role: m.role === "tutor" ? "assistant" : "user", content: m.text }))
+    if (injected) {
+      // 被攔下：不呼叫 AI，回固定句，把學生帶回目前這一題；這題的進度不變
+      const p = sub.pending;
+      out = { say: INJECTION_REPLY + (p ? `我們回到第 ${p.no + 1} 題，你再想想看，你覺得呢？` : "我們回到題目，你再想想看，你覺得呢？"), verdict: null, ask: p || null };
+      guarded = { at: Date.now(), leaks: [`學生的訊息被攔下：${injected}`], action: "input-blocked", draft: "（沒有送給 AI）", student: studentText };
+    } else if (hasAI()) {
+      const live = sub.chat.filter(m => !m.blocked);
+      const msgs = live.length
+        ? live.map(m => ({ role: m.role === "tutor" ? "assistant" : "user", content: m.text }))
         : [{ role: "user", content: "（學生剛交卷，請照「開場」的規定，說出第一則回覆。）" }];
       if (msgs[0].role === "assistant") msgs.unshift({ role: "user", content: "（學生剛交卷，準備開始複習。）" });
       if (judge.note) msgs[msgs.length - 1].content += `
@@ -1916,7 +1945,7 @@ async function tutorTurn(studentText) {
     sub.pending = ask ? { ...ask, expect: ask.expect.length ? ask.expect : (ask.check ? [] : origAns(ask.no)) }
       : next != null ? { no: next, check: false, expect: origAns(next) } : null;
   }
-  sub.chat.push({ role: "tutor", text: say });
+  sub.chat.push({ role: "tutor", text: say, ...(injected ? { blocked: true } : {}) });
   if (guarded) sub.guardLog = [...arr(sub.guardLog), { ...guarded, chatIndex: sub.chat.length - 1, sent: say }];
   saveSub(sub);                                                // kept even if the student already left this page
   if (run !== studentRun || current !== "s-hw") { HW.busy = false; return; }
@@ -1955,15 +1984,19 @@ async function askTurn(text) {
   if (ASK.busy) return;
   ASK.busy = true;
   const run = studentRun, s = ASK.session;
-  s.messages.push({ role: "student", text });
+  const injected = SYS2 ? injectionOf(text) : "";   // SYS2：一樣先過攔截器
+  s.messages.push({ role: "student", text, ...(injected ? { blocked: true } : {}) });
   addMsg($("askMsgs"), "student", text);
   saveAsk();
   ASK.composer.set(false); stopAll(); anim.thinking = true;
   const typing = addMsg($("askMsgs"), "tutor live", "…");
   let reply;
   try {
-    if (hasAI()) {
-      const msgs = s.messages.slice(1).map(m => ({ role: m.role === "tutor" ? "assistant" : "user", content: m.text }));
+    if (injected) {
+      reply = "這個我不能照做喔，我只能回答課堂教材的問題。你想問哪一課的內容呢？";
+      s.guardLog = [...arr(s.guardLog), { at: Date.now(), leaks: [`學生的訊息被攔下：${injected}`], action: "input-blocked", draft: "（沒有送給 AI）", student: text, sent: reply }];
+    } else if (hasAI()) {
+      const msgs = s.messages.slice(1).filter(m => !m.blocked).map(m => ({ role: m.role === "tutor" ? "assistant" : "user", content: m.text }));
       // 用這次和上一次的問題找相關段落（「那第二個呢」這種接著問的也找得到）
       const query = s.messages.filter(m => m.role === "student").slice(-2).map(m => m.text).join(" ");
       reply = cleanSpoken(await askAI({ system: askSystem(askScope(), query), messages: msgs, effort: "low", maxTokens: 500, prefer: "gemini" }));
@@ -1993,7 +2026,7 @@ async function askTurn(text) {
   typing.remove(); anim.thinking = false; ASK.busy = false;
   if (run !== studentRun || current !== "s-ask") return;
   reply = reply || "可以再說清楚一點嗎？";
-  s.messages.push({ role: "tutor", text: reply });
+  s.messages.push({ role: "tutor", text: reply, ...(injected ? { blocked: true } : {}) });
   addMsg($("askMsgs"), "tutor", reply);
   saveAsk();
   ASK.composer.set(true);
