@@ -87,6 +87,9 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     const [studentCam, setStudentCam] = useState(true); // 學生有沒有開鏡頭（關的時候不要顯示黑畫面）
     const [studentMic, setStudentMic] = useState(false); // 學生有沒有開麥克風（星星助教一進教室預設關著）
     const [hand, setHand] = useState(false);            // 學生舉手
+    const lowerHand = () => { setHand(false); boardSend({ t: 'hand', up: false }); };
+    // 學生舉手：像 Google Meet 一樣「叮」一聲，畫面上方跳出大提示、學生的畫面框起來
+    useEffect(() => { if (hand) playHandChime(); }, [hand]);
 
     // ---- 隨堂練習 ----
     const [practiceOpen, setPracticeOpen] = useState(false);
@@ -116,6 +119,9 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     const pageApi = useRef(null);
     const [sideOpen, setSideOpen] = useState(true);
     const fileInput = useRef(null), attachInput = useRef(null);
+    const matSelectRef = useRef(null);
+    // 打開右上角的「換教材」選單（教材讀不到、還沒選教材時，畫面中間的按鈕用）
+    const openMatPicker = () => { const el = matSelectRef.current; if (!el) return; el.focus(); try { el.showPicker?.(); } catch { /* 舊瀏覽器：至少有 focus 框 */ } };
     const [uploading, setUploading] = useState(false);
     const boardSend = (m) => { const dc = dcRef.current; if (dc?.readyState === 'open') dc.send(JSON.stringify(m)); };
 
@@ -662,15 +668,26 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     }
 
     return (
-        <div className="h-full flex flex-col bg-[#2F2D33] text-white">
+        <div className="h-full flex flex-col bg-[#2F2D33] text-white relative">
+            {/* 學生舉手：畫面上方的大提示（Google Meet 的樣子），按「放下手」或學生自己放下就消失 */}
+            {hand && (
+                <div role="alert" className="absolute top-14 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 rounded-2xl bg-[#E5D298] text-[#3F3B44] shadow-2xl pl-3 pr-2 py-2 font-sans">
+                    <span className="relative flex w-10 h-10 items-center justify-center rounded-full bg-white text-2xl">
+                        <span className="absolute inset-0 rounded-full bg-white animate-ping opacity-60" />
+                        <span className="relative">✋</span>
+                    </span>
+                    <span className="text-base font-semibold whitespace-nowrap">{studentName} 舉手了</span>
+                    <button onClick={lowerHand} className="ml-1 rounded-full bg-[#3F3B44] text-white text-sm px-3 py-1.5 hover:bg-black">放下手</button>
+                </div>
+            )}
             <div className="h-12 flex items-center justify-between px-4 border-b border-white/10 flex-shrink-0">
                 <div className="flex items-center gap-3 min-w-0">
                     <button onClick={onExit} className="p-1 rounded hover:bg-white/10"><ArrowLeft className="w-4 h-4" /></button>
                     <span className="font-sans text-sm truncate">與 {studentName} 上課中</span>
                     <span className="font-mono text-xs bg-[#BA8781] rounded px-1.5 py-0.5">● {mm}:{ss}</span>
                     {hand && (
-                        <button onClick={() => { setHand(false); boardSend({ t: 'hand', up: false }); }} title="按一下把學生的手放下"
-                                className="flex-shrink-0 text-xs font-sans bg-[#E5D298] text-[#5D5963] rounded-full px-2.5 py-0.5 animate-pulse">✋ {studentName} 舉手了</button>
+                        <button onClick={lowerHand} title="按一下把學生的手放下"
+                                className="flex-shrink-0 text-xs font-sans bg-[#E5D298] text-[#5D5963] rounded-full px-2.5 py-0.5">✋ {studentName} 舉手了</button>
                     )}
                 </div>
                 <div className="flex items-center gap-2 min-w-0">
@@ -680,10 +697,15 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                         {material._meta?.source === 'google_drive' ? '雲端教材' : '教材庫'}
                     </span>
                 )}
-                <select value={matId} onChange={e => { setMatId(e.target.value); setStage('material'); }} aria-label="選擇教材"
-                        className="bg-white/10 text-white text-xs font-sans rounded px-2 py-1 min-w-0 max-w-[40vw]">
-                    {(mats.data?.materials || []).map(m => <option key={m.id} value={m.id} className="text-black">{m.title}</option>)}
-                </select>
+                <label title="換一份教材" className="flex items-center gap-1.5 min-w-0 rounded-lg border border-white/30 bg-white/15 hover:bg-white/25 focus-within:ring-2 focus-within:ring-[#8299A8] pl-2.5 pr-1 py-1 cursor-pointer">
+                    <BookOpen className="w-4 h-4 flex-shrink-0 text-white/80" />
+                    <span className="text-xs font-sans text-white/70 flex-shrink-0">換教材</span>
+                    <select ref={matSelectRef} value={matId} onChange={e => { setMatId(e.target.value); setStage('material'); }} aria-label="換教材"
+                            className="bg-transparent text-white text-sm font-sans font-medium min-w-0 max-w-[36vw] focus:outline-none cursor-pointer">
+                        {!matId && <option value="" className="text-black">— 選一份教材 —</option>}
+                        {(mats.data?.materials || []).map(m => <option key={m.id} value={m.id} className="text-black">{m.title}</option>)}
+                    </select>
+                </label>
                 <input ref={fileInput} type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,.md" className="hidden" onChange={openLocalFile} />
                 <button onClick={() => fileInput.current?.click()} disabled={uploading} title="直接打開電腦或平板裡的 PDF、圖片（會存進教材庫）"
                         className="flex-shrink-0 flex items-center gap-1 text-xs font-sans bg-white/10 hover:bg-white/20 rounded px-2 py-1 disabled:opacity-50">
@@ -746,7 +768,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                                 onPointerDown={onPenDown} onPointerMove={onPenMove} onPointerUp={onPenUp} onPointerCancel={onPenUp} />
                         </div>
                     ) : <MaterialPlaceholder state={matState} hasMaterials={!!mats.data?.materials?.length} loadingList={mats.loading}
-                                             onLoad={() => loadMaterial(matId, true)} noMaterial={noMaterial && !matId} />}
+                                             onLoad={() => loadMaterial(matId, true)} noMaterial={noMaterial && !matId}
+                                             onPick={openMatPicker} onOpenFile={() => fileInput.current?.click()} />}
                     {/* 詳解版：只有老師看得到（不傳給學生） */}
                     {keyOpen && (
                         <div className="absolute z-20 top-2 right-2 bottom-2 w-[min(680px,85%)] rounded-xl overflow-hidden shadow-2xl ring-2 ring-[#E0B85C]/70 flex flex-col bg-[#45424A]">
@@ -764,7 +787,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                     {/* 視訊欄收起來時，學生的畫面縮成右上角的小窗 */}
                     {!sideOpen && (
                         <button onClick={() => setSideOpen(true)} title="打開視訊欄"
-                                className="hidden md:flex absolute top-3 right-3 w-40 aspect-video rounded-lg overflow-hidden bg-black/70 shadow-lg ring-1 ring-white/20 items-center justify-center">
+                                className={`hidden md:flex absolute top-3 right-3 w-40 aspect-video rounded-lg overflow-hidden bg-black/70 shadow-lg items-center justify-center ${hand ? 'ring-4 ring-[#E5D298]' : 'ring-1 ring-white/20'}`}>
+                            {hand && <span className="absolute top-1 left-1 z-20 text-base">✋</span>}
                             {remoteStream ? <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
                                           : <User className="w-5 h-5 text-white/40" />}
                             {remoteStream && !studentCam && <CamOff text="學生關了鏡頭" />}
@@ -787,7 +811,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                         {camStream ? <video ref={camRef} autoPlay playsInline muted className="w-full h-full object-cover" /> : <CameraOff className="w-6 h-6 text-white/40" />}
                         <span className="absolute bottom-1 left-2 text-[11px] font-sans text-white/80">老師（你）</span>
                     </div>
-                    <div className="flex-1 md:flex-none aspect-video rounded-xl bg-black/40 overflow-hidden relative flex flex-col items-center justify-center text-center p-2">
+                    <div className={`flex-1 md:flex-none aspect-video rounded-xl bg-black/40 overflow-hidden relative flex flex-col items-center justify-center text-center p-2 ${hand ? 'ring-4 ring-[#E5D298]' : ''}`}>
+                        {hand && <span className="absolute top-1.5 left-1.5 z-20 flex items-center justify-center w-8 h-8 rounded-full bg-[#E5D298] text-lg shadow" title={`${studentName} 舉手了`}>✋</span>}
                         {remoteStream ? (<>
                             <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
                             {!studentCam && <CamOff text={studentMic ? `${studentName} 關了鏡頭（聲音還聽得到）` : `${studentName} 關了鏡頭`} />}
@@ -861,7 +886,7 @@ function CamOff({ text }) {
 }
 
 // 教材還沒顯示時，主畫面說明現在的狀況
-function MaterialPlaceholder({ state, hasMaterials, loadingList, onLoad, noMaterial }) {
+function MaterialPlaceholder({ state, hasMaterials, loadingList, onLoad, noMaterial, onPick, onOpenFile }) {
     const box = 'max-w-sm text-center font-sans space-y-3 px-4';
     if (state.status === 'loading') return (
         <div className={`${box} text-white/70 text-sm`}>
@@ -880,12 +905,24 @@ function MaterialPlaceholder({ state, hasMaterials, loadingList, onLoad, noMater
     if (state.status === 'error') return (
         <div className={`${box} text-white/80 text-sm`}>
             <p className="text-[#F0B8B2]">讀不到「{state.title}」：{state.message}</p>
-            <Btn variant="ghost" onClick={onLoad} className="mx-auto">再試一次</Btn>
+            <div className="flex flex-wrap justify-center gap-2">
+                <Btn variant="ghost" onClick={onLoad}>再試一次</Btn>
+                {hasMaterials && <Btn onClick={onPick}><BookOpen className="w-4 h-4" />換一份教材</Btn>}
+                <Btn variant="ghost" onClick={onOpenFile}><FolderOpen className="w-4 h-4" />開啟電腦裡的檔案</Btn>
+            </div>
         </div>
     );
     if (noMaterial) return <span className="text-white/60 text-sm font-sans text-center px-4">這堂課設定不用教材：按下面的「分享畫面」開始上課，需要的話也可以在右上角選一份教材</span>;
     if (loadingList) return <Loader2 className="w-6 h-6 animate-spin text-white/50" />;
-    return <span className="text-white/50 text-sm font-sans">{hasMaterials ? '請在右上角選擇教材' : '教材庫還沒有教材，請先到「教材庫」上傳或從 Google 雲端匯入'}</span>;
+    return (
+        <div className={`${box} text-white/60 text-sm`}>
+            <p>{hasMaterials ? '還沒有選教材' : '教材庫還沒有教材，可以先打開電腦裡的檔案，或到「教材庫」從 Google 雲端匯入'}</p>
+            <div className="flex flex-wrap justify-center gap-2">
+                {hasMaterials && <Btn onClick={onPick}><BookOpen className="w-4 h-4" />選一份教材</Btn>}
+                <Btn variant="ghost" onClick={onOpenFile}><FolderOpen className="w-4 h-4" />開啟電腦裡的檔案</Btn>
+            </div>
+        </div>
+    );
 }
 
 function CtrlBtn({ active, onClick, icon: Icon, label, busy = false }) {
@@ -896,4 +933,23 @@ function CtrlBtn({ active, onClick, icon: Icon, label, busy = false }) {
             {label}
         </button>
     );
+}
+
+// 學生舉手的提示音（兩聲「叮咚」，用瀏覽器內建的聲音合成，不用另外放音檔）
+function playHandChime() {
+    try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        [[880, 0], [1320, 0.16]].forEach(([freq, at]) => {
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = 'sine'; o.frequency.value = freq;
+            g.gain.setValueAtTime(0.0001, ctx.currentTime + at);
+            g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + at + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + 0.35);
+            o.connect(g).connect(ctx.destination);
+            o.start(ctx.currentTime + at); o.stop(ctx.currentTime + at + 0.4);
+        });
+        setTimeout(() => ctx.close().catch(() => {}), 1000);
+    } catch { /* 沒有聲音也沒關係，畫面上還有提示 */ }
 }
