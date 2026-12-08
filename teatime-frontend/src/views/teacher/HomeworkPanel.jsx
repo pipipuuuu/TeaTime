@@ -19,6 +19,7 @@ import { coordinateQuestions, reviewQuestions, errorsOf, warningsOf } from '../.
 import { friendlyError } from '../../errors.js';
 import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
 import { guessSubjectFromName } from '../../subjects.js';
+import HomeworkReport from './HomeworkReport.jsx';
 
 const pad = (n) => String(n).padStart(2, '0');
 const toLocalInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -545,6 +546,7 @@ export function HomeworkHistory({ student, onEdit }) {
     const { list, loading, error } = useAssignments(student.id);
     const [open, setOpen] = useState(null);
     const [delError, setDelError] = useState(null);
+    const [viewing, setViewing] = useState(null); // 「查看成效」打開的那份作業
     const now = Date.now();
     const remove = async (a) => {
         if (!(await confirmDialog(`刪除「${a.title}」？`, { detail: '還沒開始，學生不會看到。' }))) return;
@@ -558,11 +560,15 @@ export function HomeworkHistory({ student, onEdit }) {
     return (
         <div className="space-y-2">
             <ErrorBox error={delError} />
+            {viewing && submissionOf(viewing.id) && (
+                <HomeworkReport assignment={viewing} submission={submissionOf(viewing.id)} studentName={student.name} onClose={() => setViewing(null)} />
+            )}
             {list.map(a => {
                 const st = statusOf(a, now), sub = submissionOf(a.id), expanded = open === a.id;
                 return (
                     <div key={a.id} className="rounded-xl border border-[#E8E6E1] bg-white">
-                        <button onClick={() => setOpen(expanded ? null : a.id)} className="w-full flex items-center gap-3 p-3 text-left" aria-expanded={expanded}>
+                        <div className="flex items-center">
+                        <button onClick={() => setOpen(expanded ? null : a.id)} className="flex-1 min-w-0 flex items-center gap-3 p-3 text-left" aria-expanded={expanded}>
                             <span className="flex-1 min-w-0">
                                 <span className="block text-sm font-sans font-medium text-[#5D5963] truncate">{a.subject}｜{a.title}</span>
                                 <span className="block text-xs font-sans text-[#8299A8]">
@@ -573,6 +579,13 @@ export function HomeworkHistory({ student, onEdit }) {
                             <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${STATUS[st][1]}`}>{STATUS[st][0]}</span>
                             {expanded ? <ChevronUp className="w-4 h-4 text-[#B3B0A6]" /> : <ChevronDown className="w-4 h-4 text-[#B3B0A6]" />}
                         </button>
+                        {/* 學生寫完、和助教複習完（已完成）才能看成效分析 */}
+                        {sub?.done && (
+                            <button onClick={() => setViewing(a)} className="mr-3 flex-shrink-0 text-xs font-sans px-2.5 py-1 rounded-lg border border-[#8299A8] text-[#8299A8] hover:bg-[#8299A8] hover:text-white">
+                                查看成效
+                            </button>
+                        )}
+                        </div>
                         {expanded && (
                             <div className="border-t border-[#F4F4F1] p-3 space-y-2 text-sm font-sans">
                                 <div className="text-xs text-[#8299A8] flex flex-wrap gap-x-3">
