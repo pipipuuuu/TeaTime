@@ -61,6 +61,8 @@ const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上
 選擇題的 4 個選項都一定要寫出內容，不能留空。
 選擇題的 4 個選項要同一種語言、同一種形式（例如都是中文意思，或都是英文單字），不能三個英文、一個中文，學生看語言就猜得到。
 題目裡不能出現正確答案的字或句子（不能把答案寫在題目裡再問學生），要改用教材裡的情境或例句，把要考的地方挖空。
+考單字的填充題一律出成翻譯題：題目給中文意思、學生寫英文單字（例如「堂兄弟姊妹（英文）：______」），或題目給英文單字、學生寫中文意思（例如「cousin 的中文意思是 ______」）；這兩種題目可以中英混用。不可以把要考的英文單字寫在題目裡再叫學生拼（例如 The word "cousin" is spelled ______），也不要把答案寫成 c-o-u-s-i-n 這種拆開的字母。
+【題目要能作答】學生只看得到題目和選項，看不到教材、課本的圖和解析：作答需要的人物關係、情境、條件都要寫在題目裡，不能只寫在教材或解析；不要問教材圖片或對話裡才看得到的事（例如「Nick 和 Bella 是什麼關係？」卻沒說明他們是誰），要問的話先在題目用一句話交代情境（例如「Bella is Nick's father's sister. What is Bella to Nick?」）。不要出要看圖才能作答的題目，也不要寫「如圖」「下圖」。不要用「此、該、上述」指題目裡沒交代過的東西。
 考文法要考文法規則或句型；考單字要考單字的意思、拼法或用法。課文內容理解不算文法也不算單字，教學重點沒寫課文或閱讀就不要出。
 數學科以計算題為主，題目裡的數字和答案要自己算過一次；規則要照教材的說法，不要自己改寫定義，也不要出「某種方法的優點是什麼」這種教材沒寫的問題。
 選擇題的正確答案位置要分散在 0 到 3，不要集中在同一個選項。除了英文科的題目和選項，全部使用繁體中文，不要出現簡體字。`;
@@ -153,7 +155,7 @@ function focusOwner(qs, items) {
 // ---- 出題表：照老師備忘的教學重點，程式先排好每一題考哪一項，AI 照表出題 ----
 // 每一項先各分一題（打勾），題目還有剩就從第一項開始再分一輪，考同一項裡不同的內容。
 // 英文科每題再配一種考法，5 題的考法才不會都一樣。教學重點拆不出兩項以上就不排（交給 AI 依重點出）
-const EN_FORMS = ["選意思", "克漏字填空", "選出正確的句子", "拼字或詞形變化", "句型改寫或挑出錯的地方"];
+const EN_FORMS = ["看英文選中文意思", "克漏字填空（句子要交代清楚情境）", "選出正確的句子", "看中文寫英文單字（填充題）", "句型改寫或挑出錯的地方"];
 function questionPlan(focus, subject, total = 5) {
   const items = focusItems(focus);
   if (items.length < 2) return [];
@@ -267,6 +269,16 @@ function checkQuestions(qs, SYS2, focus = "") {
     const right = q.options[q.answer];
     const mirror = q.options.find((o, k) => k !== q.answer && isMirror(right, o));
     if (mirror) warns.push(`第 ${i + 1} 題的選項「${right}」（正確答案）和「${mirror}」只差在相反詞，學生會覺得兩個都可能對；請換掉陷阱選項，並依教材確認正確答案本身對不對。`);
+  });
+  // 填充題：答案就寫在題目裡（The word "cousin" is spelled ___，答案 c-o-u-s-i-n），或答案寫成拆開的字母
+  qs.forEach((q, i) => {
+    if (q.type === "choice") return;
+    const n = `第 ${i + 1} 題`, letters = t => String(t || "").toLowerCase().replace(/[^a-z一-鿿0-9]/g, "");
+    const stem = letters(q.q);
+    const inStem = q.accept.find(a => { const x = letters(a); return x.length >= 3 && !/^\d+$/.test(x) && stem.includes(x); });
+    if (inStem) warns.push(`${n}的題目裡就寫了正確答案「${inStem}」；考單字請改成翻譯題（給中文寫英文，或給英文寫中文）。`);
+    const split = q.accept.find(a => /^([a-z]\s*-\s*){2,}[a-z]$/i.test(String(a).trim()));
+    if (split) warns.push(`${n}的答案「${split}」是拆開的字母，學生照一般寫法寫會被判錯；請改成完整的單字。`);
   });
   // 以下兩條和智能出題（backend-py/services/exam_service.py 的 _bad_single、出題規範）相同
   qs.forEach((q, i) => {

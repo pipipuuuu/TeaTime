@@ -15,7 +15,7 @@ import { generateQuestions, repairQuestions, lastMadeBy } from './ai.js';
 import { checkQuestions } from './prompts.js';
 
 // 只有這些「提醒」也交給出題代理改（其他提醒多半是程式比對的猜測，留給老師看就好，不另外花一次 AI）
-const FIXABLE_WARN = /相反詞|只差一個字母|洩漏答案|同一種考法|幾乎一樣|四個選項完全相同|有中文也有英文|題目裡就寫了正確答案|簡體字|外文字/;
+const FIXABLE_WARN = /和標示的答案|沒有正確|都不對|不屬於|相反詞|只差一個字母|洩漏答案|拆開的字母|資訊不足|沒有提供足夠|無法判斷|條件不足|沒有交代|看不出|看圖|不只一個|兩個以上|也正確|也可以是|也說得通|同一種考法|幾乎一樣|四個選項完全相同|有中文也有英文|題目裡就寫了正確答案|簡體字|外文字/;
 
 /** 請 Question Bank MCP 審查一份題目（程式規則＋驗證代理）。回傳 { results:[{index, valid, checks}], passed, failed } */
 export async function reviewQuestions({ subject, materialId, questions, useAgent = true, noFix = [], madeBy = '' }) {
