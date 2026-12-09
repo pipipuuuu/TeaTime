@@ -735,6 +735,12 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     // 學生的畫面也跳到這一題：位置是在考卷上找的，或詳解版和考卷頁數一樣（同一份卷子的學生版／教師版）
     const canShowStudent = examShown && (posOn === prep?.examMaterialId || (!!keyDoc && keyDoc.doc.pages === material.doc.pages));
     const showStudent = (pos) => { setStage('material'); pageApi.current?.goTo(pos.page, pos.y); };
+    // 學生的答案和對錯標在考卷上（只畫在老師這邊）：位置在哪一份上找的，就畫在哪一份
+    const [quizMarks, setQuizMarks] = useState(null);
+    const marksOnKey = !!quizMarks && !!keyId && posOn === keyId;
+    const marksOnMain = !!quizMarks && canShowStudent;
+    // 跟著學生翻到他在看的那一頁（考卷要在主畫面上）
+    const followStudent = examShown ? (p) => { setStage('material'); pageApi.current?.goTo(p); } : null;
 
     // ---- 隨堂練習：學生自己翻考卷看題目 ----
     // 答案卡只有題號，題目在考卷上；老師畫面一次只有一頁，學生要能自己翻到每一題。
@@ -853,7 +859,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                         </div>
                     ) : material?.doc ? (
                         <PageStage doc={material.doc} title={material.title} page={page} onPage={p => setPage(Math.max(0, Math.min(material.doc.pages - 1, p)))}
-                                   pen={pen} penColor={penColor} penMode={penMode} send={(m) => { markInk(m); boardSend(m); }} apiRef={pageApi} onHistory={setDocHist} />
+                                   pen={pen} penColor={penColor} penMode={penMode} send={(m) => { markInk(m); boardSend(m); }} apiRef={pageApi} onHistory={setDocHist}
+                                   marks={marksOnMain ? quizMarks : null} />
                     ) : material ? (
                         <div className="relative w-full h-full">
                         {/* 只有文字（舊教材當初沒留原始檔）：說明為什麼沒有翻頁、縮放，並可以補上原始檔 */}
@@ -899,7 +906,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                             </div>
                             <div className="flex-1 min-h-0">
                                 {keyDoc ? <PageStage doc={keyDoc.doc} title={keyDoc.title} page={keyPage} keys={false} apiRef={keyApi}
-                                                     onPage={p => setKeyPage(Math.max(0, Math.min(keyDoc.doc.pages - 1, p)))} pen={false} />
+                                                     onPage={p => setKeyPage(Math.max(0, Math.min(keyDoc.doc.pages - 1, p)))} pen={false}
+                                                     marks={marksOnKey ? quizMarks : null} />
                                     : <div className="h-full flex items-center justify-center text-sm font-sans text-white/70 px-4 text-center">{keyErr ? `讀不到詳解版：${keyErr}` : <Loader2 className="w-6 h-6 animate-spin" />}</div>}
                             </div>
                         </div>
@@ -922,7 +930,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                 <div className={`${practiceOpen ? 'flex' : 'hidden'} flex-col h-80 md:h-auto md:w-72 flex-shrink-0`}>
                     <PracticePanel classId={classId} prep={prep} linkOpen={dcOpen} studentName={studentName} send={boardSend} apiRef={practiceApi}
                                    onJump={jumpKey} onShowStudent={showStudent} canShowStudent={canShowStudent}
-                                   quizDoc={quizDoc ? { pages: quizDoc.pages, pos: quizPosOk } : null}
+                                   quizDoc={quizDoc ? { pages: quizDoc.pages, pos: quizPosOk } : null} onMarks={setQuizMarks} onFollow={followStudent}
                                    hasKey={!!keyId} keyOpen={keyOpen} onToggleKey={() => setKeyOpen(v => !v)} onOpenPrep={() => setPrepDialog(true)} />
                 </div>
 

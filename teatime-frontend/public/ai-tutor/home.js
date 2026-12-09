@@ -486,7 +486,9 @@
   .st-room .qview .qmark{position:absolute;transform:translate(-110%,-15%);background:#E5574E;color:#fff;font-weight:800;font-size:13px;border-radius:999px;padding:2px 8px;box-shadow:0 0 0 4px rgba(229,87,78,.25);animation:qmark 1.2s ease-in-out 3;pointer-events:none;white-space:nowrap}
   @keyframes qmark{50%{box-shadow:0 0 0 10px rgba(229,87,78,.1)}}
   .st-room .qitem .n button{all:unset;cursor:pointer;color:var(--blue);text-decoration:underline dotted;text-underline-offset:3px}
-  .st-room .qhint{font-size:12px;color:#8a8690;margin:6px 0 2px}
+  .st-room .qhint{font-size:12px;color:#8a8690;margin:6px 0 2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .st-room .qhint button{all:unset;cursor:pointer;color:var(--blue);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+  .st-room .qitem[hidden],.st-room .qsec[hidden]{display:none}
   .st-room .self{z-index:5}
   .st-room .qfoot{display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid #ece9e2;font-size:13px;color:#5D5963}
   .st-room .qfoot span{flex:1}
@@ -1383,7 +1385,7 @@
     const qEl = $r("rmQuiz");
 
     // ---- 題目：學生自己翻考卷。頁面跟老師要（只會給「學生看的考卷」，詳解版老師那邊不會傳），收到的頁記著 ----
-    const qv = { open: false, page: 0, zoom: 1, imgs: {}, parts: {}, asked: {}, mark: null };
+    const qv = { open: false, page: 0, zoom: 1, imgs: {}, parts: {}, asked: {}, mark: null, all: false };
     const qvEl = $r("rmQView");
     function qvAsk(p) {
       if (qv.imgs[p] || qv.asked[p]) return;
@@ -1392,13 +1394,53 @@
     function qvShow(page, mark = null) {
       if (!quiz.doc) return;
       qv.open = true; qv.page = Math.max(0, Math.min(quiz.doc.pages - 1, page)); qv.mark = mark;
+      qvAt();
       qvAsk(qv.page);
       if (qv.page + 1 < quiz.doc.pages) qvAsk(qv.page + 1);   // 先要下一頁，翻頁不用等
       qvRender();
     }
-    function qvClose() { qv.open = false; qvEl.hidden = true; qvBtn(); }
+    function qvClose() { qv.open = false; qvEl.hidden = true; qvBtn(); qvAt(); qvFilter(); }
+    // 告訴老師學生現在在看考卷第幾頁（null：在看老師的畫面）
+    function qvAt() {
+      const p = qv.open && quiz.doc ? qv.page : null;
+      if (qvAt.last === p) return;
+      if (dcSend({ t: "qat", id: quiz.id, page: p })) qvAt.last = p;
+    }
+    // 翻考卷時，答案卡只列這一頁的題目（翻頁就跟著換）；按「全部題目」可以看整張
+    function qvFilter() {
+      const body = qEl.querySelector(".qbody");
+      if (!body) return;
+      const onPage = qv.open && quiz.doc && !qv.all && quiz.items.some((it) => it.p != null);
+      const show = new Set(quiz.items.filter((it) => !onPage || it.p == null || it.p === qv.page).map((it) => it.k));
+      body.querySelectorAll(".qitem").forEach((row) => { row.hidden = !show.has(row.dataset.k); });
+      body.querySelectorAll(".qsec").forEach((h) => {
+        let el = h.nextElementSibling, any = false;
+        while (el && !el.classList.contains("qsec")) { if (el.classList.contains("qitem") && !el.hidden) { any = true; break; } el = el.nextElementSibling; }
+        h.hidden = !any;
+      });
+      const hint = body.querySelector(".qhint");
+      if (!hint) return;
+      const jump = quiz.doc && quiz.items.some((it) => it.p != null);
+      if (!quiz.doc) { hint.textContent = "題目在老師的畫面上，看清楚題號再作答喔"; return; }
+      if (!jump) { hint.textContent = "按上面「看題目」可以自己翻考卷"; return; }
+      if (!qv.open) { hint.innerHTML = `點題號就會翻到那一題`; return; }
+      if (qv.all) { hint.innerHTML = `全部題目（${quiz.items.length} 題），點題號就會翻到那一題 <button type="button" data-a="page">只列這一頁</button>`; }
+      else {
+        const here = quiz.items.filter((it) => it.p === qv.page).length;
+        const pages = [...new Set(quiz.items.filter((it) => it.p != null).map((it) => it.p))].sort((a, b) => a - b);
+        const next = pages.find((x) => x > qv.page), prev = [...pages].reverse().find((x) => x < qv.page);
+        hint.innerHTML = here
+          ? `第 ${qv.page + 1} 頁有 ${here} 題${next != null ? ` <button type="button" data-go="${next}">下一個有題目的頁（第 ${next + 1} 頁）</button>` : ""} <button type="button" data-a="all">全部題目</button>`
+          : `這一頁沒有要寫的題目${next != null ? ` <button type="button" data-go="${next}">翻到第 ${next + 1} 頁</button>` : prev != null ? ` <button type="button" data-go="${prev}">回到第 ${prev + 1} 頁</button>` : ""} <button type="button" data-a="all">全部題目</button>`;
+      }
+      hint.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+        if (b.dataset.go != null) qvShow(Number(b.dataset.go));
+        else { qv.all = b.dataset.a === "all"; qvFilter(); }
+      }));
+    }
     function qvBtn() { const b = qEl.querySelector(".qsee"); if (b) b.textContent = qv.open ? "看老師畫面" : "看題目"; }
     function qvRender() {
+      qvFilter();
       if (!qv.open || !quiz.doc) { qvEl.hidden = true; qvBtn(); return; }
       const n = quiz.doc.pages, src = qv.imgs[qv.page];
       qvEl.hidden = false;
@@ -1476,7 +1518,7 @@
       if (quiz.star) html += `<div class="qstar"><img src="star-idle.png" alt="星星助教"><div class="bub">準備好了嗎？</div></div>`;
       html += `<div class="qbody">`;
       const jump = quiz.doc && quiz.items.some((it) => it.p != null);
-      html += `<div class="qhint">${!quiz.doc ? "題目在老師的畫面上，看清楚題號再作答喔" : jump ? "點題號就會翻到那一題" : "按上面「看題目」可以自己翻考卷"}</div>`;
+      html += `<div class="qhint"></div>`;   // qvFilter 會填
       let sec = null;
       for (const it of quiz.items) {
         if (it.sec !== sec) { sec = it.sec; html += `<div class="qsec">${esc(sec)}</div>`; }
@@ -1512,6 +1554,7 @@
         starSay(filled() < quiz.items.length ? "好，已經告訴老師你寫完了（還有題目空著喔）" : "好，已經告訴老師你寫完了！");
       });
       patchQuiz();
+      qvFilter();
     }
     // 只更新答案、對錯、進度（不重建：正在打字的格子才不會被打斷）
     function patchQuiz() {
@@ -1542,7 +1585,8 @@
       if (fresh) Object.assign(quiz, { id: m.id, answers: {}, said: {}, min: false });
       // 考卷換了（頁數不同）就不能用之前收到的頁
       const docChanged = (quiz.doc?.pages || 0) !== (m.doc?.pages || 0);
-      if (fresh || docChanged) Object.assign(qv, { imgs: {}, parts: {}, asked: {}, mark: null, page: 0 });
+      if (fresh || docChanged) Object.assign(qv, { imgs: {}, parts: {}, asked: {}, mark: null, page: 0, all: false });
+      if (fresh) qvAt.last = undefined;
       // 老師那邊的答案是準的；這邊斷線時寫的（老師還沒收到）補傳過去
       const mine = quiz.answers;
       quiz.answers = { ...(m.answers || {}) };
@@ -1591,7 +1635,7 @@
           dc = e.channel;
           dc.onmessage = (msg) => { let m; try { m = JSON.parse(msg.data); } catch { return; /* 格式不對就略過 */ } if (m.t === "quiz") onQuiz(m); else if (m.t === "qimg") onQImg(m); else if (m.t === "hand") setHand(!!m.up); else onBoard(m); };
           dc.onclose = () => { quizLink(false); $r("rmHand").disabled = true; };
-          dc.onopen = () => { quizLink(true); $r("rmHand").disabled = false; sendCam(); sendMic(); qv.asked = {}; if (qv.open) qvShow(qv.page, qv.mark); };
+          dc.onopen = () => { quizLink(true); $r("rmHand").disabled = false; sendCam(); sendMic(); qv.asked = {}; qvAt.last = undefined; if (qv.open) qvShow(qv.page, qv.mark); };
         };
         const me = pc;
         pc.onconnectionstatechange = () => {

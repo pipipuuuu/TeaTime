@@ -2,20 +2,27 @@
 // 檔案：teatime-frontend/src/classroom/PracticePanel.jsx
 // 這是什麼：上課頁的「隨堂練習」面板（老師端）。
 //   ・把備課好的答案卡發給學生（只傳題號和題型，正確答案留在老師這邊，學生沒辦法偷看）
-//   ・學生在星星助教作答，答案即時傳回來；程式對答案，錯的排最前面
-//   ・點題號：詳解版跳到那一題（只有老師看得到）；「帶學生看」：學生的畫面也跳過去
+//   ・學生在星星助教作答，答案即時傳回來；程式對答案
+//   ・老師看的是考卷本身：學生的答案和對錯標在考卷每一題旁邊（onMarks 交給頁面去畫，只有老師看得到）
+//   ・右邊是精簡的答案卡格子：點一格，考卷（或詳解版）跳到那一題，下面可以按對錯、帶學生看
+//   ・看得到學生現在翻到考卷第幾頁，可以「跟過去」
 //   ・公布答案、存到學習紀錄（calendar/save_class_practice_result）
 // 兩邊沒連上時不能發題，畫面會說為什麼；學生斷線重連，題目和寫好的答案會自動補傳。
 // ======================================================================
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Send, Eye, Save, RotateCcw, Check, X, KeyRound, Star, Loader2, ClipboardList, Wifi, WifiOff, Users } from 'lucide-react';
+import { Send, Eye, Save, RotateCcw, Check, X, KeyRound, Star, Loader2, ClipboardList, Wifi, WifiOff, Users, MapPin } from 'lucide-react';
 import { callTool } from '../mcp/client.js';
 import { checkAnswer, itemKey } from './answerKey.js';
 
 const store = (classId) => `teatime-practice-${classId}`;
-const ORDER = { wrong: 0, pending: 1, empty: 2, right: 3 };
+const CELL = {
+    wrong: 'bg-[#BA8781]/45 text-white',
+    pending: 'bg-[#E0B85C]/35 text-white',
+    right: 'bg-[#9CB39E]/35 text-white',
+    empty: 'bg-white/5 text-white/45',
+};
 
-export default function PracticePanel({ classId, prep, linkOpen, studentName, send, apiRef, onJump, onShowStudent, canShowStudent, hasKey, onOpenPrep, onToggleKey, keyOpen, quizDoc }) {
+export default function PracticePanel({ classId, prep, linkOpen, studentName, send, apiRef, onJump, onShowStudent, canShowStudent, hasKey, onOpenPrep, onToggleKey, keyOpen, quizDoc, onMarks, onFollow }) {
     const sections = useMemo(() => prep?.sections || [], [prep]);
     const options = prep?.options || { star: true, instantCheck: false };
     const saved0 = useMemo(() => { try { return JSON.parse(sessionStorage.getItem(store(classId)) || 'null'); } catch { return null; } }, [classId]);
@@ -29,6 +36,10 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
     const [saveState, setSaveState] = useState(saved0?.saveState || null); // { at, score } | { error }
     const [dirty, setDirty] = useState(saved0?.dirty || false);
     const [saving, setSaving] = useState(false);
+    const [picked, setPicked] = useState(null);       // 答案卡上點選的那一格（題目的 k）
+    const [only, setOnly] = useState(null);           // 只看哪一種：wrong | pending | empty | right
+    const [onExam, setOnExam] = useState(true);       // 答案標在考卷上
+    const [stuPage, setStuPage] = useState(undefined); // 學生在看考卷第幾頁；null：在看老師畫面；undefined：還不知道
 
     useEffect(() => { if (!quiz) setSel(sections.map((_, i) => i)); }, [sections]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => {
@@ -51,8 +62,19 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
         const v = answers[r.k], g = gradeOf(r);
         const status = g === true ? 'right' : g === false ? 'wrong' : (v != null && String(v).trim() !== '') ? 'pending' : 'empty';
         return { ...r, idx, v, g, status };
-    }).sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.idx - b.idx);
+    });
     const count = (s) => rows.filter(r => r.status === s).length;
+    const cur = rows.find(r => r.k === picked) || null;
+
+    // 考卷上的標記：每一題的位置、學生的答案、對錯（交給上課頁畫在考卷上）
+    const markList = !quiz || quiz.state === 'closed' || !onExam ? null
+        : rows.filter(r => r.it.pos).map(r => ({
+            page: r.it.pos.page, x: r.it.pos.x, y: r.it.pos.y, tone: r.status, sel: r.k === picked,
+            text: r.status === 'empty' ? '' : String(r.v).length > 8 ? String(r.v).slice(0, 7) + '…' : String(r.v),
+        }));
+    const markSig = JSON.stringify(markList);
+    useEffect(() => { onMarks?.(markList); }, [markSig]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => () => onMarks?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ---- 傳給學生 ----
     const live = useRef({});
@@ -88,6 +110,7 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
         if (!q || m.id !== q.id) return false;
         if (m.t === 'quizAck') { setAcked(true); return true; }
         if (m.t === 'quizDone') { setDoneAt(Date.now()); return true; }
+        if (m.t === 'qat') { setStuPage(Number.isInteger(m.page) ? m.page : null); return true; }
         if (m.t === 'ans' && q.state === 'open' && live.current.list.some(r => r.k === m.k)) {
             setAnswers(a => ({ ...a, [m.k]: String(m.v ?? '').slice(0, 200) }));
             setMarks(mk => { if (!(m.k in mk)) return mk; const n = { ...mk }; delete n[m.k]; return n; }); // 改了答案，老師之前按的對錯作廢
@@ -120,11 +143,15 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
     const start = () => {
         if (!linkOpen) return;
         if (quiz && Object.keys(answers).length && !window.confirm('重新發題會清掉這次學生寫的答案（存過的學習紀錄不會不見），確定嗎？')) return;
-        setAnswers({}); setMarks({}); setDoneAt(null); setAcked(false); setSaveState(null); setDirty(false);
+        setAnswers({}); setMarks({}); setDoneAt(null); setAcked(false); setSaveState(null); setDirty(false); setPicked(null); setOnly(null); setStuPage(undefined);
         setQuiz({ id: Date.now().toString(36), sel: [...sel].sort((a, b) => a - b), state: 'open' });
     };
     const setState = (state) => setQuiz(q => ({ ...q, state }));
     const mark = (k, v) => { setMarks(m => { const n = { ...m }; if (v === null) delete n[k]; else n[k] = v; return n; }); setDirty(true); };
+    const pick = (r) => { setPicked(r.k); if (r.it.pos) onJump(r.it.pos); };
+    // 答案卡格子照大題分組（照考卷順序）
+    const groups = [];
+    rows.forEach(r => { if (!groups.length || groups[groups.length - 1].si !== r.si) groups.push({ si: r.si, sec: r.sec, rows: [] }); groups[groups.length - 1].rows.push(r); });
 
     // ---- 畫面 ----
     if (!classId) return <Box><Empty>從課表進來的課才能做隨堂練習（要先備課）。</Empty></Box>;
@@ -187,35 +214,75 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
                             {doneAt && <span className="text-[#A8C5AA]">・學生說寫完了</span>}
                         </div>
                         <div className="grid grid-cols-4 gap-1 text-center">
-                            <Stat n={count('wrong')} label="錯" cls="text-[#F0B8B2]" />
-                            <Stat n={count('pending')} label="待批改" cls="text-[#E0B85C]" />
-                            <Stat n={count('empty')} label="沒寫" cls="text-white/50" />
-                            <Stat n={count('right')} label="對" cls="text-[#A8C5AA]" />
+                            <Stat n={count('wrong')} label="錯" cls="text-[#F0B8B2]" on={only === 'wrong'} onClick={() => setOnly(o => o === 'wrong' ? null : 'wrong')} />
+                            <Stat n={count('pending')} label="待批改" cls="text-[#E0B85C]" on={only === 'pending'} onClick={() => setOnly(o => o === 'pending' ? null : 'pending')} />
+                            <Stat n={count('empty')} label="沒寫" cls="text-white/50" on={only === 'empty'} onClick={() => setOnly(o => o === 'empty' ? null : 'empty')} />
+                            <Stat n={count('right')} label="對" cls="text-[#A8C5AA]" on={only === 'right'} onClick={() => setOnly(o => o === 'right' ? null : 'right')} />
                         </div>
+                        {quizDoc && (
+                            <div className="flex items-center gap-1.5 text-[11px] text-white/70">
+                                <MapPin className="w-3 h-3 flex-shrink-0" />
+                                <span className="flex-1 truncate">{stuPage === undefined ? `${studentName}還沒翻考卷` : stuPage === null ? `${studentName}在看你的畫面` : `${studentName}在看考卷第 ${stuPage + 1} 頁`}</span>
+                                {Number.isInteger(stuPage) && onFollow && <button onClick={() => onFollow(stuPage)} className="rounded bg-white/10 hover:bg-white/20 px-1.5 py-0.5">跟過去</button>}
+                            </div>
+                        )}
                     </div>
-                    <ul className="flex-1 overflow-y-auto p-2 space-y-1">
-                        {rows.map(r => (
-                            <li key={r.k} className={`flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs ${r.status === 'wrong' ? 'bg-[#BA8781]/25' : r.status === 'pending' ? 'bg-[#E0B85C]/15' : 'bg-white/5'}`}>
-                                <button onClick={() => onJump(r.it.pos)} disabled={!r.it.pos} title={r.it.pos ? '詳解跳到這一題' : '這題沒有位置'}
-                                        className="text-left min-w-0 flex-1 disabled:cursor-default">
-                                    <span className="text-white/50">{r.sec} </span><span className="font-medium">{r.it.n}</span>
-                                    <span className="ml-1.5">{r.status === 'empty' ? <span className="text-white/40">—</span> : <span className={r.status === 'wrong' ? 'text-[#F0B8B2] font-medium' : ''}>{r.v}</span>}</span>
-                                    {r.status === 'wrong' && r.it.type !== 'manual' && r.it.answer && <span className="text-white/50">（答 {r.it.answer}）</span>}
-                                </button>
-                                {canShowStudent && r.it.pos && (
-                                    <button onClick={() => onShowStudent(r.it.pos)} title="學生的畫面也跳到這一題" className="p-1 rounded hover:bg-white/15"><Users className="w-3.5 h-3.5" /></button>
+                    <div className="flex-1 overflow-y-auto p-2 space-y-2">
+                        <div className="flex items-center gap-2 text-[11px] text-white/50">
+                            <span className="flex-1">{only ? '只列' + { wrong: '錯的', pending: '待批改', empty: '沒寫', right: '對的' }[only] : '點一格：考卷跳到那一題'}</span>
+                            {rows.some(r => r.it.pos) && (
+                                <label className="inline-flex items-center gap-1 cursor-pointer" title="學生的答案和對錯標在考卷每一題旁邊（只有你看得到）">
+                                    <input type="checkbox" checked={onExam} onChange={e => setOnExam(e.target.checked)} />標在考卷上
+                                </label>
+                            )}
+                        </div>
+                        {groups.map(gp => {
+                            const shown = gp.rows.filter(r => !only || r.status === only);
+                            if (!shown.length) return null;
+                            const bad = gp.rows.filter(r => r.status === 'wrong').length, blank = gp.rows.filter(r => r.status === 'empty').length;
+                            return (
+                                <div key={gp.si}>
+                                    <div className="flex items-baseline gap-1.5 text-[11px] mb-1">
+                                        <span className="font-medium text-white/85 truncate flex-1" title={gp.sec}>{gp.sec}</span>
+                                        <span className="text-white/45 flex-shrink-0">{bad ? <span className="text-[#F0B8B2]">錯 {bad}</span> : null}{bad && blank ? '・' : ''}{blank ? `沒寫 ${blank}` : ''}</span>
+                                    </div>
+                                    <div className="grid grid-cols-5 gap-1">
+                                        {shown.map(r => (
+                                            <button key={r.k} onClick={() => pick(r)} title={`${r.it.n}：${r.status === 'empty' ? '沒寫' : r.v}`}
+                                                    className={`rounded-md px-0.5 py-0.5 text-center leading-tight ${CELL[r.status]} ${r.k === picked ? 'ring-2 ring-[#E0B85C]' : 'hover:ring-1 hover:ring-white/40'}`}>
+                                                <div className="text-[9px] opacity-70 tabular-nums">{r.it.n}</div>
+                                                <div className="text-[11px] font-semibold truncate">{r.status === 'empty' ? '—' : r.v}</div>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                    {cur && (
+                        <div className="px-2 py-1.5 border-t border-white/10 text-xs space-y-1 bg-white/5">
+                            <div className="flex items-center gap-1">
+                                <span className="flex-1 truncate text-white/60" title={cur.sec}>{cur.sec}・第 {cur.it.n} 題</span>
+                                <button onClick={() => setPicked(null)} aria-label="取消選取" className="p-0.5 rounded hover:bg-white/15"><X className="w-3 h-3" /></button>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                                <span className="flex-1 min-w-0 truncate">
+                                    學生：{cur.status === 'empty' ? <span className="text-white/40">沒寫</span> : <b className={cur.status === 'wrong' ? 'text-[#F0B8B2]' : ''}>{cur.v}</b>}
+                                    {cur.it.type !== 'manual' && cur.it.answer && <span className="text-white/50">・答案 {cur.it.answer}</span>}
+                                </span>
+                                {cur.status !== 'empty' && <>
+                                    <button onClick={() => mark(cur.k, cur.g === true && cur.k in marks ? null : true)} title="對"
+                                            className={`w-6 h-6 rounded flex items-center justify-center ${cur.g === true ? 'bg-[#9CB39E]' : 'bg-white/10 hover:bg-white/20'}`}><Check className="w-3.5 h-3.5" /></button>
+                                    <button onClick={() => mark(cur.k, cur.g === false && cur.k in marks ? null : false)} title="錯"
+                                            className={`w-6 h-6 rounded flex items-center justify-center ${cur.g === false ? 'bg-[#BA8781]' : 'bg-white/10 hover:bg-white/20'}`}><X className="w-3.5 h-3.5" /></button>
+                                </>}
+                                {canShowStudent && cur.it.pos && (
+                                    <button onClick={() => onShowStudent(cur.it.pos)} title="學生的畫面也跳到這一題，一起講解" className="inline-flex items-center gap-0.5 rounded bg-white/10 hover:bg-white/20 px-1.5 h-6"><Users className="w-3.5 h-3.5" />帶學生看</button>
                                 )}
-                                {r.status !== 'empty' && (
-                                    <span className="flex gap-0.5">
-                                        <button onClick={() => mark(r.k, r.g === true && r.k in marks ? null : true)} title="對"
-                                                className={`w-6 h-6 rounded flex items-center justify-center ${r.g === true ? 'bg-[#9CB39E]' : 'hover:bg-white/15 text-white/50'}`}><Check className="w-3.5 h-3.5" /></button>
-                                        <button onClick={() => mark(r.k, r.g === false && r.k in marks ? null : false)} title="錯"
-                                                className={`w-6 h-6 rounded flex items-center justify-center ${r.g === false ? 'bg-[#BA8781]' : 'hover:bg-white/15 text-white/50'}`}><X className="w-3.5 h-3.5" /></button>
-                                    </span>
-                                )}
-                            </li>
-                        ))}
-                    </ul>
+                            </div>
+                            {!cur.it.pos && <div className="text-[10px] text-white/45">這題沒有找到在考卷上的位置，請自己翻到這一題</div>}
+                        </div>
+                    )}
                     <div className="p-2 border-t border-white/10 grid grid-cols-2 gap-1.5 text-xs">
                         {quiz.state === 'open'
                             ? <PBtn onClick={() => setState('revealed')} icon={Eye}>公布答案</PBtn>
@@ -237,8 +304,12 @@ function Box({ children }) {
 function Empty({ children }) {
     return <div className="flex-1 flex flex-col items-center justify-center text-center text-sm text-white/70 p-4">{children}</div>;
 }
-function Stat({ n, label, cls }) {
-    return <div className="rounded bg-white/5 py-1"><div className={`text-base font-bold tabular-nums ${cls}`}>{n}</div><div className="text-[10px] text-white/50">{label}</div></div>;
+function Stat({ n, label, cls, on, onClick }) {
+    return (
+        <button onClick={onClick} title={on ? '看全部' : `只列${label}的`} className={`rounded py-1 ${on ? 'bg-white/25 ring-1 ring-white/50' : 'bg-white/5 hover:bg-white/10'}`}>
+            <div className={`text-base font-bold tabular-nums ${cls}`}>{n}</div><div className="text-[10px] text-white/50">{label}</div>
+        </button>
+    );
 }
 function PBtn({ children, icon: Icon, hint, ...props }) {
     return (

@@ -16,8 +16,10 @@ const STUDENT_W = 1800;       // 傳給學生的頁面寬度（px）
 const CHUNK = 60000;          // data channel 一則訊息的大小上限內，一次傳一段
 
 // send 不給（例如老師自己看的詳解版）就什麼都不傳；keys=false 不接鍵盤（同一頁有兩個 PageStage 時只讓主畫面接）
+// marks：隨堂練習學生的答案，標在每一題旁邊 [{ page, x, y, text, tone: right|wrong|pending|empty, sel }]（只畫在老師這邊，不傳給學生）
 const noSend = () => {};
-export default function PageStage({ doc, title, page, onPage, pen, penColor, penMode, send = noSend, apiRef, keys = true, onHistory }) {
+const MARK_TONE = { right: ['#3F8F5A', '✓'], wrong: ['#D4574E', '✗'], pending: ['#C9962E', '?'], empty: ['#8A8690', ''] };
+export default function PageStage({ doc, title, page, onPage, pen, penColor, penMode, send = noSend, apiRef, keys = true, onHistory, marks }) {
     const boxRef = useRef(null), pageCv = useRef(null), inkCv = useRef(null);
     const view = useRef({ s: 0, x: 0, y: 0 });       // s：頁面顯示寬度（px）；x, y：頁面左上角在框裡的位置
     const ink = useRef({});                            // 每頁的筆跡 { 頁碼: [筆跡...] }
@@ -28,7 +30,7 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
     const [rendering, setRendering] = useState(false);
     const ratio = doc.size(page).h / doc.size(page).w;
     const live = useRef({});
-    live.current = { page, ratio, pen, penColor, penMode, send, title };
+    live.current = { page, ratio, pen, penColor, penMode, send, title, marks };
 
     // ---- 換算 ----
     const boxSize = () => { const b = boxRef.current; return b ? { W: b.clientWidth, H: b.clientHeight } : { W: 1, H: 1 }; };
@@ -58,6 +60,7 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
         ctx.clearRect(0, 0, c.clientWidth, c.clientHeight);
         (ink.current[live.current.page] || []).forEach(st => drawStroke(ctx, { ...st, size: Math.max(1.2, st.size * s) }, toScreen));
         drawLasso(ctx, lasso.current, toScreen);
+        drawMarks(ctx);
         // 跳到某一題時，那一行亮一下（PDF 文字的位置是字的底線，所以往上多畫一點）
         const m = mark.current;
         if (m && m.page === live.current.page) {
@@ -66,6 +69,28 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
         }
     };
     const mark = useRef(null);
+    // 學生的答案：題號左邊一個小牌子「答案 ✓／✗」；選到的那題加框
+    const drawMarks = (ctx) => {
+        const list = (live.current.marks || []).filter(m => m.page === live.current.page);
+        if (!list.length) return;
+        const s = view.current.s, fs = Math.max(10, Math.min(18, s * 0.016));
+        ctx.save();
+        ctx.font = `700 ${fs}px "Noto Sans TC", sans-serif`; ctx.textBaseline = 'middle';
+        for (const m of list) {
+            const [color, sym] = MARK_TONE[m.tone] || MARK_TONE.empty;
+            const label = `${m.text || '—'}${sym ? ' ' + sym : ''}`;
+            const w = ctx.measureText(label).width + fs * 0.9, h = fs * 1.5;
+            const [nx, ny] = toScreen(m.x, m.y);
+            const x = Math.max(2, nx - w - fs * 0.3), y = ny - h * 0.75;
+            ctx.globalAlpha = m.tone === 'empty' ? 0.55 : 0.92;
+            ctx.fillStyle = color;
+            ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2); ctx.fill();
+            if (m.sel) { ctx.globalAlpha = 1; ctx.lineWidth = 3; ctx.strokeStyle = '#E0B85C'; ctx.stroke(); }
+            ctx.globalAlpha = 1; ctx.fillStyle = '#fff';
+            ctx.fillText(label, x + fs * 0.45, y + h / 2);
+        }
+        ctx.restore();
+    };
     const drawPage = () => {
         const c = pageCv.current;
         if (!c) return;
@@ -209,6 +234,8 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
         else if (y != null) showY(y);
     };
     if (apiRef) apiRef.current = { sendState, clearInk, goTo, undo, redo };
+    // 學生答案變了就重畫標記
+    useEffect(() => { drawInk(); }, [marks]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // 換教材：筆跡、快取清掉
     useEffect(() => {
