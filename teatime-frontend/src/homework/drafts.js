@@ -22,7 +22,7 @@ const write = (all) => {
 };
 
 // 出題中途關掉頁面，草稿會一直停在 generating：超過 3 分鐘就當作中斷，讓老師自己按出題
-// （sys2 會多跑驗證和退回重出，最久要 3～4 分鐘，所以抓 6 分鐘）
+// （sys2 會多跑驗證和自動修改，最久約 1～2 分鐘，抓 6 分鐘保險）
 const STALE_MS = 6 * 60 * 1000;
 const fixStale = (d) => (d.status === 'generating' && Date.now() - d.createdAt > STALE_MS
     ? { ...d, status: 'error', error: '出題中斷（出題時頁面被關掉了），請打開後按「AI 依教材出題」' } : d);
@@ -100,7 +100,7 @@ export async function createDraftAfterClass({ studentId, studentName, sessionId,
         if (!text.trim()) throw new Error(textErr || '這份教材讀不到文字（可能是掃描的圖片 PDF）');
         d.material = text; // 發布給學生的是整份（星星助教要有整章的知識）
         const src = questionMaterial(text, d.pages); // 出題只用有上到的頁面
-        // sys1：直接用 AI 的題目。sys2：交給協調器（出題 → MCP 驗證 → 沒過的退回重出），審查結果和每一輪紀錄一起存進草稿
+        // sys1：直接用 AI 的題目。sys2：交給協調器（照出題表出題 → MCP 驗證 → 有問題的直接改一次），審查結果和每一輪紀錄一起存進草稿
         const strict = await strictChecks();
         const q = strict
             ? await coordinateQuestions({ subject, focus: d.focus, material: src, materialId })

@@ -141,6 +141,25 @@ function focusOwner(qs, items) {
   items.forEach((_, it) => assign(it, new Set()));
   return owner;
 }
+// ---- 出題表：照老師備忘的教學重點，程式先排好每一題考哪一項，AI 照表出題 ----
+// 每一項先各分一題（打勾），題目還有剩就從第一項開始再分一輪，考同一項裡不同的內容。
+// 英文科每題再配一種考法，5 題的考法才不會都一樣。教學重點拆不出兩項以上就不排（交給 AI 依重點出）
+const EN_FORMS = ["選意思", "克漏字填空", "選出正確的句子", "拼字或詞形變化", "句型改寫或挑出錯的地方"];
+function questionPlan(focus, subject, total = 5) {
+  const items = focusItems(focus);
+  if (items.length < 2) return [];
+  const slots = items.length >= total ? items : Array.from({ length: total }, (_, k) => items[k % items.length]);
+  return slots.map((item, k) => ({ item, form: /英/.test(subject || "") ? EN_FORMS[k % EN_FORMS.length] : "", nth: slots.slice(0, k).filter(x => x === item).length + 1 }));
+}
+/** 出題表寫成給 AI 看的文字 */
+function planNote(plan) {
+  if (!plan.length) return "";
+  return `\n【出題表】照順序出 ${plan.length} 題，第幾題考哪一項不能換；point 的開頭照抄那一項的名稱（例如「${plan[0].item}：…」）。每一題只考自己那一項，不要拿表上其他項的內容來出（例如考「${plan[0].item}」的題目，不要考到「${[...new Set(plan.map(x => x.item))].pop()}」那一項的東西）。\n`
+    + plan.map((s, k) => `第 ${k + 1} 題：考「${s.item}」`
+      + (s.nth > 1 ? `（這一項的第 ${s.nth} 題：要考這一項裡不同的內容，例如換一個單字、句型或情境，不能和前面考同一個東西）` : "")
+      + (s.form ? `，建議考法：${s.form}（不適合這一項可以換，但同一種考法最多 2 題）` : "")).join("\n") + "\n";
+}
+
 /** 教學重點裡哪幾項沒有一題專門考它 */
 function missingFocus(qs, focus) {
   const items = focusItems(focus), owner = focusOwner(qs, items);
@@ -231,4 +250,4 @@ const answerText = q => q.type === "choice"
   ? (q.answer >= 0 && q.answer < q.options.length ? `${"ABCD"[q.answer]}. ${stripOptionLabel(q.options[q.answer], q.answer)}` : "（還沒選答案）")
   : (q.accept.length ? q.accept.join(" 或 ") : "（還沒填答案）");
 
-export { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, checkQuestions, answerText, SIMPLIFIED, stripOptionLabel, cleanQuestion, focusItems, missingFocus, coversItem, focusOwner, teachingFocus, foreignWords };
+export { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, checkQuestions, answerText, SIMPLIFIED, stripOptionLabel, cleanQuestion, focusItems, missingFocus, coversItem, focusOwner, questionPlan, planNote, teachingFocus, foreignWords };

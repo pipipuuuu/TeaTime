@@ -12,7 +12,7 @@ import { MaterialService } from '../../../services/api.js';
 import { Btn, ErrorBox, fmtDate, fmtTime } from './ui.jsx';
 import { generateQuestions, generatePlans, MismatchError, strictChecks } from '../../homework/ai.js';
 import AiFirstPicker from '../../AiFirstPicker.jsx';
-import { checkQuestions, answerText, SIMPLIFIED, cleanQuestion } from '../../homework/prompts.js';
+import { checkQuestions, answerText, SIMPLIFIED, cleanQuestion, focusItems, focusOwner, coversItem } from '../../homework/prompts.js';
 import { useAssignments, saveAssignment, deleteAssignment, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { deleteDraft, questionMaterial, rangeLabel, rangeText, rangeUsable } from '../../homework/drafts.js';
 import { coordinateQuestions, reviewQuestions, applyFixes, errorsOf, warningsOf } from '../../homework/coordinator.js';
@@ -55,6 +55,26 @@ function CheckGroup({ title, list, tone }) {
                     </li>
                 ))}
             </ul>
+        </div>
+    );
+}
+// 教學重點打勾：老師備忘的每一項，有一題專門考它就打勾，後面列出考到它的題號
+function FocusChecklist({ focus, qs }) {
+    const items = focusItems(focus);
+    if (items.length < 2 || !qs.length) return null;
+    const owner = focusOwner(qs, items);
+    return (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs font-sans">
+            <span className="text-[#8299A8]">教學重點</span>
+            {items.map((item, it) => {
+                const ok = owner.includes(it);
+                const nos = qs.map((q, i) => (owner[i] === it || (owner[i] < 0 && coversItem(q, item)) ? i + 1 : 0)).filter(Boolean);
+                return (
+                    <span key={item} className={`rounded-full border px-2 py-0.5 ${ok ? 'border-[#9CB39E] bg-[#9CB39E]/15 text-[#5E7A61]' : 'border-[#BA8781]/50 bg-[#BA8781]/10 text-[#BA8781]'}`}>
+                        {ok ? '✓' : '✗'} {item}{ok ? `（第 ${nos.join('、')} 題）` : '（沒有題目）'}
+                    </span>
+                );
+            })}
         </div>
     );
 }
@@ -275,7 +295,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
         if (!focus.trim()) return setError({ message: '請先寫今天的教學重點' });
         setBusy('AI 正在依教材出題，約 10～30 秒…');
         try {
-            if (strict) { // sys2：交給協調器（出題 → MCP 驗證 → 沒過的退回重出）
+            if (strict) { // sys2：交給協調器（照出題表出題 → MCP 驗證 → 有問題的直接改一次）
                 const r = await coordinateQuestions({ ...ctx(), materialId: mat?.materialId }, setBusy);
                 setQs(r.questions); setTitle(r.title); setPlans([]); madeWith.current = selKey;
                 setReview({ ...r.review, sigs: r.questions.map(sig) }); setFixes(withSigs(r.questions, r.fixes));
@@ -416,6 +436,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                     </div>
                 ) : (
                     <div className="space-y-3">
+                        <FocusChecklist focus={focus} qs={qs} />
                         {qs.map((q, i) => <QuestionEditor key={i} q={q} i={i} onChange={p => setQ(i, p)}
                             src={sourceOf(q, mat?.text, pages)}
                             fix={fixes[i]?.sig === sig(q) ? fixes[i] : null} onUndoFix={() => undoFix(i)}
@@ -429,7 +450,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                                 MCP 驗證：{review.passed}／{review.results.length} 題通過
                                 {review.agent?.ran ? '（程式規則＋驗證代理）' : `（只跑了程式規則；驗證代理沒有執行：${review.agent?.error || 'AI 沒有回應'}）`}
                                 {fixes.some(Boolean) && `・自動修正 ${fixes.filter(Boolean).length} 題（標綠色的，請核對）`}
-                                {draft?.reviewLog?.length > 1 && `・下課出題時退回重出 ${draft.reviewLog.length - 1} 輪`}
+                                {draft?.reviewLog?.length > 1 && '・下課出題時已自動修改有問題的題目'}
                             </div>
                         )}
                         {strict && checks.pending.length > 0 && (

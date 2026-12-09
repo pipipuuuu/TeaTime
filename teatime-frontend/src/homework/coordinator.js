@@ -3,7 +3,8 @@
 // 這是什麼：課後複習出題的「代理協調器」（System 2）。
 //          出題代理（AI）出 5 題 → 交給 Question Bank MCP 的 review_questions 審查
 //          （程式規則：計算題驗算、選項／解析一致、題目不重複；驗證代理：另一個 AI 看不到答案，獨立解題）
-//          → 沒過的題目退回出題代理重出，最多 MAX_ROUNDS 輪 → 還是沒過就標紅，老師修正前不能發布。
+//          → 有錯的題目照問題清單請出題代理直接改一次（不是整題重出）→ 再驗證一次 → 改不掉的標紅，老師修正前不能發布。
+//          以前是「退回重出兩輪＋再改兩輪」，最多要呼叫十幾次 AI，太慢；出題時已經照出題表分好每題考哪一項，改一次就夠。
 // 為什麼：Verification Log「下課自動出題把 (−3)+(−2) 的答案標成 −7」：AI 不會真的算，改 prompt 只能降低機率，
 //          要由 AI 以外的角色檢查才擋得住。sys1 模式不跑這裡（照舊直接用 AI 的題目），方便 demo 兩者差別。
 // 用到的 MCP 工具：questions/review_questions
@@ -13,9 +14,8 @@ import { callTool, refreshServer } from '../mcp/client.js';
 import { generateQuestions, repairQuestions } from './ai.js';
 import { checkQuestions } from './prompts.js';
 
-export const MAX_ROUNDS = 2;
-// 退回重出之後還有問題（錯誤或提醒）的題目：照問題清單直接改，最多改幾輪
-export const REPAIR_ROUNDS = 2;
+// 只有這些「提醒」也交給出題代理改（其他提醒多半是程式比對的猜測，留給老師看就好，不另外花一次 AI）
+const FIXABLE_WARN = /同一種考法|幾乎一樣|四個選項完全相同|有中文也有英文|題目裡就寫了正確答案|簡體字|外文字/;
 
 /** 請 Question Bank MCP 審查一份題目（程式規則＋驗證代理）。回傳 { results:[{index, valid, checks}], passed, failed } */
 export async function reviewQuestions({ subject, materialId, questions, useAgent = true, noFix = [] }) {
@@ -62,21 +62,21 @@ const snapshot = (round, questions, review) => ({
 export function issuesOf(questions, review, focus) {
     const out = questions.map(() => []);
     const base = checkQuestions(questions, true, focus);
-    for (const t of [...base.blocks, ...base.warns]) {
+    for (const t of [...base.blocks, ...base.warns.filter(w => FIXABLE_WARN.test(w))]) {
         const m = String(t).match(/^第\s*(\d+)\s*題(?:和第\s*(\d+)\s*題)?/);
         if (m) out[Number(m[2] || m[1]) - 1]?.push(t);
     }
-    (review?.results || []).forEach(r => out[r.index]?.push(...errorsOf(r), ...warningsOf(r)));
+    (review?.results || []).forEach(r => out[r.index]?.push(...errorsOf(r), ...warningsOf(r).filter(w => FIXABLE_WARN.test(w))));
     return out.map(list => [...new Set(list)]);
 }
 
 /**
- * 出題 → 審查 → 退回重出 → 還有問題的直接改。onStep(訊息) 用來在畫面上顯示目前在哪一步。
+ * 出題（照出題表）→ 審查 → 有問題的直接改一次 → 再審查。onStep(訊息) 用來在畫面上顯示目前在哪一步。
  * 程式有把握的錯（計算題答案、解析）MCP 會直接修好，不用退回；修不了的才退回出題代理重出。
  * 回傳 { title, questions, review（最後一次審查結果）, fixes（每題自動修正了什麼）, log（每一輪的紀錄） }
  */
 export async function coordinateQuestions({ subject, focus, material, materialId, avoid }, onStep) {
-    onStep?.('出題代理出題中…');
+    onStep?.('出題代理照出題表出題中…');
     const first = await generateQuestions({ subject, focus, material, avoid });
     let questions = first.questions;
     onStep?.('驗證中（程式驗算＋驗證代理獨立解題）…');
@@ -85,63 +85,35 @@ export async function coordinateQuestions({ subject, focus, material, materialId
     ({ questions, fixes } = applyFixes(questions, review));
     const log = [snapshot(0, questions, review)];
 
-    for (let round = 1; round <= MAX_ROUNDS && review.failed > 0; round++) {
-        const bad = review.results.filter(r => !r.valid).map(r => r.index);
-        onStep?.(`第 ${round} 輪：${bad.length} 題沒通過，退回出題代理重出…`);
-        let fresh;
-        // 告訴出題代理上一輪為什麼被退回，不然它常常再犯一樣的錯
-        const feedback = review.results.filter(r => !r.valid).map(r => `「${questions[r.index].q}」：${errorsOf(r).join('；')}`);
-        try { fresh = (await generateQuestions({ subject, focus, material, avoid, feedback })).questions; }
-        catch { break; } // 重出失敗就停在這裡，沒過的題目照樣標紅給老師看
-        // 新題和留下來的好題一起審查（才查得到「新題和舊題重複」）
-        const kept = questions.filter((_, i) => !bad.includes(i));
-        const cand = await reviewQuestions({ subject, materialId, questions: [...kept, ...fresh] });
-        const cf = applyFixes([...kept, ...fresh], cand);
-        const good = fresh.map((_, k) => kept.length + k).filter(k => cand.results[k]?.valid)
-            .map(k => ({ q: cf.questions[k], fix: cf.fixes[k] }));
-        if (!good.length) continue;
-        const next = [...questions], nextFixes = [...fixes];
-        bad.forEach((i, k) => { if (good[k]) { next[i] = good[k].q; nextFixes[i] = good[k].fix; } });
-        questions = next; fixes = nextFixes;
-        onStep?.('重新驗證整份題目…');
-        review = await reviewQuestions({ subject, materialId, questions });
-        const rf = applyFixes(questions, review);
-        questions = rf.questions; fixes = fixes.map((f, i) => mergeFix(f, rf.fixes[i]));
-        log.push(snapshot(round, questions, review));
-    }
-
-    // 系統已經知道哪裡不對，就不要丟給老師自己改：把每題的問題清單交給出題代理改，改完再驗證。
-    // 改完問題變少才換上（標綠色「已自動修正」，老師可以還原）；改不掉的才留在黃色框給老師看
-    for (let round = 1; round <= REPAIR_ROUNDS; round++) {
-        const issues = issuesOf(questions, review, focus);
-        const bad = issues.map((list, i) => (list.length ? i : -1)).filter(i => i >= 0);
-        if (!bad.length) break;
+    // 系統已經知道哪裡不對，就不要丟給老師自己改：把有錯的題目和問題清單交給出題代理改一次，改完再驗證一次。
+    // 問題變少的題目才換上（標綠色「已自動修正」，老師可以還原）；沒變好的換回原本的，改不掉的才留給老師
+    const issues = issuesOf(questions, review, focus);
+    const bad = issues.map((list, i) => (list.length ? i : -1)).filter(i => i >= 0);
+    if (bad.length) {
         onStep?.(`系統檢查找到 ${bad.length} 題有問題，請出題代理直接改…`);
-        let repaired;
+        let repaired = null;
         try { repaired = await repairQuestions({ subject, focus, material, items: bad.map(i => ({ q: questions[i], issues: issues[i] })) }); }
-        catch { break; } // 改失敗就停在這裡，問題照樣列給老師看
-        const cand = [...questions];
-        bad.forEach((i, k) => { if (repaired[k]) cand[i] = repaired[k]; });
-        onStep?.('驗證改過的題目…');
-        let rv = await reviewQuestions({ subject, materialId, questions: cand });
-        let cf = applyFixes(cand, rv);
-        const after = issuesOf(cf.questions, rv, focus);
-        // 問題沒有變少（或驗證沒過）的題目換回原本的
-        const better = bad.filter(i => repaired[bad.indexOf(i)] && rv.results[i]?.valid !== false && after[i].length < issues[i].length);
-        const worse = bad.filter(i => !better.includes(i) && cand[i] !== questions[i]);
-        if (!better.length) break;
-        let next = cf.questions;
-        if (worse.length) {
-            next = cf.questions.map((q, i) => (worse.includes(i) ? questions[i] : q));
-            rv = await reviewQuestions({ subject, materialId, questions: next });
-            cf = applyFixes(next, rv); next = cf.questions;
+        catch { /* 改失敗：問題照樣列給老師看 */ }
+        if (repaired?.some(Boolean)) {
+            const cand = questions.map((q, i) => (bad.includes(i) && repaired[bad.indexOf(i)]) || q);
+            onStep?.('驗證改過的題目…');
+            const rv = await reviewQuestions({ subject, materialId, questions: cand });
+            const cf = applyFixes(cand, rv);
+            const after = issuesOf(cf.questions, rv, focus);
+            const better = bad.filter(i => cand[i] !== questions[i] && rv.results[i]?.valid !== false && after[i].length < issues[i].length);
+            if (better.length) {
+                // 沒變好的換回原本的題目，驗證結果也用原本那一份（不用再驗證一次）
+                const results = rv.results.map((r, i) => (bad.includes(i) && !better.includes(i) ? { ...review.results[i], index: i } : r));
+                review = { ...rv, results, passed: results.filter(r => r.valid).length, failed: results.filter(r => !r.valid).length };
+                fixes = fixes.map((f, i) => {
+                    if (!better.includes(i)) return f;
+                    const auto = { changes: [`依系統檢查自動改寫（原本的問題：${issues[i].map(t => String(t).replace(/^第\s*\d+\s*題[：:]?/, '')).join('；')}）`], before: questions[i] };
+                    return mergeFix(mergeFix(f, auto), cf.fixes[i]);
+                });
+                questions = cf.questions.map((q, i) => (bad.includes(i) && !better.includes(i) ? questions[i] : q));
+                log.push(snapshot(1, questions, review));
+            }
         }
-        fixes = fixes.map((f, i) => {
-            const auto = better.includes(i) ? { changes: [`依系統檢查自動改寫（原本的問題：${issues[i].map(t => String(t).replace(/^第\s*\d+\s*題[：:]?/, '')).join('；')}）`], before: questions[i] } : null;
-            return mergeFix(mergeFix(f, auto), cf.fixes[i]);
-        });
-        questions = next; review = rv;
-        log.push(snapshot(`repair${round}`, questions, review));
     }
     return { title: first.title, questions, review, fixes, log };
 }
