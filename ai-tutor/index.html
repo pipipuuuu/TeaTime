@@ -609,7 +609,7 @@ const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上
   - q：題目，用繁體中文。英文科例外：題目和選項一律用英文出（例如單字、文法、克漏字、閱讀理解），填充題的 accept 也用英文；只有 title、explain、point 用繁體中文。考單字時，題目和選項要直接寫出教材裡的英文單字（例如 What does "hello" mean? 或 Choose the correct spelling.），不要只用中文描述文法名稱。
   - 選擇題：options 剛好 4 個選項，只有一個正確，answer 是正確選項的編號（0 到 3），accept 給空陣列。
     出完每一題後，把 4 個選項逐一對照教材：只有正確答案符合教材，其他 3 個依教材必須是錯的。有兩個以上符合教材，就改寫選項。
-    題目要問得具體，讓答案只有一個；不要問「主要差異是什麼」「特點是什麼」「有哪些」這種教材裡有好幾個正確答案的問題。錯誤選項不能用教材裡其他正確的說法。
+    題目要問得具體，讓答案只有一個；英文考 Yes/No 問句怎麼回答時，題目要先給情境（例如 Tom is a student. Is he a student?），不然 Yes 和 No 的回答文法都對，會有兩個正確答案；不要問「主要差異是什麼」「特點是什麼」「有哪些」這種教材裡有好幾個正確答案的問題。錯誤選項不能用教材裡其他正確的說法。
   - 填充題：options 給空陣列，answer 給 -1，accept 列出所有可以算對的寫法（例如 "3"、"x=3"）。答案要是一個數字或一個詞；正確答案有好幾個、或要寫一整句時，不要出填充題。
   - explain：一句繁體中文解析，只說明正確答案為什麼對，不能寫出其他選項也符合教材的內容。解析的意思必須和正確答案一致，寫完後再對一次。
   - point：這題考的知識點，簡短。
@@ -651,6 +651,7 @@ ${wrong.map(({ r, i }) => { const q = a.questions[i], p = a.plans[i] || {}; retu
 - 不要提學生寫了什麼答案，也不要說他哪裡寫錯、錯在哪。
 - 第一句固定這樣說：「我們來鞏固一下你偏弱的知識點，先從${firstPoint}開始！」
 - 接著依序說三件事：先用一兩句話講這個知識點的定義；再舉一個生活中的例子（要和原題不同，也不能直接說出原題的答案）；最後把第 ${firstNo} 題的題目說出來，照老師的提醒和引導方式，用一個問題帶學生開始想。
+- 定義和例子都不能說出這一題的答案：例如考單字的意思，就不能先說出那個單字的中文意思，改用例句讓學生自己猜。
 - 例子只用來講解，不要拿例子問學生。開場最後問的問題就是第 ${firstNo} 題本身（選擇題要把四個選項念出來），不要換成別的句子問。
 - 開場這一則因為要說完定義、例子和題目，可以到 160 個字，最後一樣用一個問題結束。
 
@@ -662,7 +663,7 @@ ${wrong.map(({ r, i }) => { const q = a.questions[i], p = a.plans[i] || {}; retu
 - 學生問「為什麼」、說「可是…」，或表示不懂時：先直接回答他的疑問，把真正的理由講清楚（例如文法規則、特殊的例外，以及為什麼這裡要這樣用），不要只把答案再說一次，也不要跳過他的問題直接出下一題。講完再問一個小問題，確認他聽懂了。
 - 學生說「我懂了」「知道了」「會了」不算懂。請他回答確認問題來證明。
 - 學生講對之後，問老師給的確認問題（可以換成意思一樣、答案明確的問法）。系統會看學生對確認問題的回答，決定那一題算不算懂，你不用自己宣布。
-- 學生答對確認問題時，在同一次回覆裡先稱讚，接著說「接下來是〈下一題的知識點〉」，一樣先用一句話講定義、再舉一個生活例子，最後把那一題的題目講出來。這一則也可以到 160 個字。
+- 學生答對確認問題時，在同一次回覆裡先稱讚，接著說「接下來是〈下一題的知識點〉」，一樣先用一句話講定義、再舉一個生活例子（定義和例子都不能說出那一題的答案，考單字意思時不能先說中文意思），最後把那一題的題目講出來，選擇題要念出四個選項，不要換成別的句子問。這一則也可以到 160 個字。
 - 你問的每個問題都要合理、只有一個明確的正確答案，不要問題目裡已經做完的步驟。
 - 一則回覆只問一個問題。換了句子問（例如原題是 Is he a student?，你改問 Is she a doctor?），學生回答的是你換過的那句，就照那句判斷對錯，[問題] 裡的正確答案也要寫那句的答案。
 - 開場和換到下一題的那一則之外，每次回覆不超過 80 個字，最後用一個問題結束。
@@ -714,14 +715,22 @@ function optionOf(text, q) {
   const i = opts.findIndex(o => o && o === t);
   return i;
 }
-/** 助教這一則最後的問題，有沒有引用原題（和選項、確認問題）裡沒有的句子，例如原題問 Is he a student?，助教卻問「Is she a doctor?」 */
+/** 助教這一則最後的問題，有沒有引用原題（和選項、確認問題）裡沒有的英文句子，例如原題問 Is he a student?，助教卻問「Is she a doctor?」。
+ *  有的話回傳那個引號在 say 裡的位置，沒有回 -1 */
 const QUOTE_RE = /[「『“"]([^」』”"]{4,})[」』”"]|'([A-Za-z][^']*?[?.!])'/g;
-function asksOther(say, q, plan) {
-  const tail = String(say || "").split(/[。！!](?=[^。！!]*$)/).pop();           // 最後一句話（問題通常在這裡）
-  const known = flatTxt([q.q, ...arr(q.options), ...arr(q.accept), (plan || {}).check || ""].join(" "));
-  return [...tail.matchAll(QUOTE_RE)].map(m => m[1] || m[2])
-    .some(x => /[a-z].*\s.*[a-z]/i.test(x) && !known.includes(flatTxt(x)));    // 只看兩個字以上的英文句子
+const tailStart = say => { const m = [...String(say).matchAll(/[。！!]/g)].pop(); return m ? m.index + 1 : 0; };   // 最後一句話（問題通常在這裡）
+function otherQuoteAt(say, q, plan) {
+  const from = tailStart(say), known = flatTxt([q.q, ...arr(q.options), ...arr(q.accept), (plan || {}).check || ""].join(" "));
+  const hit = [...String(say).slice(from).matchAll(QUOTE_RE)]
+    .find(m => { const x = m[1] || m[2]; return /[a-z].*\s.*[a-z]/i.test(x) && !known.includes(flatTxt(x)); });   // 只看兩個字以上的英文句子
+  return hit ? from + hit.index : -1;
 }
+/** 從 idx 所在的那一句開始切掉（往前找到上一個句號、問號或驚嘆號） */
+function cutSentenceAt(say, idx) {
+  const head = String(say).slice(0, idx), m = [...head.matchAll(/[。！？!?]/g)].pop();
+  return (m ? head.slice(0, m.index + 1) : "").trim();
+}
+const askLine = q => q.type === "choice" ? ` 選項有：${q.options.map((o, j) => `${"ABCD"[j]}. ${o}`).join("　")}。你選哪一個？` : " 你的答案是什麼？";
 /** 系統要先告訴助教的事：上一題問的是什麼、程式比對學生答案的結果 */
 const FORMAT_NOTE = "回覆最後一定要另起兩行，寫「[判定：…]」和「[問題：第幾題｜確認或引導｜正確答案]」。";
 function judgeNote(sub, text, a) {
@@ -731,8 +740,6 @@ function judgeNote(sub, text, a) {
   const asked = p ? `你上一則問的是第 ${p.no + 1} 題的${p.check ? "確認" : "引導"}問題，正確答案是「${p.expect.join("／") || "（沒有記錄）"}」。` : "";
   if (intent === "question") return { intent, verdict: null, note: `${asked}學生這一句是在發問或表示疑惑，不是作答：先回答他的疑問，把真正的理由講清楚。${FORMAT_NOTE}` };
   if (intent === "claim") return { intent, verdict: null, note: `${asked}學生只是說自己懂了，這不算作答，也不算懂：請他回答確認問題。${FORMAT_NOTE}` };
-  // 助教最後換了句子問（不是原題、也不是確認問題）：學生答的是那一句，程式手上只有原題答案，不能拿來比
-  if (p && p.variant) return { intent, verdict: null, note: `你上一則最後換了一個句子問學生，不是第 ${p.no + 1} 題原題：請照你換過的那一句判斷學生答對還是答錯，不要拿原題的答案來比。${FORMAT_NOTE}` };
   // 原題是選擇題、助教在引導原題：學生講的句子不是任何一個選項時，不能因為和正確選項不一樣就判錯
   //   例如問 Is he a student?，學生答 No, he is not. 句子本身是對的，只是不是這題要的那個選項
   const q = p && !p.check && a ? a.questions[p.no] : null;
@@ -1976,8 +1983,23 @@ async function tutorTurn(studentText) {
     const origAns = i => { const q = a.questions[i]; return q.type === "choice" ? [q.options[q.answer], "ABCD"[q.answer]].filter(Boolean) : arr(q.accept); };
     sub.pending = ask ? { ...ask, expect: ask.expect.length ? ask.expect : (ask.check ? [] : origAns(ask.no)) }
       : next != null ? { no: next, check: false, expect: origAns(next) } : null;
-    // 引導時換了句子問：學生答的不是原題，程式不拿原題答案比，交給 AI 照它問的那句判斷（確認問題本來就是新句子，答案由 AI 給）
-    if (sub.pending && !sub.pending.check && asksOther(say, a.questions[sub.pending.no], a.plans[sub.pending.no])) sub.pending.variant = true;
+    // 程式把關助教最後問的問題，讓學生答的題目和程式手上的答案一定對得上：
+    //   1. 引導時換了句子問（原題 Is he a student?，助教改問「Is she a doctor?」）：把那句換回原題和選項
+    //   2. 說是確認問題，卻只是把原題再問一次：換成老師給的確認問題（原題答案學生可能剛剛才聽過，答對不代表懂）
+    const pd = sub.pending, pq = pd && a.questions[pd.no], plan = pd && (a.plans[pd.no] || {});
+    if (pq && !pd.check) {
+      const at = otherQuoteAt(say, pq, plan);
+      if (at >= 0) {
+        say = cutSentenceAt(say, at);
+        if (!flatTxt(say).includes(flatTxt(pq.q))) say += ` 我們來看第 ${pd.no + 1} 題：${pq.q}`;
+        say += askLine(pq);
+        sub.pending = { no: pd.no, check: false, expect: origAns(pd.no) };
+      }
+    } else if (pq && pd.check && plan.check && flatTxt(say.slice(tailStart(say))).includes(flatTxt(pq.q).slice(0, 30))) {
+      const at = say.indexOf(pq.q.slice(0, 12));
+      say = (at >= 0 ? cutSentenceAt(say, at) : say.slice(0, tailStart(say)).trim()) + ` 我們換一題來確認：${plan.check}`;
+      sub.pending = { no: pd.no, check: true, expect: [] };
+    }
   }
   sub.chat.push({ role: "tutor", text: say, ...(injected ? { blocked: true } : {}) });
   if (guarded) sub.guardLog = [...arr(sub.guardLog), { ...guarded, chatIndex: sub.chat.length - 1, sent: say }];

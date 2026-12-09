@@ -183,6 +183,32 @@ def _show(v: Fraction) -> str:
 
 
 # 【System 2 驗證】一題的所有規則（選擇題、填充題）。每條規則都回傳 pass／level／detail，前端照著顯示紅黃綠
+# 英文 Yes/No 問句的回答題：Yes 和 No 兩種答法文法都對，題目沒給情境（例如 Tom is a student.）就有兩個正確答案
+_PRON_BE = {"i": {"am", "was"}, "he": {"is", "was", "does", "did", "has", "can", "will"},
+            "she": {"is", "was", "does", "did", "has", "can", "will"}, "it": {"is", "was", "does", "did", "has", "can", "will"},
+            "you": {"are", "were", "do", "did", "have", "can", "will"}, "we": {"are", "were", "do", "did", "have", "can", "will"},
+            "they": {"are", "were", "do", "did", "have", "can", "will"}}
+_YESNO = re.compile(r"^\s*(yes|no)\s*,?\s*(i|he|she|it|you|we|they)\s+(am|is|are|was|were|do|does|did|has|have|can|will)"
+                    r"(n't|\s+not)?\s*[.!]?\s*$", re.I)
+
+
+def _yes_no_grammatical(option: str) -> Optional[str]:
+    """選項是文法正確的 Yes/No 簡答（Yes, he is. / No, he isn't.）就回傳 "yes" 或 "no"，不是就回 None。"""
+    m = _YESNO.match(unicodedata.normalize("NFKC", str(option)).replace("’", "'"))
+    if not m:
+        return None
+    kind, pron, verb, neg = m.group(1).lower(), m.group(2).lower(), m.group(3).lower(), m.group(4)
+    if verb not in _PRON_BE[pron] or (kind == "yes") == bool(neg) or (pron == "i" and verb == "am" and neg and "n't" in neg):
+        return None
+    return kind
+
+
+def _has_context(stem: str) -> bool:
+    """題目除了問句以外，有沒有一句交代情境的直述句（例如 Tom is a student.）。"""
+    rest = re.sub(r"[「『“\"'][^」』”\"']*[?？][」』”\"']", " ", stem)
+    return any(len(s.split()) >= 3 for s in re.findall(r"[A-Za-z][^.!?。]*[.。!]", rest))
+
+
 def check_question(stem: str, options: List[str], answer: Union[str, List[str]], explanation: str = "",
                    q_type: str = "single", scope_text: str = "", accept: Optional[List[str]] = None) -> dict:
     """程式檢查一題。回傳 checks（每條規則的結果）和 valid（沒有 error 就算通過）。
@@ -220,6 +246,10 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
         add("單選題只有一個答案", len(letters) == 1, detail=f"標了 {len(letters)} 個答案" if len(letters) != 1 else "")
 
     marked = {valid_letters.index(l) for l in letters if l in valid_letters}
+
+    kinds = {_yes_no_grammatical(o) for o in options} - {None}
+    if kinds == {"yes", "no"} and not _has_context(stem):
+        add("Yes/No 題有給情境", False, detail="選項裡 Yes 和 No 的回答文法都對，題目卻沒交代情境，會有兩個正確答案")
     answer_cores = [cores[i] for i in marked if cores[i]]
 
     nums = [option_value(o) for o in options]  # 每個選項的數值（數字或純數字算式），不是就 None
