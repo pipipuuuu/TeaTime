@@ -25,6 +25,7 @@ import AssistantView from './views/teacher/AssistantView';
 import ParentNotifyView from './views/teacher/ParentNotifyView';
 import ParentView from './views/parent/ParentView';
 import { setActor } from './mcp/client.js';
+import { isDemoTeacher, resetDemo } from './demoReset.js';
 
 // 三端架構：
 //   老師端 = 這個 TeaTime 網頁
@@ -90,10 +91,17 @@ function App() {
     const changeReminder = (s) => { setReminder(s); saveReminderSettings(user, s); };
     const { alerts, dismiss } = useClassReminders(user, reminder);
 
-    const login = (u) => {
+    const [preparing, setPreparing] = useState(false);
+    const login = async (u) => {
         const normalized = { name: u.name || u.username || '老師', role: u.role || 'teacher', guest: !!u.guest,
             id: u.guest || u.session ? u.id : undefined, studentId: u.studentId,
             email: u.email, session: u.session };
+        // 訪客王老師：先把示範資料重設成劇本的樣子（10 分鐘內重設過就跳過）；失敗也照樣進入系統
+        if (isDemoTeacher(normalized)) {
+            setPreparing(true);
+            try { await resetDemo(false); } catch (e) { console.warn(e); }
+            setPreparing(false);
+        }
         setActor(actorOf(normalized));
         try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(normalized)); } catch { /* 無痕模式 */ }
         setUser(normalized);
@@ -105,6 +113,9 @@ function App() {
         setUser(null);
     };
 
+    if (!user && preparing) {
+        return <div className="min-h-screen bg-[#F4F4F1] flex items-center justify-center text-sm font-sans text-[#8299A8]">正在準備示範資料…</div>;
+    }
     if (!user) {
         return <LoginView onLogin={login} onGuest={(role) => login(GUESTS[role])} />;
     }

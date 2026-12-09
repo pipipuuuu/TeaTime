@@ -3,8 +3,9 @@
 // 這是什麼：老師的個人檔案：登入狀態、Google 日曆連接、上課提醒設定、登出。
 // ======================================================================
 import { useState } from 'react';
-import { Mail, Bell, LogOut, CheckCircle2, BellRing } from 'lucide-react';
+import { Mail, Bell, LogOut, CheckCircle2, BellRing, RotateCcw } from 'lucide-react';
 import GoogleSignInButton from '../../auth/GoogleSignInButton.jsx';
+import { isDemoTeacher, resetDemo } from '../../demoReset.js';
 import { FIXED_LEAD, EXTRA_CHOICES } from '../../reminders.js';
 import { PageHeader, Btn } from './ui.jsx';
 
@@ -97,6 +98,9 @@ export default function ProfileView({ user, reminder, onReminderChange, onLogin,
                 </div>
             </div>
 
+            {/* 訪客王老師：把示範資料重設成 demo 劇本的樣子 */}
+            {isDemoTeacher(user) && <DemoResetCard card={card} />}
+
             {/* 登出 */}
             <div className={card}>
                 <div className="flex items-center justify-between gap-3">
@@ -107,6 +111,36 @@ export default function ProfileView({ user, reminder, onReminderChange, onLogin,
                     <Btn variant="ghost" onClick={onLogout}><LogOut className="w-4 h-4" />登出</Btn>
                 </div>
             </div>
+        </div>
+    );
+}
+
+// 重設示範資料：課表、上課紀錄、作業、學生提問、家長訊息、段考成績全部回到劇本（時間對齊今天）。題庫和教材庫不動。
+function DemoResetCard({ card }) {
+    const [busy, setBusy] = useState(false);
+    const [msg, setMsg] = useState(null);
+    const run = async () => {
+        if (!window.confirm('要把王老師的示範資料重設回 demo 劇本嗎？\n剛剛在 demo 中新增或修改的作業、交卷、課程、訊息都會清掉（題庫和教材庫不會動）。')) return;
+        setBusy(true); setMsg(null);
+        try {
+            const r = await resetDemo(true);
+            setMsg({ ok: true, text: r.message + (r.reset ? '頁面會重新整理。' : '') });
+            if (r.reset) setTimeout(() => window.location.reload(), 1200); // 登入狀態會保留，重新讀一次最新資料
+        } catch (e) { setMsg({ ok: false, text: e.message }); }
+        finally { setBusy(false); }
+    };
+    return (
+        <div className={card}>
+            <div className="flex items-center justify-between gap-3">
+                <div>
+                    <div className="font-bold text-[#5D5963]">重設示範資料</div>
+                    <p className="text-sm font-sans text-[#8299A8] mt-1">
+                        把課表、上課紀錄、作業、學生提問、家長訊息恢復成 demo 劇本，日期對齊今天。訪客老師登入時也會自動重設（10 分鐘內重設過就跳過）。
+                    </p>
+                </div>
+                <Btn variant="ghost" className="flex-shrink-0 whitespace-nowrap" onClick={run} disabled={busy}><RotateCcw className="w-4 h-4" />{busy ? '重設中…' : '重設'}</Btn>
+            </div>
+            {msg && <p className={`text-xs font-sans mt-2 ${msg.ok ? 'text-[#5E8A62]' : 'text-[#BA8781]'}`}>{msg.text}</p>}
         </div>
     );
 }
