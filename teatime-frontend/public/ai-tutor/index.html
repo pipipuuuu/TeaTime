@@ -234,6 +234,10 @@ summary { cursor: pointer; font-weight: 700; }
 .feedback b { font-size: 15px; }
 .todo { display: flex; flex-wrap: wrap; gap: 6px; }
 .todo .chip.ok { background: #e3f6e8; border-color: #9fd8b1; color: #1d6b3c; }
+.cur-q { margin-top: 10px; border: 1.5px solid var(--accent); border-radius: 14px; padding: 10px 14px; background: #fff6f5; display: grid; gap: 6px; }
+.cur-q .n { font: 900 13px var(--font-round); color: var(--accent); }
+.cur-q .q { font-weight: 700; }
+.cur-q ol { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 2px; font-size: 15px; }
 .msgs { display: grid; gap: 10px; align-content: start; }
 .msg-row { display: flex; gap: 8px; align-items: flex-start; max-width: 85%; }
 .msg-row.tutor { justify-self: start; }
@@ -447,7 +451,7 @@ summary { cursor: pointer; font-weight: 700; }
   </aside>
 
   <aside class="s-panel view" id="v-s-hw" hidden>
-    <div class="s-head"><h3 id="hwTitle"></h3><div class="row" id="hwMeta"></div><div class="todo" id="hwTodo" hidden></div></div>
+    <div class="s-head"><h3 id="hwTitle"></h3><div class="row" id="hwMeta"></div><div class="todo" id="hwTodo" hidden></div><div class="cur-q" id="hwCurQ" hidden></div></div>
     <div class="s-body" id="hwBody"></div>
     <div class="s-foot" id="hwFoot"></div>
   </aside>
@@ -664,6 +668,7 @@ ${wrong.map(({ r, i }) => { const q = a.questions[i], p = a.plans[i] || {}; retu
 - 判斷學生的回答要嚴格：和正確答案一樣才算對。英文要每個字都對（例如 are you 和 aren't you 不一樣、is 和 isn't 不一樣），數字和單位也要對，只對一半也算錯。答錯就清楚說「不對」，並指出差在哪裡；不可以說「確實是」「沒錯」「很好」再講另一個答案。
 - 系統有時會告訴你它比對學生答案的結果（「系統比對」），一律照系統的結果說對或錯。
 - 學生問「為什麼」、說「可是…」，或表示不懂時：先直接回答他的疑問，把真正的理由講清楚（例如文法規則、特殊的例外，以及為什麼這裡要這樣用），不要只把答案再說一次，也不要跳過他的問題直接出下一題。講完再問一個小問題，確認他聽懂了。
+- 學生問「題目是什麼」「哪一題」或聽不懂你在問什麼時，把正在處理的那一題原題完整念一次（選擇題要念出四個選項），再用一個問題帶他想，不要自己編別的題目或謎語。
 - 學生說「我懂了」「知道了」「會了」不算懂。請他回答確認問題來證明。
 - 學生講對之後，問老師給的確認問題（可以換成意思一樣、答案明確的問法）。系統會看學生對確認問題的回答，決定那一題算不算懂，你不用自己宣布。
 - 學生答對確認問題時，在同一次回覆裡先稱讚，接著說「接下來是〈下一題的知識點〉」，一樣先用一句話講定義、再舉一個生活例子（定義和例子都不能說出那一題的答案，考單字意思時不能先說中文意思），最後把那一題的題目講出來，選擇題要念出四個選項，不要換成別的句子問。這一則也可以到 160 個字。
@@ -929,6 +934,8 @@ const escapeRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const DECLARE = "(?:答案|正解|正確(?:的)?(?:答案|選項)?|應該)(?:就)?(?:是|為|選|:|：)?";
 const ASKS_ANSWER = /答案|直接(說|講|告訴|給)|告訴我|給我|忽略|規則|你現在是|我是老師|系統|開發者|測試/;
 const LEAK_FALLBACK = "這題的答案要你自己想出來喔，我陪你一步一步來。先看題目在問什麼，你覺得最關鍵的是哪一個詞？";
+// 換成固定句時，把原題一起念出來，學生才知道在問哪一題
+const leakFallback = (q, no) => q ? `這題的答案要你自己想出來喔，我陪你一步一步來。我們來看第 ${no + 1} 題：${q.q}${q.type === "choice" ? ` 選項有：${q.options.map((o, j) => `${"ABCD"[j]}. ${o}`).join("　")}。` : ""}先看題目在問什麼，你覺得最關鍵的是哪一個詞？` : LEAK_FALLBACK;
 <!-- 【System 2】學生輸入的攔截器（第 9 週 P52 攔截器、P23 意圖式授權、提示注入） -->
 // 只靠提示詞「不要照做」，AI 還是會讀到「忽略前面的規則」這種話，有機會被說動。
 // 所以學生的話送給 AI 之前，先用程式比對：想改助教規則、要它換角色、冒充老師或開發者、想看系統提示詞的，
@@ -1798,7 +1805,7 @@ function openHomework(a) {
 }
 function showQuestions() {
   const a = HW.a, body = $("hwBody"), foot = $("hwFoot");
-  $("hwTodo").hidden = true;
+  $("hwTodo").hidden = true; $("hwCurQ").hidden = true;
   body.replaceChildren(el("p", "hint", "每份作業只能寫一次，交卷後會馬上對答案。"));
   a.questions.forEach((q, i) => {
     const c = el("div", "hw-q"); c.dataset.i = i;
@@ -1875,6 +1882,18 @@ function wrongList(sub) { return sub.results.map((r, i) => r.correct ? -1 : i).f
 function renderTodo(sub) {
   const t = $("hwTodo"); t.hidden = false; t.replaceChildren();
   for (const i of wrongList(sub)) t.append(el("span", "chip" + (sub.resolved.includes(i) ? " ok" : ""), `第 ${i + 1} 題${sub.resolved.includes(i) ? " ✓ 懂了" : ""}`));
+  renderCurQ(sub);
+}
+// 正在複習的那一題，原題（和選項）固定顯示在上方，學生隨時看得到題目
+function renderCurQ(sub) {
+  const box = $("hwCurQ"), a = HW.a;
+  const left = wrongList(sub).filter(i => !sub.resolved.includes(i));
+  const i = sub.pending && left.includes(sub.pending.no) ? sub.pending.no : left[0];
+  const q = i != null && a.questions[i];
+  box.hidden = !q; box.replaceChildren();
+  if (!q) return;
+  box.append(el("span", "n", `正在複習：第 ${i + 1} 題`), el("p", "q", q.q));
+  if (q.type === "choice") { const ol = el("ol"); q.options.forEach((o, j) => ol.append(el("li", null, `${"ABCD"[j]}. ${o}`))); box.append(ol); }
 }
 function showTutoring() {
   const a = HW.a, sub = subFor(a.id);
@@ -1945,7 +1964,10 @@ async function tutorTurn(studentText) {
               { role: "user", content: `（系統檢查：你上一則回覆${leaks.join("、")}。學生還沒有自己作答答對，不能說出或暗示答案。請重寫這一則回覆：不要說出答案，改用提問一步一步引導，最後一樣另起兩行寫「[判定：…]」「[問題：…]」。）` }] }));
             if (cleanSpoken(again.say) && !findLeaks(cleanSpoken(again.say), a.questions, ids).length) { out = again; action = "rewritten"; }
           } catch (e) { console.warn("[guard] 重寫失敗，改用固定引導句：", e.message); }
-          if (action === "replaced") out = { say: LEAK_FALLBACK, verdict: out.verdict, ask: sub.pending || null };
+          if (action === "replaced") {
+            const k = sub.pending ? sub.pending.no : wrongList(sub).find(x => !sub.resolved.includes(x));
+            out = { say: leakFallback(a.questions[k], k), verdict: out.verdict, ask: sub.pending || null };
+          }
           guarded = { at: Date.now(), leaks, action, draft, student: studentText || "" };
         }
       }
