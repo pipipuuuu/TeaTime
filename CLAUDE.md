@@ -6,7 +6,7 @@
 
 | 部分 | 程式 | 線上在哪 | 怎麼更新 |
 |---|---|---|---|
-| 後端 FastAPI + 5 個 MCP server + AI 助理 | `backend-py/` | **Google Cloud Run**（專案 `teatime-516915`，台灣 asia-east1，服務 `teatime-api`） | 推到 master → `.github/workflows/deploy-backend.yml` 自動部署 |
+| 後端 FastAPI + 5 個 MCP server + AI 助理 | `backend-py/` | **Google Cloud Run**（專案 `teatime-516915`，台灣 asia-east1，服務 `teatime-api`） | 推到 master → `.github/workflows/deploy-backend.yml` 自動部署（免金鑰登入，GitHub 上不用設任何 Google 金鑰） |
 | 老師端前端 | `teatime-frontend/` | Cloudflare Workers（`https://teatime.teatime-tw.workers.dev`） | 推到 master → `deploy-frontend.yml` |
 | 星星助教（學生 PWA） | `ai-tutor/`，要複製到 `teatime-frontend/public/ai-tutor/` 並更新 `sw.js` 的 CACHE 版本 | 同上 `/ai-tutor/` | 同上 |
 | AI（Llama＋Gemini 備用） | `ai-tutor/cloudflare/worker.js` | Cloudflare Worker `tutor.sapple0403.workers.dev` | 在 Cloudflare 網頁貼程式 |

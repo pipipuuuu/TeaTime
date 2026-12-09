@@ -84,16 +84,23 @@
 4. 把這個網址填到 `deploy/cloudrun.env` 的 `APP_CORS_ALLOWED_ORIGINS`，再跑一次
    `deploy\deploy_backend.py --env-only`（幾十秒）。
 
-### 5. GitHub 自動部署後端（建議做：組員推上去就自動更新）
+### 5. GitHub 自動部署後端（已經設定好，2026-12-09）
 
-1. Google Cloud Console → **IAM 與管理 → 服務帳戶 → 建立服務帳戶**，名稱 `github-deploy`，角色加上：
-   **Cloud Run 管理員**、**服務帳戶使用者**、**Cloud Build 編輯者**、**Artifact Registry 管理員**、**Storage 管理員**、**Service Usage 消費者**。
-2. 點這個服務帳戶 → **金鑰 → 新增金鑰 → JSON**，會下載一個檔案。
-3. GitHub → **Settings → Secrets and variables → Actions → Secrets** → `GCP_SA_KEY`，把 JSON 檔整份內容貼上。
-   貼完把下載的 JSON 檔刪掉（它等於一組密碼）。
-
-之後 `backend-py/` 有新 commit 推到 master，**Actions → Deploy backend** 會自動重新部署，最後一步跑 `check_online.py`，
+`backend-py/` 有新 commit 推到 master，**Actions → Deploy backend** 會自動重新部署，最後一步跑 `check_online.py`，
 壞掉的話那次 Action 會是紅色。這裡只換程式，金鑰還是用 `cloudrun.env` 上次帶上去的那份。
+
+GitHub 登入 Google Cloud **不用金鑰**（Workload Identity Federation）：GitHub 每次執行給一張短期憑證，
+Google 只接受 `pipipuuuu/TeaTime` 這個 repo，換成服務帳戶 `github-deploy` 來部署。GitHub 上沒有存任何 Google 金鑰。
+當初是用 gcloud 設定的（換專案時照做一次，再改 `deploy-backend.yml` 最上面 env 的值）：
+
+```
+gcloud iam service-accounts create github-deploy --project <專案>
+# 角色：run.admin、cloudbuild.builds.editor、artifactregistry.writer、storage.admin、
+#      serviceusage.serviceUsageConsumer、logging.viewer；另外對 <專案編號>-compute@developer.gserviceaccount.com 給 iam.serviceAccountUser
+gcloud iam workload-identity-pools create github --location global --project <專案>
+gcloud iam workload-identity-pools providers create-oidc teatime-repo --location global --workload-identity-pool github   --issuer-uri https://token.actions.githubusercontent.com   --attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository"   --attribute-condition "assertion.repository=='pipipuuuu/TeaTime'" --project <專案>
+gcloud iam service-accounts add-iam-policy-binding github-deploy@<專案>.iam.gserviceaccount.com --role roles/iam.workloadIdentityUser   --member "principalSet://iam.googleapis.com/projects/<專案編號>/locations/global/workloadIdentityPools/github/attribute.repository/pipipuuuu/TeaTime"
+```
 
 ### 6. Google Cloud Console：允許新網址（Google 登入用的那個專案）
 
