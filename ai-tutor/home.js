@@ -1214,6 +1214,9 @@
   }
 
   // ---- 視訊教室（WebRTC，和老師端 ClassroomView 用同一堂課的 id 當教室）----
+  // 上課功能的版本：回給老師（quizAck），老師那邊看到太舊就請學生重新打開星星助教
+  // 2：可以自己翻考卷看題目、答案卡只列這一頁
+  const ROOM_VER = 2;
   function openClassroom(cls, user) {
     if (!cls) return;
     const room = document.createElement("div");
@@ -1573,7 +1576,7 @@
       qEl.querySelector(".qcount").textContent = quiz.state === "revealed" ? "老師公布答案了" : `已寫 ${n} 題，共 ${quiz.items.length} 題`;
     }
     function onQuiz(m) {
-      dcSend({ t: "quizAck", id: m.id });
+      dcSend({ t: "quizAck", id: m.id, v: ROOM_VER });
       if (m.state === "closed") {
         if (quiz.id === m.id && !qEl.hidden) { starSay("老師收回題目了，辛苦了！"); setTimeout(() => { if (quiz.state === "closed") qEl.hidden = true; }, 2500); }
         qvClose();
@@ -1733,6 +1736,7 @@
       local?.getTracks().forEach((t) => t.stop());
       room.remove();
       document.body.style.overflow = "";
+      if (window.starUpdated) location.reload();   // 上課中有新版：離開教室後才更新，不打斷上課
     }
     $r("rmLeave").addEventListener("click", leave);
   }
@@ -1779,7 +1783,21 @@
   }
 
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
-    navigator.serviceWorker.register("sw.js").catch(() => { /* 本機預覽失敗不影響使用 */ });
+    // 自動更新：裝在手機上的 APP 常常放在背景好幾天不會重新整理，改版後上課功能會和老師對不上。
+    // 每次切回 APP 就檢查有沒有新版；有新版時，停在首頁才直接重新整理（上課、問問題、和星星聊天時不打斷，回到首頁再更新）
+    const hadController = !!navigator.serviceWorker.controller;
+    const idle = () => { const h = document.getElementById("v-home"); return !!h && !h.hidden && !document.querySelector(".st-room,.st-qroom"); };
+    navigator.serviceWorker.register("sw.js").then((reg) => {
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState !== "visible") return;
+        if (window.starUpdated && idle()) location.reload(); else reg.update().catch(() => {});
+      });
+    }).catch(() => { /* 本機預覽失敗不影響使用 */ });
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController) return;   // 第一次安裝，不是改版
+      window.starUpdated = true;
+      if (idle()) location.reload();
+    });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();

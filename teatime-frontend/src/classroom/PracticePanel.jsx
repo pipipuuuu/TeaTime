@@ -15,6 +15,8 @@ import { callTool } from '../mcp/client.js';
 import { checkAnswer, itemKey } from './answerKey.js';
 
 const store = (classId) => `teatime-practice-${classId}`;
+// 星星助教的上課功能版本（ai-tutor/home.js 的 ROOM_VER）：2 起學生才能自己翻考卷看題目
+const STUDENT_VER = 2;
 const CELL = {
     wrong: 'bg-[#BA8781]/45 text-white',
     pending: 'bg-[#E0B85C]/35 text-white',
@@ -32,6 +34,7 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
     const [marks, setMarks] = useState(saved0?.marks || {});          // 老師按的對／錯（優先於程式對答案）
     const [sel, setSel] = useState(() => saved0?.quiz?.sel || sections.map((_, i) => i));
     const [acked, setAcked] = useState(false);                        // 學生那邊收到題目了
+    const [stuVer, setStuVer] = useState(null);                       // 學生星星助教的版本（收到題目時回報；舊版不會回報）
     const [doneAt, setDoneAt] = useState(saved0?.doneAt || null);     // 學生按了「寫完了」
     const [saveState, setSaveState] = useState(saved0?.saveState || null); // { at, score } | { error }
     const [dirty, setDirty] = useState(saved0?.dirty || false);
@@ -108,7 +111,7 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
     const onMessage = (m) => {
         const q = live.current.quiz;
         if (!q || m.id !== q.id) return false;
-        if (m.t === 'quizAck') { setAcked(true); return true; }
+        if (m.t === 'quizAck') { setAcked(true); setStuVer(Number(m.v) || 0); return true; }
         if (m.t === 'quizDone') { setDoneAt(Date.now()); return true; }
         if (m.t === 'qat') { setStuPage(Number.isInteger(m.page) ? m.page : null); return true; }
         if (m.t === 'ans' && q.state === 'open' && live.current.list.some(r => r.k === m.k)) {
@@ -213,6 +216,12 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
                             <span>{linkOpen ? (acked ? '✓ 學生收到了' : <><Loader2 className="inline w-3 h-3 animate-spin" /> 傳送中…</>) : <span className="text-[#F0B8B2]">學生斷線了，連回來會接著寫（答案不會不見）</span>}</span>
                             {doneAt && <span className="text-[#A8C5AA]">・學生說寫完了</span>}
                         </div>
+                        {linkOpen && acked && stuVer !== null && stuVer < STUDENT_VER && (
+                            <div className="rounded-md bg-[#E0B85C]/20 border border-[#E0B85C]/50 px-2 py-1.5 text-[11px] text-[#F3DFA8] leading-relaxed">
+                                {studentName}的星星助教是舊版，{quizDoc ? '看不到考卷題目' : '有些功能不能用'}。
+                                請{studentName}按「離開」，把星星助教整個關掉再打開（電腦就重新整理），然後重新加入上課；題目和寫好的答案會自動補上。
+                            </div>
+                        )}
                         <div className="grid grid-cols-4 gap-1 text-center">
                             <Stat n={count('wrong')} label="錯" cls="text-[#F0B8B2]" on={only === 'wrong'} onClick={() => setOnly(o => o === 'wrong' ? null : 'wrong')} />
                             <Stat n={count('pending')} label="待批改" cls="text-[#E0B85C]" on={only === 'pending'} onClick={() => setOnly(o => o === 'pending' ? null : 'pending')} />
