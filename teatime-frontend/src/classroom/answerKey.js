@@ -85,6 +85,16 @@ function isVertical(parts) {
 
 /** 直書：同一個 x 的字由上往下接成一直行；中間空太多就斷開。橫著印的標題（字比較寬）自己一段 */
 function verticalSegments(parts) {
+    // 兩位數題號有時被 PDF 存成兩個字串（「2」和「4.」並排在同一條基線上），先併回「24.」，
+    // 不然「4.」會被分到隔壁那一直行，這一題就找不到
+    parts = parts.slice().sort((a, b) => a.y - b.y || a.x - b.x);
+    for (let i = 0; i + 1 < parts.length; i++) {
+        const a = parts[i], b = parts[i + 1];
+        if (a.rot || b.rot || Math.abs(a.y - b.y) > 1 || !/^\d{1,2}$/.test(a.text.trim()) || !/^\d{1,2}\s*[.．、]?$/.test(b.text.trim())) continue;
+        const gap = b.x - (a.x + a.w);
+        if (gap < -1 || gap > 2) continue;
+        parts.splice(i, 2, { ...a, w: b.x + b.w - a.x, text: a.text.trim() + b.text.trim() });
+    }
     const cols = [], flat = [], others = [];
     // 先用一般的單一個字定出每一直行的 x（最準），轉 90 度的數字、「12.」這種題號再放進最近的那一行（它們的 x 會偏幾 pt）
     for (const p of parts) {
