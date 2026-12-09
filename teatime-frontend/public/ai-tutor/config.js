@@ -29,5 +29,5 @@ window.TUTOR_CONFIG = {
   model: "claude-opus-5-5",
   voice: "cloud",
   googleClientId: "",
-  mode: "sys1"
+  mode: "sys2"
 };

@@ -36,22 +36,27 @@ const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上
 - title：這份作業的名稱，簡短，例如「一元一次方程式 課後練習」。
 - questions：5 題。大部分用選擇題，答案是一個明確的數字、詞語或短句時可以用填充題。
   - type："choice" 是選擇題，"fill" 是填充題。
-  - q：題目，用繁體中文；英文科可以用英文出題。
+  - q：題目，用繁體中文。英文科例外：題目和選項一律用英文出（例如單字、文法、克漏字、閱讀理解），填充題的 accept 也用英文；只有 title、explain、point 用繁體中文。考單字時，題目和選項要直接寫出教材裡的英文單字（例如 What does "hello" mean? 或 Choose the correct spelling.），不要只用中文描述文法名稱。
   - 選擇題：options 剛好 4 個選項，只有一個正確，answer 是正確選項的編號（0 到 3），accept 給空陣列。
     出完每一題後，把 4 個選項逐一對照教材：只有正確答案符合教材，其他 3 個依教材必須是錯的。有兩個以上符合教材，就改寫選項。
-    題目要問得具體，讓答案只有一個；不要問「主要差異是什麼」「特點是什麼」「有哪些」這種教材裡有好幾個正確答案的問題。錯誤選項不能用教材裡其他正確的說法。
+    題目要問得具體，讓答案只有一個；英文考 Yes/No 問句怎麼回答時，題目要先用一句直述句交代情境，不然 Yes 和 No 的回答文法都對，會有兩個正確答案；不要問「主要差異是什麼」「特點是什麼」「有哪些」這種教材裡有好幾個正確答案的問題。錯誤選項不能用教材裡其他正確的說法。
   - 填充題：options 給空陣列，answer 給 -1，accept 列出所有可以算對的寫法（例如 "3"、"x=3"）。答案要是一個數字或一個詞；正確答案有好幾個、或要寫一整句時，不要出填充題。
   - explain：一句繁體中文解析，只說明正確答案為什麼對，不能寫出其他選項也符合教材的內容。解析的意思必須和正確答案一致，寫完後再對一次。
   - point：這題考的知識點，簡短。
 5 題都要考今天的教學重點，可以從不同角度出題（例如定義、比較、原因、例子），題目與選項不要重複，不要出教材沒教到的內容。
+教學重點列了好幾項時（例如「文法、單字」），每一項都至少要出一題，題數盡量平均分配，不能只出其中一項；point 的開頭寫這題考的是哪一項，例如「文法：be 動詞」「單字：grandfather」。
+選擇題的 4 個選項都一定要寫出內容，不能留空。
+選擇題的 4 個選項要同一種語言、同一種形式（例如都是中文意思，或都是英文單字），不能三個英文、一個中文，學生看語言就猜得到。
+題目裡不能出現正確答案的字或句子（不能把答案寫在題目裡再問學生），要改用教材裡的情境或例句，把要考的地方挖空。
+考文法要考文法規則或句型；考單字要考單字的意思、拼法或用法。課文內容理解不算文法也不算單字，教學重點沒寫課文或閱讀就不要出。
 數學科以計算題為主，題目裡的數字和答案要自己算過一次；規則要照教材的說法，不要自己改寫定義，也不要出「某種方法的優點是什麼」這種教材沒寫的問題。
-選擇題的正確答案位置要分散在 0 到 3，不要集中在同一個選項。全部使用繁體中文，不要出現簡體字。`;
+選擇題的正確答案位置要分散在 0 到 3，不要集中在同一個選項。除了英文科的題目和選項，全部使用繁體中文，不要出現簡體字。`;
 
 const PLANS_SYSTEM = `你協助台灣的國中老師，規劃學生寫錯練習題時，課後 AI 助教要怎麼教。依照題目的順序，每一題給一組：
 - remind：學生錯這題時，助教要先提醒的重點（一到兩句）。
 - guide：助教怎麼一步一步引導學生自己想出答案，不要直接說出答案（兩到三句）。
-- check：一個和原題不同、但考同一個重點的小問題，用來確認學生真的懂了。
-只能根據教材內容。全部使用繁體中文，不要出現簡體字。`;
+- check：一個和原題不同、但考同一個重點的小問題，用來確認學生真的懂了。英文科的 check 要用英文出，並寫出實際的英文單字或句子。
+只能根據教材內容。除了英文科的 check，全部使用繁體中文，不要出現簡體字。`;
 
 // AI 有時把選項寫成「A. 問號」，畫面又會在前面加 A，變成「A. A. 問號」：
 // 只有開頭的字母剛好是這個位置的字母（第 1 個是 A、第 2 個是 B…）才去掉，避免誤刪「A.M.」這種內容
@@ -77,24 +82,68 @@ function normalizeQuestions(x) {
     }).filter(q => q.q)
   };
 }
+// ---- 教學重點的每一項都有考到嗎（老師寫「文法、單字」，AI 常常只出單字）----
+// 把「主要希望學生了解文法、單字」拆成「文法」「單字」；寫成一整段話的教學重點不拆（拆不準就不檢查）
+const FOCUS_FILLER = /^(今天|這堂課|本課|主要|重點是|重點|希望|讓|學生|能夠|能|會|要|去|了解|理解|學會|熟悉|認識|複習|練習|加強|教|的|是)+/;
+const FOCUS_ALIAS = { 單字: ["單字", "單詞", "字彙", "詞彙", "vocabulary", "word"], 文法: ["文法", "語法", "句型", "grammar"] };
+function focusItems(focus) {
+  const parts = String(focus || "").split(/[、，,；;／/\n]+|以及|和|跟|與|及/)
+    .map(p => p.trim().replace(FOCUS_FILLER, "").replace(/(的部分|部分|等等|等)$/, "").trim()).filter(Boolean);
+  if (parts.length < 2 || parts.some(p => p.length > 12)) return [];
+  return [...new Set(parts)];
+}
+/** 這一題有沒有考到教學重點的這一項（看知識點和題目）。「一元一次方程式的移項」這種，知識點寫「移項」也算 */
+function coversItem(q, item) {
+  const names = FOCUS_ALIAS[item] || [item, item.split("的").pop()];
+  return names.some(n => `${q.point || ""} ${q.q || ""}`.toLowerCase().includes(n.toLowerCase()));
+}
+/** 教學重點裡哪幾項沒有任何一題考到 */
+function missingFocus(qs, focus) {
+  return focusItems(focus).filter(item => !arr(qs).some(q => coversItem(q, item)));
+}
+
 // common characters that only appear in simplified Chinese
 const SIMPLIFIED = /[们这个说时为么还没过来对开关见间问题学习应该与数将会让从发经变确实现识读写课练讲试]/;
 // 【System 2】AI 出完題後用程式逐題檢查
-function checkQuestions(qs, SYS2) {
+// 「選項空白、沒選答案」是表單本身不完整（學生根本沒辦法作答），sys1 也擋；其他檢查只在 sys2 跑
+function checkQuestions(qs, SYS2, focus = "") {
   const warns = [], blocks = [];
-  if (!SYS2) return { warns, blocks };
+  if (!SYS2) {
+    qs.forEach((q, i) => {
+      const n = `第 ${i + 1} 題`;
+      if (!q.q) blocks.push(`${n}沒有題目。`);
+      if (q.type === "choice" && (q.options.length !== 4 || q.options.some(o => !String(o).trim()))) blocks.push(`${n}的選項要剛好 4 個而且都要填。`);
+      else if (q.type === "choice" && !(q.answer >= 0 && q.answer < 4)) blocks.push(`${n}還沒選正確答案。`);
+      else if (q.type !== "choice" && !q.accept.length) blocks.push(`${n}（填充題）還沒填可接受的答案。`);
+    });
+    return { warns, blocks };
+  }
   if (!qs.length) blocks.push("至少要有一題。");
+  const miss = qs.length ? missingFocus(qs, focus) : [];
+  if (miss.length) warns.push(`教學重點寫了「${miss.join("」「")}」，系統自動補題也沒補到（可能教材裡沒有這部分），請自己加一題或確認教材。`);
   const words = t => new Set(String(t).toLowerCase().match(/[a-z0-9']+|[一-鿿]/g) || []);
   const optKey = q => q.options.map(o => o.toLowerCase()).sort().join("|");
   qs.forEach((q, i) => {
     const n = `第 ${i + 1} 題`;
     if (!q.q) blocks.push(`${n}沒有題目。`);
     if (q.type === "choice") {
-      if (q.options.length !== 4 || q.options.some(o => !o)) blocks.push(`${n}的選項要剛好 4 個而且都要填。`);
+      if (q.options.length !== 4 || q.options.some(o => !String(o).trim())) blocks.push(`${n}的選項要剛好 4 個而且都要填。`);
       else if (!(q.answer >= 0 && q.answer < 4)) blocks.push(`${n}還沒選正確答案。`);
       else if (new Set(q.options.map(o => o.toLowerCase())).size < 4) warns.push(`${n}有重複的選項。`);
     } else if (!q.accept.length) blocks.push(`${n}（填充題）還沒填可接受的答案。`);
     if (SIMPLIFIED.test(q.q + q.options.join("") + q.explain)) warns.push(`${n}可能有簡體字，請檢查。`);
+    // 和 Question Bank MCP 的 check_question 同樣的規則（老師自己改過的題目也要看得到）
+    if (q.type === "choice" && q.options.length === 4) {
+      const zh = o => /[一-鿿]/.test(o) && !/[A-Za-z]{2,}/.test(o), en = o => /[A-Za-z]{2,}/.test(o) && !/[一-鿿]/.test(o);
+      if (q.options.some(zh) && q.options.some(en)) warns.push(`${n}的選項有中文也有英文，學生看語言就猜得到答案。`);
+      const flat = t => String(t).toLowerCase().replace(/\s/g, ""), stem = flat(q.q), right = flat(q.options[q.answer] || "");
+      if (right.length >= 3 && !/^[-+]?\d+(\.\d+)?$/.test(right) && stem.includes(right)
+          && !q.options.some((o, k) => k !== q.answer && flat(o).length >= 2 && stem.includes(flat(o))))
+        warns.push(`${n}的題目裡就寫了正確答案「${q.options[q.answer]}」。`);
+    }
+    const [head, topic] = String(q.point || "").split("：");
+    if (topic && /^(文法|單字)$/.test(head.trim()) && /理解|閱讀|課文|內容|對話|故事|文章|情節/.test(topic))
+      warns.push(`${n}的知識點寫「${q.point}」，但考的是課文內容，不是${head.trim()}。`);
   });
   // 題目裡的數字（帶正負號）。兩題都是算式時只比數字：計算題格式都一樣（「計算 (…)+(…) 的值」），
   // 用字幾乎相同，只比用字會把每一題都當成重複（和後端 validation_service.similar_stem 同一條規則）
@@ -110,6 +159,8 @@ function checkQuestions(qs, SYS2) {
   return { warns, blocks };
 }
 
-const answerText = q => q.type === "choice" ? `${"ABCD"[q.answer]}. ${stripOptionLabel(q.options[q.answer], q.answer)}` : q.accept.join(" 或 ");
+const answerText = q => q.type === "choice"
+  ? (q.answer >= 0 && q.answer < q.options.length ? `${"ABCD"[q.answer]}. ${stripOptionLabel(q.options[q.answer], q.answer)}` : "（還沒選答案）")
+  : (q.accept.length ? q.accept.join(" 或 ") : "（還沒填答案）");
 
-export { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, checkQuestions, answerText, SIMPLIFIED, stripOptionLabel, cleanQuestion };
+export { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, checkQuestions, answerText, SIMPLIFIED, stripOptionLabel, cleanQuestion, focusItems, missingFocus, coversItem };

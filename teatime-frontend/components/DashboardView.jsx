@@ -223,7 +223,7 @@ function CoverageStats({ exams }) {
                         {validCount > 0 && (
                             <p className="text-xs text-[#9CB39E] font-sans flex items-center gap-1">
                                 <CheckCircle2 className="w-3 h-3" />
-                                {validCount} 題通過 AI 驗證
+                                {validCount} 題 AI 驗算過，答案沒問題
                             </p>
                         )}
                     </div>
@@ -305,10 +305,13 @@ function BatchRow({ exam, isSelected, onToggle, onView, onEdit, onExportSingle,
     const color = TYPE_COLORS[type]  || TYPE_COLORS.single;
 
     // #5 品質指標
+    // 答案 AI 沒辦法確定的題目：直接寫「請確認答案」，滑過去看原因（例如 AI 另外算一次得到 B，和題目給的 A 不一樣）
+    const why = (exam.feedbackLog || []).filter(f => f && f.isValid === false).map(f => f.feedbackMessage).pop();
     const qualityIcon = exam.isValid === true
-        ? <CheckCircle2 className="w-3 h-3 text-[#9CB39E] flex-shrink-0" title="AI 驗證通過" />
+        ? <CheckCircle2 className="w-3 h-3 text-[#9CB39E] flex-shrink-0" title="AI 驗算過，答案沒問題" />
         : exam.isValid === false
-        ? <XCircle className="w-3 h-3 text-[#BA8781] flex-shrink-0" title="AI 驗證未通過" />
+        ? <span className="flex-shrink-0 text-[11px] leading-none px-1.5 py-1 rounded bg-[#FBEFEE] text-[#9A4F47] font-sans whitespace-nowrap"
+                title={why || '答案 AI 沒辦法確定，請老師確認'}>請確認答案</span>
         : null;
 
     return (

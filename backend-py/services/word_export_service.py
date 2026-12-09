@@ -3,8 +3,9 @@
 # 這是什麼：把題目排成 Word 考卷（python-docx）：紙張、字型、題號樣式、作答區。
 # ======================================================================
 import re
+import base64
 from io import BytesIO
-from typing import List
+from typing import List, Optional
 
 from docx import Document
 from docx.shared import Pt, Mm, RGBColor
@@ -17,6 +18,7 @@ from schemas import WordExportReq, ExportSettings, ExportQuestion
 TYPE_ORDER = ["single", "multiple", "fill", "calculation", "short"]
 TYPE_NAMES = ["單選題", "多選題", "填充題", "計算題", "簡答題"]
 CN_NUMS = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十"]
+SECTION_NAMES = {**dict(zip(TYPE_ORDER, TYPE_NAMES)), "group": "題組"}
 
 FONT_MAP = {
     "KaiTi": "標楷體", "楷": "標楷體",
@@ -64,6 +66,28 @@ def _format_opt_label(style: str, idx: int) -> str:
 
 def _strip_opt_prefix(opt: str) -> str:
     return re.sub(r"^[①②③④⑤⑥⑦⑧]\s*|^\([A-Z]\)\s*|^[A-Z][.)、]\s*", "", opt or "").strip()
+
+
+def _section_key(q: ExportQuestion) -> str:
+    """題目在考卷上屬於哪個大題：題組的小題一律放「題組」大題（和前端 sectionKey 一樣），其他照題型。"""
+    return "group" if q.groupId else (q.type or "single")
+
+
+def _group_intro(items: List[ExportQuestion], i: int, num: int) -> Optional[str]:
+    """items[i] 是一組題組的第一個小題時，回傳印在它前面的題材，照出版社段考卷的寫法：
+    「小胖準備了大鼓及蠟燭進行實驗……請回答第 3～4 題：」。不是第一個小題就回傳 None（和前端 groupIntroAt 一樣）。"""
+    q = items[i]
+    if not q.groupId or not (q.groupContext or "").strip():
+        return None
+    if i > 0 and items[i - 1].groupId == q.groupId:
+        return None
+    n = 1
+    while i + n < len(items) and items[i + n].groupId == q.groupId:
+        n += 1
+    rng = f"第 {num}～{num + n - 1} 題" if n > 1 else f"第 {num} 題"
+    context = re.sub(r"[，,。]?\s*請?(?:依據?[^，。]{0,8})?回答下列[^。：:]{0,6}[：:。]?\s*$", "", q.groupContext.strip())
+    end = "" if re.search(r"[。！？!?」）)]$", context) else "。"
+    return f"{context}{end}請回答{rng}："
 
 
 def _set_run_font(run, cjk_font: str, pt_size: float, bold: bool = False):
@@ -178,15 +202,16 @@ class WordExportService:
             p = doc.add_paragraph()
             _set_run_font(p.add_run(title), cjk, pt, True)
             for i, q in enumerate(questions):
-                self._add_question_item(doc, s, q, cjk, pt, display_num, i > 0)
+                self._add_question_item(doc, s, q, cjk, pt, display_num, i > 0,
+                                        _group_intro(questions, i, display_num))
                 display_num += 1
         else:
-            # 按題型分組
+            # 按題型分大題（前端已經排好順序）；題組的小題自己一個「題組」大題
             groups: list = []
             g_types: list = []
             prev_type = None
             for q in questions:
-                qt = q.type or "single"
+                qt = _section_key(q)
                 if qt != prev_type:
                     groups.append([])
                     g_types.append(qt)
@@ -195,13 +220,9 @@ class WordExportService:
 
             first_item = True
             for g_idx, (grp, g_type) in enumerate(zip(groups, g_types)):
-                try:
-                    type_idx = TYPE_ORDER.index(g_type)
-                    cn = CN_NUMS[type_idx] if type_idx < len(CN_NUMS) else str(g_idx + 1)
-                    name = TYPE_NAMES[type_idx]
-                except ValueError:
-                    cn = str(g_idx + 1)
-                    name = g_type
+                # 大題編號照出現順序（一、二、三…），和畫面上的預覽一樣
+                cn = CN_NUMS[g_idx] if g_idx < len(CN_NUMS) else str(g_idx + 1)
+                name = SECTION_NAMES.get(g_type, g_type)
 
                 title = f"{cn}、{name}"
                 if s.showPoints and s.pointsPerQuestion > 0:
@@ -209,23 +230,47 @@ class WordExportService:
                 p = doc.add_paragraph()
                 _set_run_font(p.add_run(title), cjk, pt, True)
 
-                for q in grp:
-                    self._add_question_item(doc, s, q, cjk, pt, display_num, not first_item)
+                for i, q in enumerate(grp):
+                    self._add_question_item(doc, s, q, cjk, pt, display_num, not first_item,
+                                            _group_intro(grp, i, display_num))
                     display_num += 1
                     first_item = False
 
     def _add_question_item(
         self, doc: Document, s: ExportSettings, q: ExportQuestion,
-        cjk: str, pt: float, num: int, add_spacing: bool
+        cjk: str, pt: float, num: int, add_spacing: bool, intro: Optional[str] = None
     ):
         num_str = _format_num(s.numberingStyle, num)
         stem_text = f"{num_str} {q.stem or ''}"
+
+        if intro:   # 題組：題材（結尾「請回答第 3～4 題：」）印在第一個小題前面
+            head = doc.add_paragraph()
+            if add_spacing:
+                head.paragraph_format.space_before = Pt(s.questionSpacingPt)
+            _set_run_font(head.add_run(intro), cjk, pt, False)
+            add_spacing = False
 
         p = doc.add_paragraph()
         if add_spacing:
             p.paragraph_format.space_before = Pt(s.questionSpacingPt)
         r = p.add_run(stem_text)
         _set_run_font(r, cjk, pt, False)
+        if q.figure:
+            p.paragraph_format.keep_with_next = True   # 題目和附圖不要被換頁拆開
+
+        # 讀圖出題的附圖：放在題幹下面、選項上面。和段考卷一樣限制在 6.5 × 4.5 公分內，等比例縮放
+        if q.figure:
+            try:
+                raw = base64.b64decode(q.figure.split(",", 1)[-1])
+                fp = doc.add_paragraph()
+                fp.paragraph_format.left_indent = Mm(s.optionIndentMm)
+                fp.paragraph_format.keep_with_next = bool(q.options)   # 圖和第一個選項放同一頁
+                shape = fp.add_run().add_picture(BytesIO(raw))
+                w, h = shape.width, shape.height
+                ratio = min(Mm(65) / w, Mm(45) / h, 1)
+                shape.width, shape.height = int(w * ratio), int(h * ratio)
+            except Exception:
+                pass   # 圖壞了就不放，題目照常匯出
 
         # 選項
         if q.options:

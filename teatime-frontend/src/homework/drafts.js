@@ -107,7 +107,7 @@ export async function createDraftAfterClass({ studentId, studentName, sessionId,
             : await generateQuestions({ subject, focus: d.focus, material: src });
         const plans = await generatePlans({ subject, focus: d.focus, material: src, questions: q.questions });
         saveDraft({ ...d, title: q.title, questions: q.questions, plans, status: 'ready',
-            review: q.review || null, reviewLog: q.log || [] });
+            review: q.review || null, reviewLog: q.log || [], fixes: q.fixes || [] });
     } catch (e) {
         const msg = e instanceof MismatchError ? `教學重點和教材對不上：${friendlyError(e)}` : (friendlyError(e, '出題失敗'));
         saveDraft({ ...d, status: 'error', error: msg });

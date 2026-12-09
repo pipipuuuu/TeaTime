@@ -8,7 +8,8 @@
 import unittest
 from fractions import Fraction
 
-from mcp_servers.questions import arithmetic_value, check_question, mark_duplicates, number_value
+from mcp_servers.questions import arithmetic_value, check_question, fix_question, mark_duplicates, number_value
+from services.validation_service import missing_context, needs_figure
 
 
 def failed(result):
@@ -99,6 +100,57 @@ class ChoiceQuestions(unittest.TestCase):
         self.assertIn("答案是存在的選項", failed(check_question("1+1 等於多少？", ["A. 2", "B. 3"], "D")))
 
 
+class ExplanationResult(unittest.TestCase):
+    STEM = "計算 (－3) + (－2) 的值"
+    OPTS = ["A. -1", "B. -5", "C. -6", "D. -7"]
+
+    def test_explanation_with_wrong_result_is_blocked(self):
+        # Verification Log：老師把答案改成 B（−5），解析還是 AI 原本寫的「記為 −7」
+        r = check_question(self.STEM, self.OPTS, "B", "一共向左移動 2+5=7 個單位長，記為 －7。")
+        self.assertEqual(failed(r).get("解析的計算結果正確"), "error")
+
+    def test_correct_explanations_pass(self):
+        for ex in ["(−3)+(−2)=−(3+2)=−5", "同號相加，3+2=5，所以是 −5", "−3 加 −2 得 −5，不是 −7", "同號數相加，絕對值相加取原符號。"]:
+            self.assertNotIn("解析的計算結果正確", failed(check_question(self.STEM, self.OPTS, "B", ex)), ex)
+
+
+class AutoFix(unittest.TestCase):
+    STEM = "計算 (－3) + (－2) 的值"
+
+    def test_wrong_answer_letter_is_fixed(self):
+        q, changes, rewrite = fix_question({"type": "choice", "q": self.STEM, "options": ["-1", "-5", "-6", "-7"],
+                                            "answer": 3, "accept": [], "explain": "記為 −7"})
+        self.assertEqual(q["answer"], 1)
+        self.assertTrue(rewrite)  # 答案改了，解析是照錯的答案寫的，要重寫
+        self.assertIn("D（-7） → B（-5）", changes[0])
+
+    def test_no_correct_option_replaces_the_marked_one(self):
+        q, changes, _ = fix_question({"type": "choice", "q": self.STEM, "options": ["A. －1", "B. 5", "C. －6", "D. －7"],
+                                      "answer": 3, "accept": [], "explain": ""})
+        self.assertEqual((q["options"][3], q["answer"]), ("D. －5", 3))  # 保留「D.」和全形負號的寫法
+
+    def test_fill_answer_is_fixed(self):
+        q, changes, _ = fix_question({"type": "fill", "q": "計算 (－75) + 47 + (－25) 的值", "options": [], "answer": -1,
+                                      "accept": ["-3"], "explain": ""})
+        self.assertEqual(q["accept"], ["-53"])
+
+    def test_only_explanation_wrong(self):
+        q, changes, rewrite = fix_question({"type": "choice", "q": self.STEM, "options": ["-1", "-5", "-6", "-7"],
+                                            "answer": 1, "accept": [], "explain": "記為 −7"})
+        self.assertEqual((q["answer"], changes, rewrite), (1, [], True))
+
+    def test_concept_questions_are_left_alone(self):
+        # 觀念題程式沒把握：不改，交給老師
+        orig = {"type": "choice", "q": "下列哪一項是整數加法的特性？", "options": ["交換律", "分配律", "除法", "開根號"],
+                "answer": 2, "accept": [], "explain": ""}
+        self.assertEqual(fix_question(orig), (orig, [], False))
+
+    def test_correct_question_is_unchanged(self):
+        q, changes, rewrite = fix_question({"type": "choice", "q": self.STEM, "options": ["-1", "-5", "-6", "-7"],
+                                            "answer": 1, "accept": [], "explain": "(−3)+(−2)=−5"})
+        self.assertEqual((changes, rewrite), ([], False))
+
+
 class FillQuestions(unittest.TestCase):
     STEM = "計算 (－75) + 47 + (－25) 的值，等於多少？"
 
@@ -138,6 +190,36 @@ class Duplicates(unittest.TestCase):
               for s in ["下列哪一項是整數加法的特性？", "下列哪一項是整數加法的特性呢？", "數線上兩點的距離怎麼算？"]]
         mark_duplicates(qs)
         self.assertEqual([q["validation"]["valid"] for q in qs], [True, False, True])
+
+
+class Answerable(unittest.TestCase):
+    """題目要能單獨作答（Verification Log：教師版考卷出現「此糖水溶液中的溶質有多少公克？」，條件只寫在解析；
+    出版社試卷約 9% 要看圖，考卷卻不能附圖）"""
+    OPTS = ["A. 30公克", "B. 90公克", "C. 120公克", "D. 20公克"]
+
+    def test_dangling_stem_fails(self):
+        r = check_question("此糖水溶液中的溶質有多少公克？", self.OPTS, "A", "溶質是糖，30公克")
+        self.assertIn("題目能單獨作答", failed(r))
+
+    def test_stem_with_its_own_conditions_passes(self):
+        r = check_question("將30公克的白糖倒入90公克的水中完全溶解，這杯糖水中的溶質有多少公克？", self.OPTS, "A", "溶質是糖，30公克")
+        self.assertNotIn("題目能單獨作答", failed(r))
+
+    def test_group_item_with_context_passes(self):
+        self.assertFalse(missing_context("此糖水溶液中的溶質有多少公克？", "將30公克的白糖倒入90公克的水中完全溶解"))
+
+    def test_figure_reference_fails(self):
+        for stem in ["如附圖所示，量筒中液體的體積為何？", "由圖可知，哪一個物體的密度最大？", "下表為甲乙丙三種物質的密度，何者最大？"]:
+            self.assertTrue(needs_figure(stem), stem)
+
+    def test_everyday_words_are_not_figures(self):
+        for stem in ["下列關於地圖的敘述何者正確？", "下列何者可以表示速度？", "在表面張力的作用下，水滴會呈現什麼形狀？",
+                     "由圖書館借來的書應在幾天內歸還？"]:
+            self.assertFalse(needs_figure(stem), stem)
+
+    def test_text_table_counts_as_attached(self):
+        # 自然、社會的題組提示詞要求用文字表格（｜分欄）附數據：題目自己附了表，寫「下表」不算缺資料
+        self.assertFalse(needs_figure("下表為加熱時間與溫度：\n時間(分)｜0｜2｜4\n溫度(°C)｜20｜35｜50\n何時溫度最高？"))
 
 
 if __name__ == "__main__":

@@ -19,10 +19,11 @@ from schemas import ExamGenerateReq, ExamUpdateReq, QuestionTypeEntry
 from services.ai_service import AIService, friendly_ai_error
 from services.errors import user_message
 from services.prompt_service import PromptService
-from services.validation_service import ValidationPipelineService, ValidationResult, copied_from, similar_stem
+from services.validation_service import (ValidationPipelineService, ValidationResult, copied_from, missing_context,
+                                         needs_figure, similar_stem)
 from services.range_service import select_range
 from services.scan_service import ScanService
-from services.prompt_service import CONTEXT_LIMIT, example_stem
+from services.prompt_service import CONTEXT_LIMIT, example_parts, example_stem
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,8 @@ class GenerationCancelled(Exception):
 
 
 DUP_RETRIES = 2   # 重複題最多重出幾次（每次都把已出過的題目告訴 AI）
+VERIFY_MARKS = ("AI 另外算", "AI 檢查覺得")   # 驗算對不上的原因開頭（和格式不合格、重複分開處理）
+TOPUP_ROUNDS = 3  # 一個大題出完還少題（被擋下來沒存）：再補出幾輪，盡量補到老師要的題數
 # 要驗算答案的科目和題型：需要計算、答案唯一的才驗（國文、英文、社會的答案多半是文字，同義不同字會誤判）
 VERIFY_SUBJECT_WORDS = ("數學", "自然", "理化", "物理", "化學", "生物", "地科", "地球科學")
 # 智能出題「自動」時先用 Gemini（老師在畫面上選了別的就照老師的）：實測 Cloudflare 的 Llama 寫不出正確的注音和錯別字（會改課文、配錯注音），
@@ -48,6 +51,7 @@ class ExamService:
         self.prompt = PromptService()
         self.validator = ValidationPipelineService()
         self.scan = ScanService()
+        self._group_fail: Optional[str] = None   # 上一組題組為什麼出不來（給老師看）
 
     def _prepare_context(self, req: ExamGenerateReq) -> ExamGenerateReq:
         """有填出題範圍：只取那幾課／那個觀念；沒填：把整份教材濃縮成約 4000 字（舊行為）。"""
@@ -69,10 +73,66 @@ class ExamService:
         """【System 2】命題範例只能學風格：題幹和範例幾乎一樣，或大段照抄（只換幾個字）都擋下來重出。
         兩邊都先拿掉選項再比（範例是從 PDF 抽的文字，選項常和題幹黏在同一行）。"""
         stem = example_stem(exam.stem_text or "")
+        if stem and any(similar_stem(stem, src) or copied_from(stem, src) for src in self._example_texts()):
+            return "和出版社的範例題幾乎一樣（範例只能參考風格，不能照抄）"
+        return None
+
+    def _example_texts(self) -> List[str]:
+        """命題範例拆成可以比對的段落：題目（拿掉選項）、題組題材各一段。"""
+        out = []
         for ex in self.prompt.style_examples:
-            src = example_stem(re.sub(r"^（[^）]{1,8}）", "", ex))   # 去掉「（選擇題）」這種大題標記
-            if stem and (similar_stem(stem, src) or copied_from(stem, src)):
-                return "和出版社的範例題幾乎一樣（範例只能參考風格，不能照抄）"
+            ex = re.sub(r"^（[^）]{1,8}）", "", ex)   # 去掉「（選擇題）」這種大題標記
+            ctx, _ = example_parts(ex)
+            out += [t for t in (example_stem(ex), ctx) if t]
+        return out
+
+    # 【System 2】題目要能單獨作答：學生只看得到題幹、選項（題組再加上題材），看不到解析；考卷也不能附圖
+    # （讀圖出題附了圖的題目例外：那張圖會印在題目下面）
+    @staticmethod
+    def _unanswerable(exam: ExamEntity, context: Optional[str] = None) -> Optional[str]:
+        stem = exam.stem_text or ""
+        has_fig = isinstance(exam.content, dict) and bool(exam.content.get("figure"))
+        if not has_fig and needs_figure(" ".join([stem, context or ""] + [str(o) for o in exam.options_data or []])):
+            return "題目要看圖（或沒附上的表）才能作答，但考卷不能附圖"
+        if missing_context(stem, context or ""):
+            return "題目沒有交代作答需要的情境或條件（例如只寫「此…」「該…」）"
+        return None
+
+    @staticmethod
+    def _copied_textbook(exam: ExamEntity, req: ExamGenerateReq) -> Optional[str]:
+        """【System 2】數理科不能照抄課本的例題、練習題（學生早就看過答案）。國文、社會常要引用課文原句，不檢查。
+        做法：題幹每 8 個字取一段，七成以上在課本裡找得到就算照抄（課本是 PDF 抽的文字，先拿掉空白和標點再比）。"""
+        if not any(w in (req.subject or "") for w in VERIFY_SUBJECT_WORDS) or not req.documentContext:
+            return None
+        stem = re.sub(r"[\W_]", "", exam.stem_text or "")
+        if len(stem) < 24:
+            return None
+        book = re.sub(r"[\W_]", "", req.documentContext)
+        grams = [stem[i:i + 8] for i in range(0, len(stem) - 7, 4)]
+        if sum(g in book for g in grams) / len(grams) >= 0.7:
+            return "照抄課本的例題或練習題（要改情境、數字重新出題）"
+        return None
+
+    @staticmethod
+    def _drop_repeated_context(exam: ExamEntity, context: Optional[str]) -> None:
+        """題組小題的題幹又整段貼了題材（考卷上題材已經印在前面）：拿掉重複的那段。
+        不拿掉的話同一組的小題開頭都一樣，會被當成重複題擋掉。"""
+        ctx, stem = (context or "").strip(), exam.stem_text or ""
+        if len(ctx) < 10 or not stem.startswith(ctx):
+            return
+        rest = stem[len(ctx):].lstrip("，,。 　\n")
+        if len(rest) >= 6:
+            exam.stem_text = rest
+            exam.content = {**(exam.content or {}), "stem": rest}
+
+    def _bad_context(self, ctx: str) -> Optional[str]:
+        """題組的共用題材不合格的原因：要看圖、本身是題目、照抄範例。"""
+        if needs_figure(ctx) and not getattr(self, "_figs", None):   # 讀圖出題時題材可以提到附的圖
+            return "題材要看圖（或沒附上的表），但考卷不能附圖；請改用文字把數據寫清楚，表格寫成文字表格（用「｜」分欄）"
+        if re.search(r"[？?]\s*$", ctx):
+            return "題材本身是一道題目；題材要寫情境、實驗或資料，問題放在小題"
+        if any(similar_stem(ctx, src) or copied_from(ctx, src) for src in self._example_texts()):
+            return "題材照抄了命題範例；情境、數字都要重新設計"
         return None
 
     # ── 公開 API ─────────────────────────────────────────────────────────────
@@ -128,7 +188,12 @@ class ExamService:
             self._do_generate(req, results, on_progress, db, skipped)
             self._raise_if_nothing(results)
             progress_cb("done", {"saved": len(results), "skipped": skipped,
-                                 "flagged": getattr(self, "_flagged", [])})
+                                 "flagged": getattr(self, "_flagged", []),
+                                 "ids": [str(e.id) for e in results],
+                                 # 讀圖出題：哪些題目要附圖、附哪一頁的哪一塊（前端裁好圖再交回來看圖驗算）
+                                 "figures": [{"id": str(e.id), "page": e.content["figure"]["page"],
+                                              "box_2d": e.content["figure"]["box_2d"]}
+                                             for e in results if isinstance(e.content, dict) and e.content.get("figure")]})
         except GenerationCancelled:
             # 取消＝這次出題整個不算：已經存進題庫的題目全部刪掉
             for exam in results:
@@ -199,6 +264,9 @@ class ExamService:
             stem = (node.get("stem") or "").strip()
             if not stem:
                 continue
+            fig = self._clean_figure(node.get("figure"))
+            if fig:   # 讀圖出題：驗算的 AI 看不到圖，把圖的文字說明附上（看圖驗算另外在畫面裁好圖之後做）
+                stem += f"（這題附圖，圖的內容：{fig['description']}）"
             given = (node.get("answers") if q_type in ("fill", "multiple")
                      else node.get("model_answer") if q_type == "short" else node.get("answer"))
             if not given:
@@ -216,7 +284,8 @@ class ExamService:
         return out
 
     _REVIEW_RULE = ("另外請替每一題「審題」：題目本身真的有錯才在 issue 寫出問題（例如錯字、英文文法錯誤、條件不足或互相矛盾、"
-                    "不只一個選項正確、某個選項明顯荒謬或和其他選項不同類、看完題目還是不知道要答什麼），"
+                    "不只一個選項正確、某個選項明顯荒謬或和其他選項不同類、看完題目還是不知道要答什麼、"
+                    "作答需要的數據或情境沒寫在題目裡（只寫在解析不算）、要看圖或表才能作答但題目沒有附），"
                     "沒有問題就寫空字串。只挑真正的錯誤，不要挑寫作風格或難易度。")
 
     @staticmethod
@@ -268,9 +337,9 @@ class ExamService:
             got = str(r.get("answer") or "").strip()
             if got and not self._same_answer(q_type, given, got):
                 shown = "；".join(map(str, given)) if isinstance(given, list) else str(given)
-                out[i] = f"驗算答案不一致（題目答案：{shown[:40]}；重新解出：{got[:40]}）"
+                out[i] = f"AI 另外算一次得到 {got[:40]}，和題目給的答案 {shown[:40]} 不一樣"
             elif not self._no_issue(r.get("issue")):
-                out[i] = f"審題發現問題：{str(r.get('issue')).strip()[:80]}"
+                out[i] = f"AI 檢查覺得：{str(r.get('issue')).strip()[:80]}"
             if out[i]:
                 logger.warning("第 %d 題%s", i + 1, out[i])
 
@@ -295,7 +364,7 @@ class ExamService:
                 ok = ok.strip().lower() not in ("false", "否", "no", "0")
             issue = r.get("issue")
             if ok is False or (ok is not True and not self._no_issue(issue)):
-                out[i] = f"審題發現問題：{str(issue or '答案不正確').strip()[:80]}"
+                out[i] = f"AI 檢查覺得：{str(issue or '答案不正確').strip()[:80]}"
                 logger.warning("第 %d 題%s", i + 1, out[i])
 
     @staticmethod
@@ -366,6 +435,8 @@ class ExamService:
     @staticmethod
     def _bad_single(exam: ExamEntity) -> Optional[str]:
         """選擇題：英文選項只差一個字母（usually／usualy）幾乎一定是拼錯字當干擾選項；選項也不能重複。"""
+        if exam.options_data is not None and len(exam.options_data) != 4:
+            return f"選擇題要剛好 4 個選項（A～D），這題有 {len(exam.options_data)} 個"
         opts = [re.sub(r"^\s*[\(（]?[A-Da-d][\)）.、．]\s*", "", str(o)).strip().lower() for o in (exam.options_data or [])]
         if len(set(opts)) < len(opts):
             return "選項有重複"
@@ -439,9 +510,45 @@ class ExamService:
         return None
 
     @staticmethod
-    def _duplicate_of(exam: ExamEntity, results: List[ExamEntity]) -> Optional[int]:
+    def _answer_value(exam: ExamEntity) -> str:
+        """正確答案的內容（選擇題是答案那個選項的文字，不是字母），比較兩題是不是問同一件事用"""
+        if exam.answers_data:
+            v = "、".join(str(x) for x in exam.answers_data)
+        elif exam.options_data and exam.answer_text:
+            m = re.search(r"[A-D]", exam.answer_text.upper())
+            i = "ABCD".index(m.group(0)) if m else -1
+            v = str(exam.options_data[i]) if 0 <= i < len(exam.options_data) else ""
+            v = re.sub(r"^\s*[\(（]?[A-Da-d][\)）.、．]\s*", "", v)
+        else:
+            v = exam.answer_text or ""
+        return re.sub(r"[\s。．.]", "", v)
+
+    @staticmethod
+    def _figure_id(exam: ExamEntity) -> Optional[str]:
+        c = exam.content if isinstance(exam.content, dict) else {}
+        return (c.get("figure") or {}).get("id")
+
+    @classmethod
+    def _duplicate_of(cls, exam: ExamEntity, results: List[ExamEntity]) -> Optional[int]:
+        fig = cls._figure_id(exam)
         for k, prev in enumerate(results):
-            if exam.stem_text and prev.stem_text and similar_stem(exam.stem_text, prev.stem_text):
+            if not (exam.stem_text and prev.stem_text):
+                continue
+            if fig and fig == cls._figure_id(prev):
+                # 同一張圖的題目：開頭常常都在描述同一張圖、數字也都是圖上的（6、8），
+                # 只比「問什麼」——拿掉兩題共同的開頭，剩下的問法一樣才算重複
+                a, b = exam.stem_text.strip(), prev.stem_text.strip()
+                n = 0
+                while n < min(len(a), len(b)) and a[n] == b[n]:
+                    n += 1
+                ra, rb = a[n:], b[n:]
+                if not ra or not rb or (len(ra) >= 4 and len(rb) >= 4 and similar_stem(ra, rb)):
+                    return k + 1
+                va, vb = cls._answer_value(exam), cls._answer_value(prev)
+                if va and va == vb:   # 同一張圖、正確答案也一樣（「AB 多長」和「斜邊多長」都是 10）：換句話問同一題
+                    return k + 1
+                continue
+            if similar_stem(exam.stem_text, prev.stem_text):
                 return k + 1
         return None
 
@@ -479,6 +586,11 @@ class ExamService:
         skipped: Optional[List[dict]] = None,
     ):
         skipped = skipped if skipped is not None else []
+        # 讀圖出題：教材裡的圖（看圖步驟寫好的文字說明）放進提示詞，schema 多一個 figure（圖的編號）。
+        # 出題本身不送圖片，所以 Cloudflare、Gemini 照原本的順序輪流用
+        self._figs = {f.id: f for f in (req.figures or [])[:15]}
+        self.prompt.figures = [{"id": f.id, "page": f.page, "kind": f.kind, "description": f.description}
+                               for f in self._figs.values()]
         req = self._prepare_context(req)
         self.prompt.style_examples = [e for e in (req.styleExamples or []) if e and e.strip()][:8]
         if req.sections and any(self._section_count(s) > 0 for s in req.sections):
@@ -616,55 +728,83 @@ class ExamService:
                               callback: Callable[[int, int], None], db: Session, skipped: List[dict]):
         sections = [s for s in req.sections if self._section_count(s) > 0]
         total = min(sum(self._section_count(s) for s in sections), MAX_QUESTIONS)
-        flagged = self._flagged = []   # 驗算對不上、標成未通過的題目（done 事件會帶給前端）
+        flagged = self._flagged = []   # 答案 AI 沒辦法確定、請老師確認的題目（done 事件會帶給前端）
+        doubt: dict = {}               # 題號 → (題目, 原因)：驗算對不上、先放著等補題換掉的題目
         batch_id = uuid.uuid4()
         idx = 0
 
-        def save(ai_response, q_type, points, extra, sub_type=None, context=None, wrong=None):
+        def save(ai_response, q_type, points, extra, sub_type=None, context=None, wrong=None, order=None, quiet=False):
+            """存一題（不合格會重出）。order：題號（補題時用被擋下來那一題的位置）；quiet：補題時存不成就算了，不另外記一筆。
+            回傳有沒有存進題庫。"""
+            o = order or idx
             exam = self._build_exam(req, ai_response, self.validator.run_pipeline(ai_response, q_type),
-                                    q_type, points, idx, total, batch_id)
+                                    q_type, points, o, total, batch_id)
             exam.content = {**(exam.content or {}), **extra, **({"_sub_type": sub_type} if sub_type else {})}
+            self._drop_repeated_context(exam, context)
             dup = self._duplicate_of(exam, results)
             alike = None if dup else self._overlap_of(exam, results)
-            bad = self._copied_example(exam) or self._bad_format(exam, q_type) or wrong
-            # 【System 2】重複題、格式不合格的填充題都不存，改重出一題補上，讓題數符合老師的設定。
+            bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
+                   or self._bad_format(exam, q_type) or wrong)
+            # 【System 2】重複題、格式不合格、不能作答（缺條件、要看圖）的題目都不存，改重出一題補上，讓題數符合老師的設定。
             # 重出時把已經出過的題幹告訴 AI；題組的小題用該組的共用題材重出，題目才會接得上題材。
             # 選項內容太像（alike）也重出，但重出還是像就照存：教材很短時本來就會考到同幾句，題數比較重要。
             tries = 0
             while (dup or bad or alike) and tries < DUP_RETRIES:
                 tries += 1
                 why = f"和第 {dup} 題重複" if dup else bad or f"選項和第 {alike} 題用的是同幾句課文"
-                logger.warning("第 %d 題%s，第 %d 次重出", idx, why, tries)
+                logger.warning("第 %d 題%s，第 %d 次重出", o, why, tries)
                 avoid = [r.stem_text for r in results if r.stem_text] + ([exam.stem_text] if exam.stem_text else [])
                 if alike:
                     used = "、".join(dict.fromkeys(q for o in (exam.options_data or []) for q in self._quotes(o)))
                     avoid.append(f"（選項不要再用這幾句：{used[:200]}，換考教材裡其他的句子或觀念）")
-                again = self._fallback_single(req, q_type, idx, 1, idx, sub_type, avoid, context)[0]
+                elif bad and not dup:
+                    avoid.append(f"（上一題不合格：{bad[:40]}）")
+                again = self._fallback_single(req, q_type, o, 1, o, sub_type, avoid, context)[0]
                 if self._is_mock(again):
                     break
                 exam = self._build_exam(req, again, self.validator.run_pipeline(again, q_type),
-                                        q_type, points, idx, total, batch_id)
+                                        q_type, points, o, total, batch_id)
                 exam.content = {**(exam.content or {}), **extra, **({"_sub_type": sub_type} if sub_type else {})}
+                self._drop_repeated_context(exam, context)
                 dup = self._duplicate_of(exam, results)
                 alike = None if dup else self._overlap_of(exam, results)
-                bad = (self._copied_example(exam) or self._bad_format(exam, q_type)
-                       or self._verify(req, q_type, [again], context)[0])
-            if dup or (bad and not bad.startswith(("驗算", "審題"))):
+                bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
+                       or self._bad_format(exam, q_type) or self._verify(req, q_type, [again], context)[0])
+            if dup or (bad and not bad.startswith(VERIFY_MARKS)):
                 why = f"和第 {dup} 題重複" if dup else bad
-                skipped.append({"order": idx, "stem": exam.stem_text,
-                                "reason": f"{why}，重出 {tries} 次還是不行，沒有存"})
-                return
+                if not quiet:
+                    skipped.append({"order": o, "stem": exam.stem_text, "dup": bool(dup), "reason": f"{why}，沒有存"})
+                return False
             if bad:
-                # 驗算一直對不上：題目還是存（題數不能少），但標成「AI 驗證未通過」，寫明兩邊的答案請老師確認
-                exam.is_valid = False
-                exam.feedback_log = (exam.feedback_log or []) + [{
-                    "isValid": False, "confidenceLevel": "低",
-                    "feedbackMessage": f"{bad}（重出 {tries} 次還是沒通過，請老師確認）"}]
-                flagged.append({"order": idx, "stem": exam.stem_text, "reason": bad})
+                # 驗算一直對不上：先不存，等「補題」換一題答案確定的；補不到才存起來，標記請老師確認答案（keep_doubt）
+                if not quiet:
+                    doubt[o] = (exam, bad)
+                return False
             db.add(exam)
             db.commit()
             db.refresh(exam)
             results.append(exam)
+            return True
+
+        def keep_doubt(o):
+            """補題也換不掉的題目：還是存進題庫（題數不能少），標記請老師確認答案"""
+            exam, bad = doubt.pop(o)
+            if self._duplicate_of(exam, results):
+                skipped.append({"order": o, "stem": exam.stem_text, "dup": True, "reason": "沒有存"})
+                return
+            exam.is_valid = False
+            exam.feedback_log = (exam.feedback_log or []) + [{
+                "isValid": False, "confidenceLevel": "低", "feedbackMessage": f"{bad}，請老師確認答案"}]
+            flagged.append({"order": o, "stem": exam.stem_text, "reason": bad})
+            db.add(exam)
+            db.commit()
+            db.refresh(exam)
+            results.append(exam)
+
+        def give_up(sk):
+            """補題也補不到：原因寫白話"""
+            sk["reason"] = ("教材內容太少，沒辦法出這麼多不重複的題目，這題沒有存" if sk.pop("dup", False)
+                            else sk["reason"].replace("，沒有存", "，換了幾題都不合格，這題沒有存"))
 
         def stop_if_exhausted():
             if getattr(self, "_cancel", None) is not None and self._cancel.is_set():
@@ -674,59 +814,132 @@ class ExamService:
                 logger.warning("AI 都不能用，停止出題：%s", self.ai.last_error)
                 raise ValueError(f"{friendly_ai_error(self.ai.last_error)}（已經停止出題，已存 {len(results)} 題）")
 
-        for si, sec in enumerate(sections):
-            if idx >= MAX_QUESTIONS:
-                return
-            stop_if_exhausted()
-            q_type = sec.type or "single"
-            sec_title = f"{CN_NUM[si] if si < len(CN_NUM) else si + 1}、{sec.title or self.prompt.type_label(q_type)}"
-            base = {"section_order": si + 1, "section_title": sec_title}
+        try:
+            for si, sec in enumerate(sections):
+                if idx >= MAX_QUESTIONS:
+                    return
+                stop_if_exhausted()
+                q_type = sec.type or "single"
+                sec_title = f"{CN_NUM[si] if si < len(CN_NUM) else si + 1}、{sec.title or self.prompt.type_label(q_type)}"
+                base = {"section_order": si + 1, "section_title": sec_title}
 
-            if sec.kind == "group":
-                label = self.prompt.group_label(sec.groupType, sec.title)
-                for g, size in enumerate(self._group_sizes(sec)):
-                    stop_if_exhausted()
-                    size = min(size, MAX_QUESTIONS - idx)
-                    if size <= 0:
-                        return
-                    gr = self._group_with_retry(req, sec, [q_type] * size, idx + 1,
-                                                [r.stem_text for r in results if r.stem_text])
-                    checks = self._verify(req, q_type, gr[1][:size], gr[0]) if gr else [None] * size
-                    group_id = str(uuid.uuid4())
-                    for i in range(size):
-                        idx += 1
-                        q = gr[1][i] if gr and i < len(gr[1]) else None
-                        if not q or self._is_mock(q):
-                            logger.warning("%s 第 %d 組第 %d 小題生成失敗，略過", sec_title, g + 1, i + 1)
+                if sec.kind == "group":
+                    label = self.prompt.group_label(sec.groupType, sec.title)
+                    for g, size in enumerate(self._group_sizes(sec)):
+                        stop_if_exhausted()
+                        size = min(size, MAX_QUESTIONS - idx)
+                        if size <= 0:
+                            return
+                        gr = self._group_with_retry(req, sec, [q_type] * size, idx + 1,
+                                                    [r.stem_text for r in results if r.stem_text])
+                        for _ in range(TOPUP_ROUNDS - 1):   # 【補題】整組都失敗：再出幾次，不要整組少掉
+                            if gr:
+                                break
+                            stop_if_exhausted()
+                            gr = self._group_with_retry(req, sec, [q_type] * size, idx + 1,
+                                                        [r.stem_text for r in results if r.stem_text])
+                        checks = self._verify(req, q_type, gr[1][:size], gr[0]) if gr else [None] * size
+                        group_id = str(uuid.uuid4())
+                        group_skip, first = len(skipped), idx + 1
+                        for i in range(size):
+                            idx += 1
+                            q = gr[1][i] if gr and i < len(gr[1]) else None
+                            if not q or self._is_mock(q):
+                                logger.warning("%s 第 %d 組第 %d 小題生成失敗，略過", sec_title, g + 1, i + 1)
+                                # 少了的題目要告訴老師原因，不要默默少一題
+                                skipped.append({"order": idx, "stem": f"{label}第 {g + 1} 組第 {i + 1} 小題",
+                                                "reason": self._group_fail or "AI 沒有產生這一題，沒有存"})
+                                callback(idx, total)
+                                continue
+                            save(q, q_type, sec.points, {**base, "group_id": group_id, "group_label": label,
+                                                         "group_index": g + 1, "group_order": i + 1,
+                                                         "group_size": size, "group_context": gr[0]},
+                                 context=gr[0], wrong=checks[i] if i < len(checks) else None)
                             callback(idx, total)
-                            continue
-                        save(q, q_type, sec.points, {**base, "group_id": group_id, "group_label": label,
-                                                     "group_index": g + 1, "group_order": i + 1,
-                                                     "group_size": size, "group_context": gr[0]},
-                             context=gr[0], wrong=checks[i] if i < len(checks) else None)
-                        callback(idx, total)
-            else:
-                remaining, batch_start = sec.count, 1
-                while remaining > 0 and idx < MAX_QUESTIONS:
-                    stop_if_exhausted()
-                    n = min(remaining, self.ai.batch_size, MAX_QUESTIONS - idx)
-                    batch = self._batch_with_retry(req, q_type, batch_start, n, idx + 1, sec.subType,
-                                                   [r.stem_text for r in results if r.stem_text])
-                    checks = self._verify(req, q_type, batch)   # 整批一起驗算，省額度
-                    for q, wrong in zip(batch, checks):
-                        idx += 1
-                        if self._is_mock(q):
+                        # 【補題】這組有小題被擋下來或答案沒把握：用同一段題材再出，接手那一題的題號
+                        targets = sorted(list(skipped[group_skip:]) + [{"order": o, "stem": doubt[o][0].stem_text, "doubt": True}
+                                                                       for o in doubt if first <= o <= idx],
+                                         key=lambda t: t["order"])
+                        for sk in targets:
+                            filled = False
+                            for _ in range(TOPUP_ROUNDS if gr else 0):
+                                stop_if_exhausted()
+                                avoid = [r.stem_text for r in results if r.stem_text] + [sk.get("stem") or ""]
+                                again = self._fallback_single(req, q_type, sk["order"], 1, sk["order"], sec.subType,
+                                                              avoid, gr[0])[0]
+                                if self._is_mock(again):
+                                    break
+                                pos = sk["order"] - (idx - size)   # 被換掉的是這組的第幾小題，補上的就排在那裡
+                                if save(again, q_type, sec.points,
+                                        {**base, "group_id": group_id, "group_label": label, "group_index": g + 1,
+                                         "group_order": pos, "group_size": size, "group_context": gr[0]},
+                                        context=gr[0], wrong=self._verify(req, q_type, [again], gr[0])[0],
+                                        order=sk["order"], quiet=True):
+                                    doubt.pop(sk["order"]) if sk.get("doubt") else skipped.remove(sk)
+                                    callback(min(len(results), total), total)
+                                    filled = True
+                                    break
+                            if not filled:
+                                keep_doubt(sk["order"]) if sk.get("doubt") else give_up(sk)
+                else:
+                    sec_start, skip_start, first = len(results), len(skipped), idx + 1
+                    remaining, batch_start = sec.count, 1
+                    while remaining > 0 and idx < MAX_QUESTIONS:
+                        stop_if_exhausted()
+                        n = min(remaining, self.ai.batch_size, MAX_QUESTIONS - idx)
+                        batch = self._batch_with_retry(req, q_type, batch_start, n, idx + 1, sec.subType,
+                                                       [r.stem_text for r in results if r.stem_text])
+                        checks = self._verify(req, q_type, batch)   # 整批一起驗算，省額度
+                        for q, wrong in zip(batch, checks):
+                            idx += 1
+                            if self._is_mock(q):
+                                skipped.append({"order": idx, "stem": f"{sec_title}第 {idx} 題",
+                                                "reason": f"AI 沒有產生這一題（{friendly_ai_error(self.ai.last_error)}），沒有存"
+                                                if self.ai.last_error else "AI 沒有產生這一題，沒有存"})
+                                callback(idx, total)
+                                continue
+                            save(q, q_type, sec.points, base, sub_type=sec.subType, wrong=wrong)
                             callback(idx, total)
-                            continue
-                        save(q, q_type, sec.points, base, sub_type=sec.subType, wrong=wrong)
-                        callback(idx, total)
-                    remaining -= n
-                    batch_start += n
-            logger.info("大題完成：%s", sec_title)
+                        remaining -= n
+                        batch_start += n
+                    # 【補題】有題目被擋下來（重複、格式不合格、AI 沒產生）：再出幾輪補上，題數要符合老師的設定。
+                    # 補上的題目接手被擋那一題的題號，「沒有存」的清單裡就拿掉那一筆
+                    pending = sorted(skipped[skip_start:] + [{"order": o, "stem": doubt[o][0].stem_text, "doubt": True}
+                                                             for o in doubt if o >= first],
+                                     key=lambda t: t["order"])
+                    rounds = 0
+                    while pending and rounds < TOPUP_ROUNDS and len(results) < MAX_QUESTIONS:
+                        stop_if_exhausted()
+                        rounds += 1
+                        n = min(len(pending), self.ai.batch_size)
+                        logger.info("%s 少 %d 題，第 %d 輪補題", sec_title, len(pending), rounds)
+                        avoid = [r.stem_text for r in results if r.stem_text] + [sk.get("stem") or "" for sk in pending]
+                        avoid.append("（補題：前面有題目重複或不合格被擋下來，請換教材裡還沒考過的觀念、段落或問法）")
+                        batch = self._batch_with_retry(req, q_type, batch_start, n, pending[0]["order"], sec.subType, avoid)
+                        checks = self._verify(req, q_type, batch)
+                        batch_start += n
+                        for q, wrong in zip(batch, checks):
+                            if not pending or self._is_mock(q):
+                                continue
+                            if save(q, q_type, sec.points, base, sub_type=sec.subType, wrong=wrong,
+                                    order=pending[0]["order"], quiet=True):
+                                t = pending.pop(0)
+                                doubt.pop(t["order"]) if t.get("doubt") else skipped.remove(t)
+                                callback(min(len(results), total), total)
+                    for t in pending:   # 補不到：答案沒把握的還是存（請老師確認），其他的寫明原因
+                        keep_doubt(t["order"]) if t.get("doubt") else give_up(t)
+                    if pending:
+                        logger.warning("%s 補了 %d 輪還有 %d 題補不到", sec_title, rounds, len(pending))
+                logger.info("大題完成：%s", sec_title)
+        finally:
+            # 中途停下來（題數上限、AI 額度用完）時，還放著等補題的題目也要存，不能默默不見
+            for o in sorted(doubt):
+                keep_doubt(o)
 
     def _group_with_retry(self, req: ExamGenerateReq, sec, item_types: List[str], global_start: int,
                           avoid_stems: Optional[List[str]] = None):
-        """出一組題組：回傳 (共用題材, [小題 JSON...])，失敗回傳 None"""
+        """出一組題組：回傳 (共用題材, [小題 JSON...])，失敗回傳 None（原因放在 self._group_fail，給老師看）。
+        【System 2】題材也要檢查：要看圖、本身是一道題目、照抄命題範例的都退回重寫，並告訴 AI 哪裡不合格。"""
         system_prompt = self.prompt.build_group_system_prompt(req.subject or "", req.grade or "")
         user_prompt = self.prompt.build_group_user_prompt(
             req.subject or "", req.grade or "", req.topic or "", sec.groupType, sec.subType, sec.title,
@@ -734,14 +947,21 @@ class ExamService:
             avoid_stems=avoid_stems,
         )
         schema = self.prompt.get_group_schema()
+        self._group_fail, feedback = None, ""
         for attempt in range(MAX_RETRIES + 1):
-            raw = self.ai.generate_batch(system_prompt, user_prompt, req.subject or "", req.topic or "",
+            raw = self.ai.generate_batch(system_prompt, user_prompt + feedback, req.subject or "", req.topic or "",
                                          global_start, len(item_types), "single", schema)
             try:
                 data = json.loads(self._extract_json(raw))
                 ctx, arr = (data.get("context") or "").strip(), data.get("questions") or []
                 if ctx and isinstance(arr, list) and len(arr) >= len(item_types):
-                    return ctx, [json.dumps(q, ensure_ascii=False) for q in arr]
+                    why = self._bad_context(ctx)
+                    if not why:
+                        return ctx, [json.dumps(q, ensure_ascii=False) for q in arr]
+                    logger.warning("題組第 %d 次：%s（題材：%s）", attempt + 1, why, ctx[:60])
+                    self._group_fail = f"題組題材不合格：{why}。重寫 {attempt + 1} 次還是不行，這組沒有存"
+                    feedback = f"\n【上一次的題材不合格，請整組重寫】{why}。\n"
+                    continue
                 logger.warning("題組第 %d 次：題材為空或小題數不足（%d/%d）", attempt + 1, len(arr), len(item_types))
             except Exception as e:
                 logger.warning("題組第 %d 次解析失敗：%s", attempt + 1, e)
@@ -766,6 +986,19 @@ class ExamService:
             return []
 
     # ── ExamEntity 建構 ──────────────────────────────────────────────────────
+
+    def _clean_figure(self, f) -> Optional[dict]:
+        """AI 說這題要附哪張圖（圖的編號，例如「圖2」）：要是這次真的有的圖，不然就不附圖"""
+        figs = getattr(self, "_figs", None) or {}
+        if isinstance(f, dict):
+            f = f.get("id")
+        key = re.sub(r"\s", "", str(f or ""))
+        if key and key not in figs and key.isdigit():
+            key = f"圖{key}"
+        ref = figs.get(key)
+        if not ref:
+            return None
+        return {"id": ref.id, "page": ref.page, "box_2d": list(ref.box_2d), "description": ref.description}
 
     def _build_exam(
         self,
@@ -818,6 +1051,11 @@ class ExamService:
                 exam.answer_text = node.get("answer", "").strip() or None
 
             exam.title = self._build_title(req, q_type, batch_order, exam.stem_text)
+            fig = self._clean_figure(node.get("figure"))
+            if fig:
+                node["figure"] = fig
+            else:
+                node.pop("figure", None)
             exam.content = node
 
         except Exception as e:

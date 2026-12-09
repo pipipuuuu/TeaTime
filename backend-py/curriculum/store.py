@@ -20,6 +20,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from models import CurriculumFileEntity
+from services.validation_service import missing_context, needs_figure
 
 from .drive import DriveError, download, extract_text
 
@@ -120,10 +121,13 @@ _SECTION = re.compile(r"(?m)^[ \t　]*([一二三四五六七八九十]{1,2})[�
 
 
 def split_questions(text: str) -> list[dict]:
-    """把試卷文字切成一題一題：[{section, no, text}]。切不出來就回空陣列。"""
+    """把試卷文字切成一題一題：[{section, no, text, context}]。切不出來就回空陣列。
+    context：題組的共用題材（「將30公克的白糖倒入90公克的水中…請回答下列問題」）。PDF 抽文字時題材會接在
+    上一題最後一個選項後面，這裡把它移到後面的小題上，小題才不會只剩「此糖水溶液…」。"""
     starts = list(_Q_START.finditer(text))
     sections = [(m.start(), m.group(2).strip()) for m in _SECTION.finditer(text)]
-    out = []
+    out: list[dict] = []
+    pending, context, left = "", "", 0   # 上一題後面接的題材、這一組的題材、這組還能再接幾個小題
     for i, m in enumerate(starts):
         end = starts[i + 1].start() if i + 1 < len(starts) else min(len(text), m.start() + 600)
         end = min([end] + [pos for pos, _ in sections if m.start() < pos < end])   # 不要把下一大題的標題算進來
@@ -133,9 +137,53 @@ def split_questions(text: str) -> list[dict]:
         sec = next((name for pos, name in reversed(sections) if pos <= m.start()), "")
         sec = re.split(r"[：:（(]", sec)[0].strip()
         no = int(m.group(1)) if m.group(1) else (out[-1]["no"] + 1 if out else 1)
-        for no, piece in _chain(body, no, bool(m.group(1))):
-            out.append({"section": sec, "no": no, "text": piece[:320] + ("…" if len(piece) > 320 else "")})
+        lead = _section_lead(text, sections, starts[i - 1].start() if i else 0, m.start())
+        for k, (no, piece) in enumerate(_chain(body, no, bool(m.group(1)))):
+            piece, tail = _split_tail(piece)
+            same = bool(out) and out[-1]["section"] == sec
+            start = lead if k == 0 and lead else (pending if same else "")
+            if start:                       # 前面接著題材：這題是新題組的第一個小題
+                context, left = start, GROUP_MAX - 1
+            elif same and context and left > 0 and no == out[-1]["no"] + 1:
+                left -= 1                   # 同一組的下一個小題
+            else:
+                context, left = "", 0
+            pending = tail
+            out.append({"section": sec, "no": no, "text": _clip(piece, 320), "context": _clip(context, 300)})
     return out
+
+
+GROUP_MAX = 4   # 一組題組最多幾個小題（題材不要一路傳給後面不相干的題目）
+
+
+_OPTION = re.compile(r"[(（]\s*[A-EＡ-Ｅ]\s*[)）]")
+
+
+def _section_lead(text: str, sections: list, after: int, before: int) -> str:
+    """大題標題的下一行到第一題之間的文字＝這個大題第一組題組的題材
+    （「二、題組：(每個答案3分)」下一行「大雄不小心將鐵粉和糖混合…請回答下列問題：」）。沒有就回空字串。"""
+    heads = [pos for pos, _ in sections if after < pos < before]
+    if not heads:
+        return ""
+    nl = text.find("\n", heads[-1])
+    lead = re.sub(r"\s+", " ", text[nl + 1:before]).strip() if 0 <= nl < before else ""
+    return lead if len(re.findall(r"[一-鿿]", lead)) >= 8 else ""
+
+
+def _clip(t: str, n: int) -> str:
+    return t[:n] + ("…" if len(t) > n else "")
+
+
+def _split_tail(piece: str) -> tuple[str, str]:
+    """選擇題最後一個選項的句號之後多出來的文字＝下一組題組的共用題材。回傳 (這題, 題材)。"""
+    opts = list(_OPTION.finditer(piece))
+    if len(opts) < 2:
+        return piece, ""
+    end = piece.find("。", opts[-1].end())
+    tail = piece[end + 1:].strip() if end >= 0 else ""
+    if len(re.findall(r"[一-鿿]", tail)) < 8:   # 頁碼、答案殘字這類短雜訊不算
+        return piece, ""
+    return piece[:end + 1].strip(), tail
 
 
 _ANSWER = r"(?:[(（]\s*[A-EＡ-Ｅ]?\s*[)）]\s*)?"
@@ -159,6 +207,20 @@ def _chain(body: str, no: int, numbered: bool) -> list[tuple[int, str]]:
     return pieces + [(no, body)]
 
 
+# 題幹中間指著前文的「此、該」（「下列關於此糖水溶液」「則該處的海洋深度」）；「因此」「應該」「此外」「此時」不算
+_REFERS_BACK = re.compile(r"(?<![因如彼從在就藉由])此(?![外時])|(?<!應)該")
+
+
+def usable_example(q: dict) -> bool:
+    """能不能當命題範例：要看圖、表的不行（AI 看不到圖，學了也會寫「如附圖」）；
+    沒有題組題材卻指著前文（「此糖水溶液…」）的也不行，AI 會學成沒頭沒尾的題目。"""
+    text, context = q.get("text") or "", q.get("context") or ""
+    if needs_figure(text) or needs_figure(context):
+        return False
+    stem = re.split(r"[(（]\s*[AＡ]\s*[)）]", re.sub(r"^\s*[(（]\s*[A-EＡ-Ｅa-e]?\s*[)）]\s*(?:\(\d+\)\s*)?", "", text))[0]
+    return bool(context) or not (missing_context(stem) or _REFERS_BACK.search(stem))
+
+
 def exam_examples(db, unit: dict, count: int = 6) -> list[dict]:
     """這個單元的出版社試卷題目，平均從整份卷挑 count 題（各大題都有），每題附來源。"""
     picked: list[dict] = []
@@ -173,6 +235,7 @@ def exam_examples(db, unit: dict, count: int = 6) -> list[dict]:
         # 卷首的「重點整理」也有編號，但不是題目：有「選擇題、填充題…」這種大題標題的才算
         real = [q for q in qs if q.get("section", "").endswith(("題", "題組"))]
         qs = real or [q for q in qs if re.search(r"[？?＿_]|[(（][A-EＡ-Ｅ][)）]", q["text"])]
+        qs = [q for q in qs if usable_example(q)]
         if not qs:
             continue
         step = max(1, len(qs) // per)

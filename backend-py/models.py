@@ -80,6 +80,18 @@ class ExamEntity(Base):
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
 
 
+class FigureCacheEntity(Base):
+    """讀圖出題看過的教材頁面：同一份檔案（doc_key＝檔案內容的 SHA-256）的同一頁不用再花 Gemini 額度看一次。
+    figures 是這頁的圖 [{box_2d, kind, description}]，空陣列＝這頁看過了、沒有可以出題的圖。"""
+    __tablename__ = "figure_cache"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    doc_key = Column(String(80), index=True, nullable=False)
+    page = Column(Integer, nullable=False)
+    figures = Column(JSONB, nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
+
 # ───────────────────────── 三端共用的資料（MCP server 管） ─────────────────────────
 # 老師和學生是多對多：一個學生可以有好幾位家教，每段關係記著是哪一科（EnrollmentEntity）。
 

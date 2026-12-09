@@ -10,7 +10,7 @@ import base64
 import logging
 import requests
 import threading
-from typing import Optional, Dict, Any
+from typing import List, Optional, Dict, Any
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +58,8 @@ class _BadGeminiKey(Exception):
 
 
 class AIService:
+    images: tuple = ()   # 讀圖：這次呼叫附的圖片 [{mime, data}]（FigureService 看圖、看圖驗算用；空的就是一般文字）
+    key_offset: int = 0  # 從第幾把 Gemini 金鑰開始試（看圖驗算換另一把，分散額度）
     _cooldown: Dict[str, float] = {}  # 額度用完的服務先跳過一段時間（所有出題共用，知道今天哪個服務沒額度了）
     def __init__(self):
         # AI_PROVIDER：cloudflare（預設，和 AI 助教共用，不需要金鑰）或 gemini（需要 GEMINI_API_KEY）
@@ -133,14 +135,23 @@ class AIService:
             self.last_error = self.last_error or "今天的 AI 免費額度都用完了"
             return None
         errors = []
-        for name in self._order(prefer):
+        names = self._order(prefer)
+        if self.images:   # 看圖：只有 Gemini 看得懂圖片（Cloudflare 的 Llama 只吃文字）
+            names = [n for n in names if n == "gemini"] or (["gemini"] if self._has("gemini") else [])
+            if not names:
+                self.last_error = "讀圖要用 Gemini，但 .env 沒有設定 GEMINI_API_KEY"
+                return None
+        for name in names:
             try:
                 if name == "cloudflare":
                     # Worker 單次回覆上限 2048 tokens
                     result = self._call_worker(system, user, schema, max_tokens=min(max_tokens, 2048), timeout=timeout)
                 else:
+                    parts: List[Dict[str, Any]] = [{"inline_data": {"mime_type": im["mime"], "data": im["data"]}} for im in self.images]
+                    if self.images:
+                        user = f"（上面依序是教材的第 1～{len(self.images)} 張圖片）\n\n" + user
                     body: Dict[str, Any] = {
-                        "contents": [{"role": "user", "parts": [{"text": user}]}],
+                        "contents": [{"role": "user", "parts": parts + [{"text": user}]}],
                         "generationConfig": {"maxOutputTokens": max_tokens, "temperature": temperature, "topP": 0.95},
                     }
                     if system:
@@ -270,6 +281,9 @@ class AIService:
             return None
         now = time.time()
         keys = [k for k in self.api_keys if self._key_cooldown.get(k, 0) <= now]
+        if keys and self.key_offset:
+            off = self.key_offset % len(keys)
+            keys = keys[off:] + keys[:off]
         if not keys:
             raise AIQuotaError("Gemini 的金鑰都暫時用完了，請稍後再試。")
         bad = 0

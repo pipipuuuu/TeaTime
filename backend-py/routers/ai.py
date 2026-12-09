@@ -10,7 +10,10 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from services.ai_service import AIService, friendly_ai_error
+import os
+import requests
+
+from services.ai_service import AIService, friendly_ai_error, gemini_keys
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -52,3 +55,36 @@ def ask_json(req: JsonReq):
         logger.warning("AI（/api/ai/json）回傳格式不對：%s", raw[:300])
         raise HTTPException(status_code=502, detail="AI 沒有回傳正確的格式，請再試一次")
     return {"result": data}
+
+
+# 給負責部署的人看：Gemini 為什麼不能用（讀圖出題只能用 Gemini）。每把金鑰各問一句很短的話，
+# 只顯示金鑰最後 4 碼，不會露出金鑰本身。網址：/api/ai/gemini-status
+_WHY = {401: "金鑰錯誤或沒有權限", 403: "金鑰錯誤、沒有權限，或這把金鑰沒開 Gemini API",
+        404: "模型名稱不對（GEMINI_MODEL）", 429: "今天的免費額度用完了（或太頻繁）",
+        400: "請求被拒（金鑰格式不對，或伺服器所在地區不能用 Gemini）"}
+
+
+@router.get("/gemini-status")
+def gemini_status():
+    model = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    keys = gemini_keys()
+    out = []
+    for i, key in enumerate(keys, 1):
+        try:
+            r = requests.post(url, timeout=20, headers={"Content-Type": "application/json", "x-goog-api-key": key},
+                              json={"contents": [{"role": "user", "parts": [{"text": "回覆 OK"}]}],
+                                    "generationConfig": {"maxOutputTokens": 5}})
+            ok = r.status_code == 200
+            why = "可以用" if ok else _WHY.get(r.status_code, f"Google 回應 {r.status_code}")
+            if not ok:
+                try:   # Google 自己的英文原因（不含金鑰）
+                    why += "：" + str(r.json().get("error", {}).get("message", ""))[:160]
+                except Exception:
+                    pass
+        except Exception as e:
+            ok, why = False, f"連不到 Google（{type(e).__name__}）"
+        out.append({"key": f"第 {i} 把（…{key[-4:]}）", "ok": ok, "status": why})
+    return {"model": model, "keys": len(keys), "results": out,
+            "summary": ("沒有設定 GEMINI_API_KEY" if not keys else
+                        "Gemini 可以用" if any(x["ok"] for x in out) else "所有 Gemini 金鑰都不能用，讀圖出題會失敗")}

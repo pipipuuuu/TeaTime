@@ -142,6 +142,10 @@ export default function ExamDetailModal({ exam, onClose, onEdit, onDelete, onExp
                     <div>
                         <h3 className="text-xs font-sans text-[#B3B0A6] uppercase tracking-wider mb-2">題目</h3>
                         <p className="text-[#5D5963] leading-relaxed bg-[#F4F4F1] rounded-lg p-4 text-sm">{stem}</p>
+                        {content.figure?.image && (
+                            <img src={content.figure.image} alt="題目附圖"
+                                 className="mt-3 max-h-72 max-w-full rounded-lg border border-[#E5E3DC]" />
+                        )}
                     </div>
 
                     {/* Options */}

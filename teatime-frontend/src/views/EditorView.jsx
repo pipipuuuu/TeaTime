@@ -23,12 +23,26 @@ import {
     PAPER_SIZES, FONTS, FONT_SIZES, LINE_SPACINGS,
     NUMBERING_STYLES, OPTION_STYLES, OPTION_COLUMNS, QUESTION_SPACINGS, OPEN_QUESTION_LINES,
     formatNumber, formatOptLabel, stripOptLabel, extractContent,
-    buildSectionTitle, groupByType,
+    buildSectionTitle, groupByType, keepGroupsTogether, groupIntroAt, sectionKey,
     Section, FieldLabel, Select, InputRow, NumberInput, CheckRow,
     ExamPreview, ExamPrintContent,
 } from '../../components/examLayoutShared.jsx';
 
 // ── Typst 代碼產生器 ───────────────────────────────────────────────────────
+// 題目文字放進 Typst 前先跳脫特殊符號：填充題的 ___ 在 Typst 是斜體記號，沒跳脫整份會編譯失敗；* # $ 等也一樣
+const tx = (v) => String(v ?? '').replace(/[\\#$*_<>@`\[\]~]/g, ch => '\\' + ch);
+
+// 讀圖出題的附圖 → Typst：圖片包在 SVG 裡直接寫進程式碼，複製到 typst.app 也看得到圖（需要 Typst 0.13 以上）
+function typstFigure(src, w, h) {
+    if (!src || !src.startsWith('data:image/')) return '';
+    const W = w || 400, H = h || 300;   // 舊題目沒記大小：用 4:3 的框，圖會等比例縮在裡面
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='${W}' height='${H}' viewBox='0 0 ${W} ${H}'>`
+        + `<image width='${W}' height='${H}' preserveAspectRatio='xMidYMid meet' xlink:href='${src}'/></svg>`;
+    // 和預覽一樣：限制在 6.5 × 4.5 公分內、等比例（圖比較寬就限寬度，比較高就限高度）
+    const size = (w && h && W / H > 65 / 45) ? 'width: 6.5cm' : 'height: 4.5cm';
+    return `#pad(left: 2em, image(bytes("${svg}"), format: "svg", ${size}))`;
+}
+
 // ---- 1. 題目 → Typst 程式碼 ----
 function buildQuestionsTypst(settings, exams) {
     if (exams.length === 0) {
@@ -36,10 +50,12 @@ function buildQuestionsTypst(settings, exams) {
         return `= ${sectionTitle}\n\n1. 請在此輸入題目。\n\n　　A. 選項甲\n　　B. 選項乙\n　　C. 選項丙\n　　D. 選項丁\n`;
     }
 
-    const groups = settings.autoSections ? groupByType(exams) : [{ type: null, items: exams }];
+    const groups = settings.autoSections ? groupByType(exams) : [{ type: null, items: keepGroupsTogether(exams) }];
     const multiSection = settings.autoSections && groups.length > 1;
     const lines = [];
     let qNum = settings.questionStartNumber || 1;
+    // 題組題材是 AI 寫的文字：Typst 的特殊符號（# * _ $ 等）要跳脫，才不會被當成排版指令
+    const typstText = (t) => String(t).replace(/[\\#$*_`<>@[\]]/g, (c) => '\\' + c);
 
     groups.forEach((group, gIdx) => {
         if (settings.autoSections && group.type) {
@@ -53,27 +69,41 @@ function buildQuestionsTypst(settings, exams) {
         }
         lines.push('');
 
-        group.items.forEach(exam => {
-            const { stem, options, type: cType } = extractContent(exam);
+        group.items.forEach((exam, i) => {
+            const { stem, options, type: cType, figure, figureW, figureH } = extractContent(exam);
             const qType = exam.questionType ?? cType ?? 'single';
+            const intro = groupIntroAt(group.items, i, qNum);
             const num   = formatNumber(settings.numberingStyle, qNum++);
             const label = qType !== 'single' ? `【${TYPE_SECTION_NAMES[qType] || qType}】` : '';
 
+            if (intro) {   // 題組：題材印在第一個小題前面（照出版社段考卷：題材＋「請回答第 3～4 題：」）
+                lines.push(typstText(intro.text));
+                lines.push('');
+            }
+            const qStart = lines.length;   // 從這裡開始是這一題（題材可能很長，不包進不能換頁的那塊）
+
             if (qType === 'fill') {
-                lines.push(`${num} ${stem || '（無題幹）'}`);
+                lines.push(`${num} ${tx(stem) || '（無題幹）'}`);
             } else {
-                lines.push(`${num} ${label}${stem || '（無題幹）'}`);
+                lines.push(`${num} ${label}${tx(stem) || '（無題幹）'}`);
             }
             lines.push('');
+            if (figure) { lines.push(typstFigure(figure, figureW, figureH)); lines.push(''); }
 
             if (qType === 'single' || qType === 'multiple') {
                 if (Array.isArray(options)) {
                     options.forEach((opt, j) => {
                         const l = formatOptLabel(settings.optionStyle, j);
-                        lines.push(`　　${l} ${stripOptLabel(opt)}`);
+                        lines.push(`　　${l} ${tx(stripOptLabel(opt))}`);
                     });
                 }
-            } else if (qType === 'calculation' || qType === 'short') {
+            }
+            if (figure) {
+                // 有附圖的題目：題目、圖、選項包成不能拆開的一塊，換頁時整題移到下一頁（不會字在上一頁、圖在下一頁）
+                const body = lines.splice(qStart);
+                lines.push('#block(breakable: false)[', ...body, ']');
+            }
+            if (qType === 'calculation' || qType === 'short') {
                 const n = settings.openQuestionLines || 4;
                 if (n > 0) lines.push(`#v(${n * 1.6}em)`);
             }
@@ -97,8 +127,8 @@ function buildQuestionsTypst(settings, exams) {
                     ? (answers?.join('、') || answer || '')
                     : (answer || '');
                 if (ans) {
-                    block += `${num} 答案：(${ans})`;
-                    if (explanation) block += `　${explanation}`;
+                    block += `${num} 答案：(${tx(ans)})`;
+                    if (explanation) block += `　${tx(explanation)}`;
                     block += '\n\n';
                 }
             });
@@ -143,8 +173,8 @@ function generateTypstCode(settings, exams) {
 
 // ── 頁首 ──────────────────────────────────
 #align(center)[
-  ${settings.schoolName ? `#text(size: 14pt)[${settings.schoolName}]\n  #v(0.2em)\n  ` : ''}#text(size: 16pt, weight: "bold")[${settings.examTitle}]
-  ${metaLine ? `#v(0.3em)\n  #text(size: 10pt)[${metaLine}]` : ''}
+  ${settings.schoolName ? `#text(size: 14pt)[${tx(settings.schoolName)}]\n  #v(0.2em)\n  ` : ''}#text(size: 16pt, weight: "bold")[${tx(settings.examTitle)}]
+  ${metaLine ? `#v(0.3em)\n  #text(size: 10pt)[${tx(metaLine)}]` : ''}
 ]
 ${settings.headerLine ? '#v(0.3em)\n#line(length: 100%, stroke: 0.5pt)' : ''}
 ${infoFields ? `#v(0.2em)\n#text(size: 10pt)[${infoFields}]` : ''}
@@ -154,7 +184,7 @@ ${infoFields ? `#v(0.2em)\n#text(size: 10pt)[${infoFields}]` : ''}
 
 // ── 題目 ──────────────────────────────────
 ${questionsBlock}
-${settings.footerNote ? `\n// ── 頁尾 ─────────────────────────────────\n#v(1fr)\n#align(center)[#text(size: 9pt, fill: gray)[${settings.footerNote}]]` : ''}
+${settings.footerNote ? `\n// ── 頁尾 ─────────────────────────────────\n#v(1fr)\n#align(center)[#text(size: 9pt, fill: gray)[${tx(settings.footerNote)}]]` : ''}
 `;
 }
 
@@ -402,18 +432,15 @@ export default function EditorView({ initialExamIds = [] }) {
     // ── 匯出 Word ─────────────────────────────────────────────────────
     /** 依傳入的 exportSettings 匯出一份 docx 並觸發下載 */
     const _exportDocxWithSettings = async (exportSettings, filename) => {
+        const together = keepGroupsTogether(selectedExams);   // 題組的小題排在一起，題材才能印在第一個小題前面
         const sortedExams = exportSettings.autoSections
-            ? [...selectedExams].sort((a, b) => {
-                const ta = a.questionType ?? extractContent(a).type ?? 'single';
-                const tb = b.questionType ?? extractContent(b).type ?? 'single';
-                return TYPE_ORDER.indexOf(ta) - TYPE_ORDER.indexOf(tb);
-              })
-            : selectedExams;
+            ? groupByType(together).flatMap(g => g.items)   // 和預覽一樣的大題順序（題組自己一個大題）
+            : together;
         const questions = sortedExams.map(exam => {
             const { type, stem, options, answer, answers, explanation,
-                    solutionSteps, modelAnswer, scoringPoints } = extractContent(exam);
+                    solutionSteps, modelAnswer, scoringPoints, groupId, groupContext, figure } = extractContent(exam);
             return { type, stem, options, answer, answers, explanation,
-                     solutionSteps, modelAnswer, scoringPoints };
+                     solutionSteps, modelAnswer, scoringPoints, groupId, groupContext, figure: figure || undefined };
         });
         const blob = await ExamService.exportDocx({ settings: exportSettings, questions });
         const url  = URL.createObjectURL(blob);
@@ -421,40 +448,17 @@ export default function EditorView({ initialExamIds = [] }) {
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
 
-    /** 學生版 Word */
+    /** 下載 Word：右上角選的是哪一版就下載哪一版（教師版含解答） */
     const handleExportDocx = async () => {
         setExportingDocx(true);
         setCompileError('');
         try {
             const title = settings.examTitle || '試卷';
+            const teacher = !!settings.showAnswerKey;
             await _exportDocxWithSettings(
-                { ...settings, showAnswerKey: false },
-                `TeaTime_${title}_學生版.docx`
+                { ...settings, showAnswerKey: teacher },
+                `TeaTime_${title}_${teacher ? '教師版' : '學生版'}.docx`
             );
-        } catch (err) {
-            setCompileError(friendlyError(err, 'Word 匯出失敗'));
-        } finally {
-            setExportingDocx(false);
-        }
-    };
-
-    /** 教師版 Word：同時下載學生版＋教師版兩份 */
-    const handleExportDocxTeacher = async () => {
-        setExportingDocx(true);
-        setCompileError('');
-        try {
-            const title = settings.examTitle || '試卷';
-            await _exportDocxWithSettings(
-                { ...settings, showAnswerKey: false },
-                `TeaTime_${title}_學生版.docx`
-            );
-            // 稍作延遲，避免瀏覽器同時觸發兩個下載被攔截
-            await new Promise(r => setTimeout(r, 400));
-            await _exportDocxWithSettings(
-                { ...settings, showAnswerKey: true },
-                `TeaTime_${title}_教師版.docx`
-            );
-            showToast('已下載學生版與教師版 Word 各一份');
         } catch (err) {
             setCompileError(friendlyError(err, 'Word 匯出失敗'));
         } finally {
@@ -932,7 +936,7 @@ export default function EditorView({ initialExamIds = [] }) {
                                                                 onChange={() => toggleExam(exam.id)}
                                                                 className="accent-[#8299A8] flex-shrink-0" />
                                                             <span className="text-xs text-[#8299A8] flex-shrink-0">
-                                                                {({ single:'單', multiple:'多', fill:'填', calculation:'算', short:'答' })[exam.questionType] || '單'}
+                                                                {sectionKey(exam) === 'group' ? '組' : (({ single:'單', multiple:'多', fill:'填', calculation:'算', short:'答' })[exam.questionType] || '單')}
                                                             </span>
                                                             <span className={`text-xs font-sans leading-snug flex-1 truncate ${sel ? 'text-[#5D5963]' : 'text-[#B3B0A6]'}`}>
                                                                 {stem || exam.title}
@@ -963,8 +967,7 @@ export default function EditorView({ initialExamIds = [] }) {
                             </p>
                             <div className="space-y-1 max-h-40 overflow-y-auto pr-0.5">
                                 {(settings.autoSections
-                                    ? TYPE_ORDER.flatMap(t =>
-                                        selectedExams.filter(e => (e.questionType ?? extractContent(e).type ?? 'single') === t))
+                                    ? groupByType(selectedExams).flatMap(g => g.items)
                                     : selectedExams
                                 ).map((exam, i) => {
                                     const { stem } = extractContent(exam);
@@ -987,7 +990,7 @@ export default function EditorView({ initialExamIds = [] }) {
                                             <GripVertical className={`w-3 h-3 flex-shrink-0 ${settings.autoSections ? 'text-[#E8E6E1]' : 'text-[#C8C5BE]'}`} />
                                             <span className="text-[10px] font-sans text-[#B3B0A6] flex-shrink-0 w-4">{i + 1}.</span>
                                             <span className="text-[10px] font-sans text-[#8299A8] flex-shrink-0">
-                                                {({ single:'單', multiple:'多', fill:'填', calculation:'算', short:'答' })[exam.questionType] || '單'}
+                                                {sectionKey(exam) === 'group' ? '組' : (({ single:'單', multiple:'多', fill:'填', calculation:'算', short:'答' })[exam.questionType] || '單')}
                                             </span>
                                             <span className="text-xs font-sans text-[#5D5963] flex-1 truncate">
                                                 {stem || exam.title || '（無題幹）'}
@@ -1034,23 +1037,30 @@ export default function EditorView({ initialExamIds = [] }) {
                                 <RefreshCw className="w-3.5 h-3.5" />重新生成
                             </button>
                         )}
-                        {/* Word 匯出：學生版 | 教師版（下載兩份）*/}
-                        <div className="flex items-center gap-1 border border-[#8299A8] rounded-lg overflow-hidden">
-                            <button onClick={handleExportDocx} disabled={exportingDocx}
-                                title="下載學生版 Word（Ctrl+Shift+W）"
-                                className="flex items-center gap-1.5 text-xs font-sans px-3 py-1.5 text-[#8299A8] hover:bg-[#8299A8] hover:text-white transition-colors disabled:opacity-60">
-                                {exportingDocx
-                                    ? <><Loader className="w-3.5 h-3.5 animate-spin" />匯出中...</>
-                                    : <><FileDown className="w-3.5 h-3.5" />下載 Word</>
-                                }
+                        {/* 學生版／教師版：預覽、Word、PDF 都照這裡（和左邊「附解答（教師版）」是同一個設定） */}
+                        <div className="flex items-center bg-[#F4F4F1] rounded-lg p-0.5" role="group" aria-label="試卷版本">
+                            <button onClick={() => set('showAnswerKey', false)}
+                                className={`text-xs font-sans font-medium px-3 py-1.5 rounded-md transition-colors ${
+                                    !settings.showAnswerKey ? 'bg-white text-[#5D5963] shadow-sm' : 'text-[#B3B0A6] hover:text-[#5D5963]'
+                                }`}>
+                                學生版
                             </button>
-                            <div className="w-px h-4 bg-[#8299A8]/40 flex-shrink-0" />
-                            <button onClick={handleExportDocxTeacher} disabled={exportingDocx}
-                                title="下載教師版 Word（同時輸出學生版＋教師版兩份）"
-                                className="flex items-center gap-1 text-xs font-sans px-2.5 py-1.5 text-[#9CB39E] hover:bg-[#9CB39E] hover:text-white transition-colors disabled:opacity-60">
-                                教師版
+                            <button onClick={() => set('showAnswerKey', true)}
+                                className={`text-xs font-sans font-medium px-3 py-1.5 rounded-md transition-colors ${
+                                    settings.showAnswerKey ? 'bg-[#9CB39E] text-white shadow-sm' : 'text-[#B3B0A6] hover:text-[#5D5963]'
+                                }`}>
+                                教師版（含解答）
                             </button>
                         </div>
+                        {/* Word：下載上面選的那一版 */}
+                        <button onClick={handleExportDocx} disabled={exportingDocx}
+                            title={`下載${settings.showAnswerKey ? '教師版（含解答）' : '學生版'} Word（Ctrl+Shift+W）`}
+                            className="flex items-center gap-1.5 text-xs font-sans px-3 py-1.5 rounded-lg border border-[#8299A8] text-[#8299A8] hover:bg-[#8299A8] hover:text-white transition-colors disabled:opacity-60">
+                            {exportingDocx
+                                ? <><Loader className="w-3.5 h-3.5 animate-spin" />匯出中...</>
+                                : <><FileDown className="w-3.5 h-3.5" />下載 Word（{settings.showAnswerKey ? '教師版' : '學生版'}）</>
+                            }
+                        </button>
                         {/* PDF 預覽與列印 */}
                         <button onClick={() => setShowPDFPreview(true)}
                             title="預覽後列印或下載 PDF"
@@ -1090,7 +1100,8 @@ export default function EditorView({ initialExamIds = [] }) {
                             </div>
                             <div className="px-4 pb-3 flex-shrink-0">
                                 <p className="text-xs text-[#B3B0A6] font-sans">
-                                    提示：需本機安裝 <code className="bg-[#F4F4F1] px-1 rounded">typst</code> 才能編譯 PDF。
+                                    提示：請先於電腦下載 <a href="https://github.com/typst/typst/releases" target="_blank" rel="noopener noreferrer"
+                                        className="text-[#8299A8] underline">typst</a> 才能編譯 PDF，題目附的圖片也才看得到喔。
                                     亦可複製至 <a href="https://typst.app" target="_blank" rel="noopener noreferrer"
                                         className="text-[#8299A8] underline">typst.app</a> 線上編譯。
                                 </p>
