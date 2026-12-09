@@ -129,7 +129,8 @@ def show_health(url: str) -> bool:
     data = None
     for attempt in range(6):   # 剛部署完第一次叫醒要幾秒
         try:
-            with urllib.request.urlopen(f"{url}/api/health?json=1", timeout=60) as r:
+            req = urllib.request.Request(f"{url}/api/health?json=1", headers={"User-Agent": "TeaTime-deploy/1.0"})
+            with urllib.request.urlopen(req, timeout=60) as r:
                 data = json.loads(r.read().decode("utf-8"))
             break
         except Exception as e:

@@ -19,6 +19,8 @@ import urllib.request
 from datetime import date, timedelta
 
 SERVERS = ["calendar", "records", "library", "questions", "notify"]
+# Cloudflare 會擋 Python 預設的 User-Agent（Python-urllib，回 403 error code 1010），自己報一個名字
+UA = {"User-Agent": "TeaTime-check/1.0"}
 DEMO = {"teatime/actor": {"role": "teacher", "id": "t01"}}
 
 
@@ -26,7 +28,7 @@ def rpc(base: str, server: str, method: str, params: dict, timeout: int = 60):
     """送一個 JSON-RPC 請求；回 (結果 dict 或 None, 錯誤文字, 毫秒)"""
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
     req = urllib.request.Request(f"{base}/api/mcp/{server}/mcp", data=body, method="POST", headers={
-        "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+        "Content-Type": "application/json", "Accept": "application/json, text/event-stream", **UA})
     t = time.time()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -35,7 +37,8 @@ def rpc(base: str, server: str, method: str, params: dict, timeout: int = 60):
     except urllib.error.HTTPError as e:
         hint = {421: "（Host 被擋：MCP 的 DNS rebinding 檢查，看 main.py 的 _mcp_transport_security）",
                 404: "（路徑不對，或後端是舊版本）", 502: "（Worker 連不到後端：BACKEND_URL 對嗎？）",
-                503: "（Worker 沒設定 BACKEND_URL，或後端正在啟動）"}.get(e.code, "")
+                503: "（Worker 沒設定 BACKEND_URL，或後端正在啟動）",
+                403: "（被 Cloudflare 擋下來：看回應內容是不是 error code 1010）"}.get(e.code, "")
         return None, f"HTTP {e.code}{hint}", int((time.time() - t) * 1000)
     except Exception as e:
         return None, f"連不上：{type(e).__name__} {e}", int((time.time() - t) * 1000)
@@ -63,7 +66,7 @@ def main() -> None:
 
     print(f"🔎 {base}\n\n[1] 健康檢查 /api/health")
     try:
-        with urllib.request.urlopen(f"{base}/api/health?json=1", timeout=90) as r:
+        with urllib.request.urlopen(urllib.request.Request(f"{base}/api/health?json=1", headers=UA), timeout=90) as r:
             health = json.loads(r.read().decode("utf-8"))
         icon = {"ok": "✅", "warn": "⚠️ ", "fail": "❌"}
         for i in health["items"]:
