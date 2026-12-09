@@ -8,7 +8,7 @@
 import unittest
 from fractions import Fraction
 
-from mcp_servers.questions import arithmetic_value, check_question, mark_duplicates, number_value
+from mcp_servers.questions import arithmetic_value, check_question, fix_question, mark_duplicates, number_value
 from services.validation_service import missing_context, needs_figure
 
 
@@ -98,6 +98,57 @@ class ChoiceQuestions(unittest.TestCase):
 
     def test_answer_must_exist(self):
         self.assertIn("答案是存在的選項", failed(check_question("1+1 等於多少？", ["A. 2", "B. 3"], "D")))
+
+
+class ExplanationResult(unittest.TestCase):
+    STEM = "計算 (－3) + (－2) 的值"
+    OPTS = ["A. -1", "B. -5", "C. -6", "D. -7"]
+
+    def test_explanation_with_wrong_result_is_blocked(self):
+        # Verification Log：老師把答案改成 B（−5），解析還是 AI 原本寫的「記為 −7」
+        r = check_question(self.STEM, self.OPTS, "B", "一共向左移動 2+5=7 個單位長，記為 －7。")
+        self.assertEqual(failed(r).get("解析的計算結果正確"), "error")
+
+    def test_correct_explanations_pass(self):
+        for ex in ["(−3)+(−2)=−(3+2)=−5", "同號相加，3+2=5，所以是 −5", "−3 加 −2 得 −5，不是 −7", "同號數相加，絕對值相加取原符號。"]:
+            self.assertNotIn("解析的計算結果正確", failed(check_question(self.STEM, self.OPTS, "B", ex)), ex)
+
+
+class AutoFix(unittest.TestCase):
+    STEM = "計算 (－3) + (－2) 的值"
+
+    def test_wrong_answer_letter_is_fixed(self):
+        q, changes, rewrite = fix_question({"type": "choice", "q": self.STEM, "options": ["-1", "-5", "-6", "-7"],
+                                            "answer": 3, "accept": [], "explain": "記為 −7"})
+        self.assertEqual(q["answer"], 1)
+        self.assertTrue(rewrite)  # 答案改了，解析是照錯的答案寫的，要重寫
+        self.assertIn("D（-7） → B（-5）", changes[0])
+
+    def test_no_correct_option_replaces_the_marked_one(self):
+        q, changes, _ = fix_question({"type": "choice", "q": self.STEM, "options": ["A. －1", "B. 5", "C. －6", "D. －7"],
+                                      "answer": 3, "accept": [], "explain": ""})
+        self.assertEqual((q["options"][3], q["answer"]), ("D. －5", 3))  # 保留「D.」和全形負號的寫法
+
+    def test_fill_answer_is_fixed(self):
+        q, changes, _ = fix_question({"type": "fill", "q": "計算 (－75) + 47 + (－25) 的值", "options": [], "answer": -1,
+                                      "accept": ["-3"], "explain": ""})
+        self.assertEqual(q["accept"], ["-53"])
+
+    def test_only_explanation_wrong(self):
+        q, changes, rewrite = fix_question({"type": "choice", "q": self.STEM, "options": ["-1", "-5", "-6", "-7"],
+                                            "answer": 1, "accept": [], "explain": "記為 −7"})
+        self.assertEqual((q["answer"], changes, rewrite), (1, [], True))
+
+    def test_concept_questions_are_left_alone(self):
+        # 觀念題程式沒把握：不改，交給老師
+        orig = {"type": "choice", "q": "下列哪一項是整數加法的特性？", "options": ["交換律", "分配律", "除法", "開根號"],
+                "answer": 2, "accept": [], "explain": ""}
+        self.assertEqual(fix_question(orig), (orig, [], False))
+
+    def test_correct_question_is_unchanged(self):
+        q, changes, rewrite = fix_question({"type": "choice", "q": self.STEM, "options": ["-1", "-5", "-6", "-7"],
+                                            "answer": 1, "accept": [], "explain": "(−3)+(−2)=−5"})
+        self.assertEqual((changes, rewrite), ([], False))
 
 
 class FillQuestions(unittest.TestCase):

@@ -28,6 +28,7 @@ ALLOW, NEEDS_APPROVAL, DENY = "allow", "needs_approval", "deny"
 WRITE_INTENT = {
     "send_line_message": r"傳|送|通知|告訴|訊息|LINE|line",
     "send_payment_reminder": r"繳費|學費|提醒|催",
+    "send_class_report": r"回報|課堂|傳|送|通知|告訴|家長",
     "create_class": r"排|安排|新增|加.*課|約|上課時間",
     "invite_student": r"邀請|新增學生|加.*學生",
     "start_class_session": r"開始上課",

@@ -15,11 +15,30 @@ import { generateQuestions } from './ai.js';
 export const MAX_ROUNDS = 2;
 
 /** 請 Question Bank MCP 審查一份題目（程式規則＋驗證代理）。回傳 { results:[{index, valid, checks}], passed, failed } */
-export async function reviewQuestions({ subject, materialId, questions, useAgent = true }) {
-    const qs = questions.map(q => ({ type: q.type, q: q.q, options: q.options, answer: q.answer, accept: q.accept, explain: q.explain, point: q.point }));
+export async function reviewQuestions({ subject, materialId, questions, useAgent = true, noFix = [] }) {
+    // noFix[i] 為 true：老師按過「還原」的題目，不要再自動修正
+    const qs = questions.map((q, i) => ({ type: q.type, q: q.q, options: q.options, answer: q.answer, accept: q.accept, explain: q.explain, point: q.point,
+        ...(noFix[i] ? { no_fix: true } : {}) }));
     refreshServer('questions'); // 每次都重新審查，不用 30 秒內的快取結果（規則或驗證代理的判斷可能已經不同）
     return callTool('questions', 'review_questions', { questions: qs, subject: subject || '', material_id: materialId || null, use_agent: useAgent });
 }
+
+/**
+ * 把 MCP 自動修正的結果套到題目上（計算題答案標錯、解析算錯：程式有把握的才會修）。
+ * 回傳 { questions（修正後）, fixes：每題 null 或 { changes（改了什麼）, before（修正前的題目，給「還原」用） } }
+ */
+export function applyFixes(questions, review) {
+    const fixes = questions.map(() => null);
+    const out = questions.map((q, i) => {
+        const f = review?.results?.[i]?.fixed;
+        if (!f) return q;
+        fixes[i] = { changes: f.changes, before: q };
+        return { ...q, ...f.question };
+    });
+    return { questions: out, fixes };
+}
+// 同一題修了兩次（例如退回重出後又修一次）：說明接起來，「還原」回到最早的版本
+const mergeFix = (a, b) => (!b ? a : !a ? b : { changes: [...a.changes, ...b.changes], before: a.before });
 
 /** 一題沒過的原因（只列 error） */
 export const errorsOf = (r) => (r?.checks || []).filter(c => c.level === 'error').map(c => c.detail || c.rule);
@@ -28,7 +47,7 @@ export const warningsOf = (r) => (r?.checks || []).filter(c => c.level === 'warn
 
 // 給反思日誌用：每一輪擋下了哪幾題、為什麼
 const snapshot = (round, questions, review) => ({
-    round, at: Date.now(), passed: review.passed, failed: review.failed, agent: !!review.agent?.ran,
+    round, at: Date.now(), passed: review.passed, failed: review.failed, fixed: review.fixed || 0, agent: !!review.agent?.ran,
     rejected: review.results.filter(r => !r.valid).map(r => {
         const q = questions[r.index];
         const ans = q.type === 'choice' ? `${'ABCD'[q.answer] ?? '?'}. ${q.options[q.answer] ?? ''}` : q.accept.join(' 或 ');
@@ -38,7 +57,8 @@ const snapshot = (round, questions, review) => ({
 
 /**
  * 出題 → 審查 → 退回重出。onStep(訊息) 用來在畫面上顯示目前在哪一步。
- * 回傳 { title, questions, review（最後一次審查結果）, log（每一輪的紀錄） }
+ * 程式有把握的錯（計算題答案、解析）MCP 會直接修好，不用退回；修不了的才退回出題代理重出。
+ * 回傳 { title, questions, review（最後一次審查結果）, fixes（每題自動修正了什麼）, log（每一輪的紀錄） }
  */
 export async function coordinateQuestions({ subject, focus, material, materialId, avoid }, onStep) {
     onStep?.('出題代理出題中…');
@@ -46,6 +66,8 @@ export async function coordinateQuestions({ subject, focus, material, materialId
     let questions = first.questions;
     onStep?.('驗證中（程式驗算＋驗證代理獨立解題）…');
     let review = await reviewQuestions({ subject, materialId, questions });
+    let fixes;
+    ({ questions, fixes } = applyFixes(questions, review));
     const log = [snapshot(0, questions, review)];
 
     for (let round = 1; round <= MAX_ROUNDS && review.failed > 0; round++) {
@@ -59,14 +81,18 @@ export async function coordinateQuestions({ subject, focus, material, materialId
         // 新題和留下來的好題一起審查（才查得到「新題和舊題重複」）
         const kept = questions.filter((_, i) => !bad.includes(i));
         const cand = await reviewQuestions({ subject, materialId, questions: [...kept, ...fresh] });
-        const good = fresh.filter((_, k) => cand.results[kept.length + k]?.valid);
+        const cf = applyFixes([...kept, ...fresh], cand);
+        const good = fresh.map((_, k) => kept.length + k).filter(k => cand.results[k]?.valid)
+            .map(k => ({ q: cf.questions[k], fix: cf.fixes[k] }));
         if (!good.length) continue;
-        const next = [...questions];
-        bad.forEach((i, k) => { if (good[k]) next[i] = good[k]; });
-        questions = next;
+        const next = [...questions], nextFixes = [...fixes];
+        bad.forEach((i, k) => { if (good[k]) { next[i] = good[k].q; nextFixes[i] = good[k].fix; } });
+        questions = next; fixes = nextFixes;
         onStep?.('重新驗證整份題目…');
         review = await reviewQuestions({ subject, materialId, questions });
+        const rf = applyFixes(questions, review);
+        questions = rf.questions; fixes = fixes.map((f, i) => mergeFix(f, rf.fixes[i]));
         log.push(snapshot(round, questions, review));
     }
-    return { title: first.title, questions, review, log };
+    return { title: first.title, questions, review, fixes, log };
 }

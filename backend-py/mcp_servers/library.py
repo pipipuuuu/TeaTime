@@ -71,7 +71,7 @@ def _load(db, actor, material_id: str) -> MaterialEntity:
 
 def _summary(m: MaterialEntity) -> dict:
     return {"id": str(m.id), "title": m.filename, "subject": m.subject, "grade": m.grade, "chars": len(m.content or ""),
-            "source": m.source or "upload"}
+            "source": m.source or "upload", "kind": m.kind or "material"}
 
 
 # 【第 12 週 P44 多階段檢索 第 1 步】先找到是哪一份教材、哪幾課有提到關鍵字（matched）

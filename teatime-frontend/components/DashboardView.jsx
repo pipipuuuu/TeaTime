@@ -7,9 +7,9 @@ import {
     FileText, Loader, RefreshCw, UploadCloud, Eye, Edit3, Trash2,
     Layout, Search, SlidersHorizontal, X, CheckSquare, Square, Layers,
     ChevronDown, ChevronRight, Sparkles, BarChart2,
-    AlertTriangle, CheckCircle2, XCircle,
+    AlertTriangle, CheckCircle2, XCircle, FileCheck2,
 } from 'lucide-react';
-import { ExamService } from '../services/api.js';
+import { ExamService, MaterialService } from '../services/api.js';
 import ExamDetailModal from './ExamDetailModal.jsx';
 import ExamEditModal from './ExamEditModal.jsx';
 import { friendlyError } from '../src/errors.js';
@@ -332,6 +332,14 @@ function BatchRow({ exam, isSelected, onToggle, onView, onEdit, onExportSingle,
             {/* #5 品質 */}
             {qualityIcon}
 
+            {/* 課綱：這題考哪一條學習內容（滑過去看內容） */}
+            {exam.content?.syllabus?.code && (
+                <span className="flex-shrink-0 text-[11px] leading-none px-1.5 py-1 rounded bg-[#F4F4F1] text-[#8A8790] font-mono"
+                      title={`108 課綱 ${exam.content.syllabus.code}：${exam.content.syllabus.text || ''}`}>
+                    {exam.content.syllabus.code}
+                </span>
+            )}
+
             {/* 題型標籤 */}
             <span className={`flex-shrink-0 text-xs px-1.5 py-0.5 rounded font-sans ${color}`}>
                 {label}
@@ -402,7 +410,7 @@ function BatchRow({ exam, isSelected, onToggle, onView, onEdit, onExportSingle,
 
 // ── BatchCard：批次卡片 ──────────────────────────────────────────────────
 function BatchCard({ batch, selectedIds, duplicateIds, onToggleBatch, onToggleItem,
-    openEditor, onView, onEdit, onImprove, onDelete, deletingId }) {
+    openEditor, onSavePaper, savingPaper, onView, onEdit, onImprove, onDelete, deletingId }) {
 
     const [collapsed, setCollapsed] = useState(false);
     const allSelected  = batch.exams.length > 0 && batch.exams.every(e => selectedIds.has(e.id));
@@ -479,8 +487,17 @@ function BatchCard({ batch, selectedIds, duplicateIds, onToggleBatch, onToggleIt
                     </div>
                 </div>
 
-                {/* 匯出此批按鈕 */}
-                <div onClick={e => e.stopPropagation()} className="flex-shrink-0">
+                {/* 存成考卷（放進教材庫，備課直接選）／匯出此批 */}
+                <div onClick={e => e.stopPropagation()} className="flex-shrink-0 flex items-center gap-1.5">
+                    <button
+                        onClick={() => onSavePaper(batch.exams.map(e => e.id), batch)}
+                        disabled={savingPaper}
+                        title="把這批題目存成一份考卷，放進教材庫的「考卷」，備課時直接選（答案會一起帶入答案卡）"
+                        className="flex items-center gap-1 text-xs font-sans px-2.5 py-1.5 rounded-lg border border-[#C9A95B] text-[#9A6B2F] hover:bg-[#E5D298]/40 transition-colors disabled:opacity-50"
+                    >
+                        {savingPaper ? <Loader className="w-3 h-3 animate-spin" /> : <FileCheck2 className="w-3 h-3" />}
+                        存成考卷
+                    </button>
                     <button
                         onClick={() => openEditor(batch.exams.map(e => e.id))}
                         className="flex items-center gap-1 text-xs font-sans px-2.5 py-1.5 rounded-lg border border-[#8299A8] text-[#8299A8] hover:bg-[#8299A8] hover:text-white transition-colors"
@@ -558,6 +575,22 @@ export default function DashboardView({ setCurrentView, openEditor }) {
         } finally {
             setDeletingId(null);
         }
+    };
+
+    // 題目存成一份考卷（教材庫的「考卷」），答案一起存成答案卡；備課選這份就直接帶入
+    const [savingPaper, setSavingPaper] = useState(null); // 正在存的是哪一批（或 'selected'）
+    const savePaper = async (ids, key = 'selected') => {
+        if (!ids.length || savingPaper) return;
+        setSavingPaper(key);
+        try {
+            const m = await MaterialService.saveExamsAsPaper(ids);
+            if (key === 'selected') setSelectedIds(new Set());
+            await alertDialog(`已存成考卷「${m.filename}」`, {
+                detail: `放在教材庫的「考卷」（${m.subject || '未分類'}）。備課時選這份考卷，答案會自動帶入答案卡；上課時也可以直接打開給學生看。`,
+            });
+        } catch (e) {
+            await alertDialog('存成考卷失敗', { detail: friendlyError(e) });
+        } finally { setSavingPaper(null); }
     };
 
     const handleBulkDelete = async () => {
@@ -734,6 +767,14 @@ export default function DashboardView({ setCurrentView, openEditor }) {
                     <span className="text-xs text-[#8299A8] font-sans">已選 {selectedIds.size} 題</span>
                     <div className="flex items-center gap-2 ml-auto">
                         <button
+                            onClick={() => savePaper([...selectedIds])}
+                            disabled={!!savingPaper}
+                            className="flex items-center gap-1.5 text-xs font-sans px-3 py-1.5 rounded-lg border border-[#C9A95B] text-[#9A6B2F] hover:bg-[#E5D298]/40 transition-colors disabled:opacity-50"
+                        >
+                            {savingPaper === 'selected' ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <FileCheck2 className="w-3.5 h-3.5" />}
+                            存成考卷（{selectedIds.size}）
+                        </button>
+                        <button
                             onClick={() => { openEditor && openEditor([...selectedIds]); setSelectedIds(new Set()); }}
                             className="flex items-center gap-1.5 text-xs font-sans px-3 py-1.5 rounded-lg border border-[#8299A8] text-[#8299A8] hover:bg-[#8299A8] hover:text-white transition-colors"
                         >
@@ -836,6 +877,8 @@ export default function DashboardView({ setCurrentView, openEditor }) {
                         <BatchCard
                             key={batch.id}
                             batch={batch}
+                            onSavePaper={(ids) => savePaper(ids, batch.id)}
+                            savingPaper={savingPaper === batch.id}
                             selectedIds={selectedIds}
                             duplicateIds={duplicateIds}
                             onToggleBatch={toggleBatch}

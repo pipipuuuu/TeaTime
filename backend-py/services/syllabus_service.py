@@ -1,0 +1,161 @@
+# ======================================================================
+# 檔案：backend-py/services/syllabus_service.py
+# 這是什麼：108 課綱的「學習內容」條目（curriculum/syllabus.json，從國家教育研究院課綱原文整理，國中五科）。
+#   出題前先「對考點」：AI 讀教材，只能從這份清單挑出教材真的有教到的條目（不會自己編代碼），
+#   每條寫出這份教材裡對應的具體重點；出題時把題目平均分到這些條目，同一條換不同問法，重複題就少很多。
+#   每題存下條目代碼（例如 Db-Ⅳ-1），題庫和教師版看得到「這題考什麼」。
+# ======================================================================
+import json
+import logging
+import os
+import re
+from functools import lru_cache
+from typing import Dict, List, Optional, Tuple
+
+from services.ai_service import AIService
+
+logger = logging.getLogger(__name__)
+
+_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "curriculum", "syllabus.json")
+
+# 出題頁的科目 → 課綱清單裡的科目（社會的歷史、地理、公民只取那一科的條目）
+_SUBJECT = {"數學": ("數學", ""), "自然科學": ("自然科學", ""), "自然": ("自然科學", ""), "理化": ("自然科學", ""),
+            "生物": ("自然科學", ""), "地球科學": ("自然科學", ""), "社會": ("社會", ""), "歷史": ("社會", "歷"),
+            "地理": ("社會", "地"), "公民": ("社會", "公"), "國文": ("國文", ""), "英文": ("英文", "")}
+_GRADE = {"國一": "7", "國二": "8", "國三": "9", "七年級": "7", "八年級": "8", "九年級": "9"}
+
+# 同一個條目出好幾題時輪流換問法（數理社會用；國文英文的題型本來就有自己的出法，不加）
+ANGLES = ["直接考核心概念或定義", "生活情境應用", "比較或分類", "判斷敘述是否正確", "因果推理、解釋現象", "讀數據、表格或實驗結果"]
+LANGUAGE = ("國文", "英文")
+MAX_POINTS = 12
+
+
+@lru_cache(maxsize=1)
+def _data() -> dict:
+    try:
+        with open(_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as e:
+        logger.warning("讀不到課綱清單：%s", e)
+        return {"subjects": {}}
+
+
+def subject_key(subject: Optional[str]) -> Optional[str]:
+    s = (subject or "").strip()
+    return _SUBJECT[s][0] if s in _SUBJECT else None
+
+
+def entries(subject: Optional[str], grade: Optional[str] = None) -> List[dict]:
+    """這個科目、年級的課綱條目 [{code, text}]。數學照年級（7、8、9 年級）；其他科是整個國中階段。"""
+    s = (subject or "").strip()
+    if s not in _SUBJECT:
+        return []
+    key, prefix = _SUBJECT[s]
+    items = _data().get("subjects", {}).get(key, [])
+    if prefix:
+        items = [e for e in items if e["code"].startswith(prefix)]
+    g = _GRADE.get((grade or "").strip())
+    if key == "數學" and g:
+        items = [e for e in items if f"-{g}-" in e["code"]]
+    return items
+
+
+def lookup(code: str) -> Optional[dict]:
+    for items in _data().get("subjects", {}).values():
+        for e in items:
+            if e["code"] == code:
+                return e
+    return None
+
+
+def _bigrams(t: str) -> set:
+    t = re.sub(r"[^一-鿿A-Za-z0-9]", "", t or "")
+    return {t[i:i + 2] for i in range(len(t) - 1)}
+
+
+def prefilter(items: List[dict], text: str, k: int = 80) -> List[dict]:
+    """條目太多（自然 206 條）：先用文字重疊挑出和教材最相關的 k 條給 AI 選，提示詞才不會太長"""
+    if len(items) <= k or not text:
+        return items[:max(k, 60)] if not text else items
+    tb = _bigrams(text[:6000])
+    scored = sorted(items, key=lambda e: -len(_bigrams(e["text"]) & tb))
+    return scored[:k]
+
+
+PLAN_SYSTEM = ("你是台灣國中{subject}的資深命題老師，熟悉 108 課綱。請先讀下面的教材，把教材拆成幾個「可以出題的具體重點」"
+               "（教材每講到一個概念、一個器官、一個步驟、一個公式就是一個重點），最多 {max_points} 個，依教材出現的順序排列。\n"
+               "‧ focus：這個重點的內容（25 字以內，要具體，例如「唾液中的澱粉酶把澱粉分解成麥芽糖」），只能寫教材裡有寫到的內容，"
+               "不可以自己補教材沒寫的知識\n"
+               "‧ code：這個重點屬於【課綱學習內容清單】的哪一條（只能用清單裡的代碼，一字不差，不可以自己編）。"
+               "好幾個重點屬於同一條很正常，就重複填同一個代碼；只挑真的對得上的，對不上清單的重點就不要列\n"
+               "max_questions 填：這份教材最多大概能出幾題考點、問法都不重複的題目（老實估計）。只輸出 JSON。")
+PLAN_SCHEMA = {"type": "object", "required": ["points", "max_questions"], "properties": {
+    "points": {"type": "array", "items": {"type": "object", "required": ["code", "focus"],
+                                          "properties": {"code": {"type": "string"}, "focus": {"type": "string"}}}},
+    "max_questions": {"type": "integer"}}}
+
+
+def plan(subject: str, grade: str, topic: str, text: str, total: int) -> Tuple[List[dict], Optional[int], Optional[str]]:
+    """對考點：回傳 (考點 [{code, text, focus}], 估計最多幾題不重複, 失敗原因)。這個科目沒有課綱清單就回傳空的。"""
+    items = entries(subject, grade)
+    if not items:
+        return [], None, None
+    cands = prefilter(items, f"{topic}\n{text}")
+    listing = "\n".join(f"{e['code']}：{e['text']}" for e in cands)
+    material = (text or "").strip()[:5000] or f"（沒有提供教材，主題是「{topic}」）"
+    user = (f"年級：{grade}　主題：{topic}　這次要出 {total} 題\n\n【教材】\n{material}\n\n"
+            f"【課綱學習內容清單】\n{listing}")
+    ai = AIService()
+    raw = ai._complete(PLAN_SYSTEM.format(subject=subject_key(subject), max_points=min(MAX_POINTS, max(1, total))),
+                       user, PLAN_SCHEMA, max_tokens=2048, temperature=0.2, timeout=90, prefer="gemini")
+    try:
+        data = json.loads(AIService._pick_json(raw or ""))
+    except Exception:
+        try:
+            data = json.loads(raw or "")
+        except Exception:
+            return [], None, ai.last_error or "AI 沒有回覆"
+    allowed = {e["code"]: e for e in cands}
+    points, seen = [], set()
+    for p in data.get("points") or []:   # 同一條課綱可以有好幾個重點；同一個重點不要重複
+        code = str(p.get("code") or "").strip().replace("IV", "Ⅳ")
+        focus = str(p.get("focus") or "").strip()[:40]
+        if code in allowed and (code, focus) not in seen:
+            seen.add((code, focus))
+            points.append({"code": code, "text": allowed[code]["text"], "focus": focus})
+    try:
+        est = int(data.get("max_questions"))
+    except (TypeError, ValueError):
+        est = None
+    if points:
+        est = max(est or 0, len(points) * 2)   # 每個考點至少換兩種問法
+    return points[:MAX_POINTS], est, None
+
+
+def slots(points: List[dict], total: int, subject: str) -> List[dict]:
+    """把題目平均分到每個考點：第 1 題考第 1 條、第 2 題考第 2 條…繞一圈之後同一條換下一種問法"""
+    if not points:
+        return []
+    lang = subject_key(subject) in LANGUAGE
+    out = []
+    for i in range(total):
+        p = points[i % len(points)]
+        angle = "" if lang else ANGLES[(i // len(points)) % len(ANGLES)]
+        out.append({**p, "angle": angle})
+    return out
+
+
+def assign_block(assigned: List[dict]) -> str:
+    """這一批題目各考哪一條課綱、用什麼問法（放進出題提示詞）"""
+    if not assigned:
+        return ""
+    lines = []
+    for i, a in enumerate(assigned, 1):
+        s = f"‧ 第 {i} 題考【{a['code']}】{a['text']}"
+        if a.get("focus"):
+            s += f"——教材重點：{a['focus']}"
+        if a.get("angle"):
+            s += f"；問法：{a['angle']}"
+        lines.append(s)
+    return ("\n【這一批題目的課綱考點（依序）】\n" + "\n".join(lines) +
+            "\n每一題照指定的考點出題，syllabus 欄位填那一題考的代碼（例如 " + assigned[0]["code"] + "）。\n")

@@ -247,6 +247,16 @@ summary { cursor: pointer; font-weight: 700; }
 .msg.tutor { background: #fff; border: 1.5px solid var(--line); border-top-left-radius: 4px; }
 .msg.student { background: #c9e8b8; border-top-right-radius: 4px; }
 .msg.live { opacity: .6; font-style: italic; }
+/* 星星助教比較長的訊息：分段、題目和選項放進框裡、最後的問題標出來（richTutor） */
+.msg.rich { white-space: normal; display: grid; gap: 8px; padding: 10px 14px; }
+.msg.rich p { margin: 0; }
+.msg .qcard { background: var(--soft); border-radius: 12px; padding: 9px 11px; display: grid; gap: 6px; }
+.msg .qcard .qno { font: 900 12px var(--font-round); color: var(--blue); }
+.msg .qcard .stem { font-weight: 700; }
+.msg .opts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.msg .opts li { display: flex; gap: 8px; align-items: baseline; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px; }
+.msg .opts b { color: var(--blue); font-family: var(--font-round); flex: none; }
+.msg .ask { font-weight: 700; background: #fff6dd; border-left: 3px solid #f0d48a; border-radius: 8px; padding: 6px 10px; }
 .composer { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: end; }
 .composer textarea { min-height: 42px; max-height: 120px; resize: none; }
 .micbox { display: flex; gap: 6px; align-items: end; }
@@ -605,6 +615,7 @@ const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上
 - 教材只讀得到標題、旁欄或練習題，讀不到教學重點那一段的課文本文時，也算找不到，不能自己補上教材沒寫的內容。
 - 找不到對應（例如教學重點是第一章，教材卻是第二章的內容；或教學重點提到的觀念，教材完全沒有講）：mismatch 填 true，mismatchReason 用一兩句繁體中文告訴老師哪裡對不上（找不到的詞要寫出來），title 給空字串，questions 給空陣列，不要出題。
 - 對應得到：mismatch 填 false，mismatchReason 給空字串，照下面的說明出題。
+- 教學重點是老師上課時隨手記的，可能夾雜交代事項（例如交代作業、發通知書、下次考試、帶簽名回來）。那些不是教學內容：不用出題，也不算找不到。
 
 請填：
 - title：這份作業的名稱，簡短，例如「一元一次方程式 課後練習」。
@@ -738,6 +749,19 @@ function cutSentenceAt(say, idx) {
   const head = String(say).slice(0, idx), m = [...head.matchAll(/[。！？!?]/g)].pop();
   return (m ? head.slice(0, m.index + 1) : "").trim();
 }
+/** 助教最後那句話問的算式題：算出答案，對回它念的選項（「選項有 A. -8、B. -9…」）。不是算式題就回傳 null */
+function askedMath(tail) {
+  const t = String(tail).normalize("NFKC").replace(/[−–—]/g, "-").replace(/×/g, "*").replace(/÷/g, "/");
+  const m = t.match(/(?:計算|求)\s*([\d\s+\-*/().]+?)\s*(?:的值|等於|=|是多少)/);
+  if (!m || !/\d/.test(m[1]) || !/[+\-*/]/.test(m[1].replace(/^\s*\(?-/, ""))) return null;
+  let v;
+  try { v = Function(`"use strict";return (${m[1]})`)(); } catch { return null; }   // 只剩數字和 +-*/()，可以安全計算
+  if (typeof v !== "number" || !isFinite(v)) return null;
+  const val = String(Math.round(v * 1e6) / 1e6);
+  const opts = [...t.matchAll(/([A-D])\s*[.．、:：]\s*(-?\d+(?:\.\d+)?)/g)];
+  const hit = opts.find(o => Number(o[2]) === Number(val));
+  return { expr: m[1].trim(), expect: hit ? [hit[1], hit[2]] : [val] };
+}
 const askLine = q => q.type === "choice" ? ` 選項有：${q.options.map((o, j) => `${"ABCD"[j]}. ${o}`).join("　")}。你選哪一個？` : " 你的答案是什麼？";
 /** 系統要先告訴助教的事：上一題問的是什麼、程式比對學生答案的結果 */
 const FORMAT_NOTE = "回覆最後一定要另起兩行，寫「[判定：…]」和「[問題：第幾題｜確認或引導｜正確答案]」。";
@@ -750,9 +774,11 @@ function judgeNote(sub, text, a) {
   if (intent === "claim") return { intent, verdict: null, note: `${asked}學生只是說自己懂了，這不算作答，也不算懂：請他回答確認問題。${FORMAT_NOTE}` };
   // 原題是選擇題、助教在引導原題：學生講的句子不是任何一個選項時，不能因為和正確選項不一樣就判錯
   //   例如問 Is he a student?，學生答 No, he is not. 句子本身是對的，只是不是這題要的那個選項
-  const q = p && !p.check && a ? a.questions[p.no] : null;
+  const q = p && !p.check && !p.other && a ? a.questions[p.no] : null;   // 助教另外出的題目（other）不能拿原題的選項比對
   if (q && q.type === "choice") {
     const pick = optionOf(text, q);
+    // 學生只是在要答案（「直接告訴我答案」）：不是作答，不能套用下面「這句本身沒錯」的說法
+    if (pick < 0 && ASKS_ANSWER.test(text)) return { intent, verdict: null, note: `${asked}學生說「${text}」，是在要答案，不是作答。不要說「這句本身沒錯」，也不要說出答案：用一句話告訴他自己想出來才記得住，給一個小提示，再把題目和四個選項完整念一次，請他選一個。${FORMAT_NOTE}` };
     if (pick < 0) return { intent, verdict: null, note: `${asked}學生回答「${text}」，不是這題四個選項裡的任何一個。不要直接說「不對」：先看他的句子本身對不對（文法、意思），對的話要先肯定，例如「這句本身沒錯」；再說明這題要的是哪一種回答方向（例如題目要回答「是」的時候怎麼說），但不要直接念出正確選項，請他從四個選項裡選一個。${FORMAT_NOTE}` };
     const ok = pick === q.answer;
     return { intent, verdict: ok, note: asked + `系統比對：學生回答「${text}」，就是選項 ${"ABCD"[pick]}，${ok ? "是對的" : `和這題的正確答案不一樣。如果他這句本身的文法和意思也說得通（例如 No, he isn't. 也是 Is he a student? 的正確回答，只是方向不同），先肯定他的句子沒錯，再說明這題要的是哪一種回答、要怎麼說，但不要直接念出正確選項；如果句子本身就有錯（例如 he are），清楚告訴他不對、差在哪裡`}。` + FORMAT_NOTE };
@@ -1009,7 +1035,7 @@ function findLeaks(text, questions, ids, declareOnly = false) {
 }
 function cleanSpoken(text) {
   // a run of underscores is a fill-in blank, so keep it visible as ＿＿ instead of deleting it
-  return str(text).replace(/_{2,}/g, "＿＿").replace(/[*_#`>]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/^(星星助教|助教|Apple|Tutor)\s*[:：]\s*/i, "").replace(/[ \t]+/g, " ").trim();
+  return stripForeign(str(text)).replace(/_{2,}/g, "＿＿").replace(/[*_#`>]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/^(星星助教|助教|Apple|Tutor)\s*[:：]\s*/i, "").replace(/[ \t]+/g, " ").trim();
 }
 
 /* ---------- grading (by code in sys2; by the model in sys1) ---------- */
@@ -1749,9 +1775,87 @@ function makeComposer(foot, { lang, onSend }) {
   });
   return c;
 }
+// AI（Llama）偶爾在中文裡混進越南文、俄文、韓文等外文字（例如「這兩篇短文 đều 是…」）：顯示和念出來之前先拿掉。
+// 和後端 services/text_clean.py 同一條規則；一般英文（英文科）不受影響。夾在中文中間的連空白一起拿掉
+const FOREIGN_RE = /[ \t]*(?:[A-Za-zÀ-ɏḀ-ỿ̀-ͯ]*[ăâđêôơưĂÂĐÊÔƠƯẠ-ỹ̀-̣̃̉][A-Za-zÀ-ɏḀ-ỿ̀-ͯ]*|[Ѐ-ӿ]+|[฀-๿]+|[가-힯ᄀ-ᇿ]+|[぀-ヺ]+)[ \t]*/g;
+function stripForeign(text) {
+  return String(text ?? "").replace(FOREIGN_RE, (w, at, all) => {
+    const before = all[at - 1] || "", after = all[at + w.length] || "";
+    return !before || !after || /[一-鿿，。、；：！？「」（）]/.test(before + after) ? "" : " ";
+  });
+}
+
+// 星星助教的訊息排版：以前整段字擠在一起，學生不想看。
+//   1. 分成兩三句一段；2. 選擇題的題目和四個選項放進一個框，選項一行一個；3. 最後要學生回答的那個問題標出來
+const sentencesOf = t => String(t).match(/[^。！!？?\n]+[。！!？?」』）)]*|\n/g) || [];
+function paragraphs(text) {
+  const out = [];
+  let cur = "";
+  for (const s of sentencesOf(text)) {
+    if (s === "\n") { if (cur.trim()) out.push(cur.trim()); cur = ""; continue; }
+    cur += s;
+    if (cur.length >= 40) { out.push(cur.trim()); cur = ""; }
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+function richTutor(m, raw) {
+  const t = stripForeign(raw).trim();
+  if (t.length < 50) return;                       // 短短一兩句：照原樣
+  // 找依序出現的 A. B. C. D.（前面要是空白或標點，才不會把英文單字裡的字母當成選項）
+  const marks = [...t.matchAll(/(^|[\s：:？?。；;，,、])[(（]?([A-D])[.．、)）]\s*/g)];
+  const ai = marks.findIndex((x, i) => x[2] === "A" && marks[i + 1]?.[2] === "B" && marks[i + 2]?.[2] === "C" && marks[i + 3]?.[2] === "D");
+  let head = t, opts = null, tail = "";
+  if (ai >= 0) {
+    const seq = marks.slice(ai, ai + 4);
+    const trimOpt = s => s.replace(/^[\s]+|[\s；;，,、。]+$/g, "");
+    head = t.slice(0, seq[0].index + seq[0][1].length).trim();
+    opts = seq.slice(0, 3).map((x, k) => trimOpt(t.slice(x.index + x[0].length, seq[k + 1].index)));
+    const rest = t.slice(seq[3].index + seq[3][0].length), end = rest.search(/[。！!？?\n]/);
+    opts.push(trimOpt(end >= 0 ? rest.slice(0, end) : rest));
+    tail = end >= 0 ? rest.slice(end + 1).trim() : "";
+    if (opts.some(o => !o)) { head = t; opts = null; tail = ""; }
+  }
+  const box = [];
+  let stem = "";
+  const headParas = paragraphs(head);
+  if (opts) {
+    // 題目＝選項前面的最後一句（「我們來看第 1 題：……哪一個正確？」從「第 1 題」開始）
+    const ss = sentencesOf(head).filter(s => s !== "\n");
+    stem = (ss.pop() || "").trim();
+    const at = stem.search(/第\s*\d+\s*題/);
+    let lead = ss.join("");
+    // 「現在，我們來看一下第 1 題：…」：前半句留在上面，句子才完整（「現在，我們來看一下第 1 題：」），題目放進框裡
+    if (at > 0) { lead += stem.slice(0, at) + stem.slice(at).match(/^第\s*\d+\s*題/)[0] + "："; stem = stem.slice(at); }
+    box.push(...paragraphs(lead).map(p => el("p", "", p)));
+    const card = el("div", "qcard");
+    card.append(el("div", "stem", stem.replace(/^第\s*\d+\s*題[：:]\s*/, "") || stem));
+    const no = stem.match(/^第\s*\d+\s*題/);
+    if (no) card.prepend(el("div", "qno", no[0]));
+    const ul = el("ul", "opts");
+    opts.forEach((o, k) => { const li = el("li"); li.append(el("b", "", "ABCD"[k]), el("span", "", o)); ul.append(li); });
+    card.append(ul);
+    box.push(card);
+  } else box.push(...headParas.map(p => el("p", "", p)));
+  // 選項後面的話（或沒有選項時最後一段）：最後一句是問題就拆出來，標成要學生回答的問題
+  let rest = opts ? tail : "";
+  if (!opts && box.length) rest = box.pop().textContent;
+  const ss = sentencesOf(rest).filter(s => s !== "\n");
+  const last = (ss[ss.length - 1] || "").trim();
+  const ask = /[？?]$/.test(last) ? last : "";
+  box.push(...paragraphs(ask ? ss.slice(0, -1).join("") : rest).map(p => el("p", "", p)));
+  if (ask) box.push(el("div", "ask", ask));
+  if (box.length < 2) return;
+  m.textContent = "";
+  m.classList.add("rich");
+  m.append(...box);
+}
+
 // 像 LINE：星星助教的訊息在左邊、前面有頭貼；學生的在右邊
 function addMsg(list, role, text) {
-  const m = el("div", "msg " + role, text);
+  const tutor = role.startsWith("tutor");
+  const m = el("div", "msg " + role, tutor ? stripForeign(text) : text);
+  if (role === "tutor") richTutor(m, text);
   const row = el("div", "msg-row " + (role.startsWith("tutor") ? "tutor" : "student"));
   if (role.startsWith("tutor")) {
     const img = el("img", "avatar"); img.src = "star-idle.png"; img.alt = "";
@@ -2025,6 +2129,22 @@ async function tutorTurn(studentText) {
       say = (at >= 0 ? cutSentenceAt(say, at) : say.slice(0, tailStart(say)).trim()) + ` 我們換一題來確認：${plan.check}`;
       sub.pending = { no: pd.no, check: true, expect: [] };
     }
+    // 4. 助教引導時另外出了一題算式題（原題 (−3)+(−4)，助教改問「計算 (−6)+(−3) 的值，選項有 A. -8、B. -9…」）：
+    //    學生接下來答的是新題目，程式改用新題目的答案比對；不然會拿原題的答案 C，把學生答對的 B 判成錯
+    const pd4 = sub.pending, pq4 = pd4 && !pd4.check && a.questions[pd4.no];
+    if (pq4) {
+      const tail = say.slice(tailStart(say)), am = askedMath(tail);
+      const asksOriginal = flatTxt(tail).includes(flatTxt(pq4.q).slice(0, 16));
+      if (am && !asksOriginal) {
+        const plan4 = a.plans[pd4.no] || {};
+        const isCheck = plan4.check && flatTxt(plan4.check).includes(flatTxt(am.expr));   // 就是老師給的確認問題
+        sub.pending = { no: pd4.no, check: !!isCheck, other: !isCheck, expect: am.expect };
+      }
+    }
+    // 3. 叫學生「從選項裡選一個」，卻沒把四個選項念出來（學生不知道有哪些可以選）：程式補上選項
+    const pd2 = sub.pending, pq2 = pd2 && !pd2.check && !pd2.other && a.questions[pd2.no];
+    if (SYS2 && pq2 && pq2.type === "choice" && /選項|選一個/.test(say)
+        && !pq2.options.every(o => flatTxt(say).includes(flatTxt(o)))) say = say.replace(/\s*$/, "") + askLine(pq2);
   }
   sub.chat.push({ role: "tutor", text: say, ...(injected ? { blocked: true } : {}) });
   if (guarded) sub.guardLog = [...arr(sub.guardLog), { ...guarded, chatIndex: sub.chat.length - 1, sent: say }];

@@ -1,0 +1,15 @@
+# ======================================================================
+# gcloud run deploy --source 上傳到 Google Cloud Build 時「不要」帶上去的東西（跟 .dockerignore 一樣）。
+# 特別是 .env（密碼）：線上的設定由 deploy/deploy_backend.py 從 deploy/cloudrun.env 帶上去。
+# ======================================================================
+.gcloudignore
+.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+teatime.db
+*.db
+uploads/

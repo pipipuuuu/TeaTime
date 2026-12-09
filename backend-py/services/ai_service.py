@@ -12,6 +12,8 @@ import requests
 import threading
 from typing import List, Optional, Dict, Any
 
+from services.text_clean import strip_foreign
+
 logger = logging.getLogger(__name__)
 
 MOCK_SINGLE = (
@@ -93,6 +95,8 @@ class AIService:
         self._throttles = {"cloudflare": int(os.getenv("WORKER_THROTTLE_MS", "0")),
                            "gemini": int(os.getenv("GEMINI_THROTTLE_MS", "7000")) // max(1, len(self.api_keys))}
         self.last_provider: Optional[str] = None  # 最近一次真的出題的是哪一個
+        self.last_solver: Optional[str] = None       # 最近一次驗算是哪一個 AI 驗的（solve）
+        self.last_solve_error: Optional[str] = None  # 最近一次驗算為什麼沒驗成
         self.chosen = False   # 老師這次有沒有自己選「先用哪個 AI」
 
     def choose_first(self, name: Optional[str]) -> None:
@@ -164,6 +168,7 @@ class AIService:
                 self._cooldown[name] = time.time() + 600  # 10 分鐘內先用備用
                 result, self.last_error = None, str(e)
             if result:
+                result = strip_foreign(result)   # Llama 偶爾在中文裡混進越南文等外文字（「短文 đều 是」），先拿掉
                 if errors:
                     logger.warning("出題改用備用 %s（前面失敗：%s）", name, "；".join(errors))
                 self.last_provider = name
@@ -415,11 +420,20 @@ class AIService:
         # 交叉驗證：Cloudflare 出的題給 Gemini 驗，Gemini 出的題給 Cloudflare 驗（不同的 AI 才抓得到對方的錯）。
         # 另一個用不了（額度用完）才退回同一個。
         prefer = "gemini" if made_by == "cloudflare" else "cloudflare" if made_by == "gemini" else None
+        # 記下這次驗算是誰驗的、為什麼沒驗成（出題結果和題目上都會顯示，不再「沒驗到也不知道」）
+        self.last_solver, self.last_solve_error = None, None
+        self.last_provider, self.last_error = None, None
         try:
-            return self._complete(system_prompt, user_prompt, schema, max_tokens=2048, temperature=0.1,
-                                  timeout=120, prefer=prefer)
+            out = self._complete(system_prompt, user_prompt, schema, max_tokens=2048, temperature=0.1,
+                                 timeout=120, prefer=prefer)
+            if out:
+                self.last_solver = self.last_provider
+            else:
+                self.last_solve_error = friendly_ai_error(self.last_error) if self.last_error else "AI 沒有回應"
+            return out
         except Exception as e:
             logger.warning("驗算失敗：%s", e)
+            self.last_solve_error = f"驗算出錯（{type(e).__name__}）"
             return None
         finally:
             self.last_provider, self.last_error = made_by, err

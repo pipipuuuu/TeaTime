@@ -46,3 +46,8 @@ backend-py/__pycache__/
 backend-py/**/__pycache__/
 backend-py/*.pyc
 backend-py/teatime.db
+
+### 線上部署的設定和金鑰（deploy/deploy_backend.py 用）###
+deploy/cloudrun.env
+deploy/*.env
+!deploy/*.env.example

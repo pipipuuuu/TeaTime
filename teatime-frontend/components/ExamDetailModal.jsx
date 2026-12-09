@@ -142,6 +142,22 @@ export default function ExamDetailModal({ exam, onClose, onEdit, onDelete, onExp
                     <div>
                         <h3 className="text-xs font-sans text-[#B3B0A6] uppercase tracking-wider mb-2">題目</h3>
                         <p className="text-[#5D5963] leading-relaxed bg-[#F4F4F1] rounded-lg p-4 text-sm">{stem}</p>
+                        {content.syllabus?.code && (
+                            <p className="mt-2 text-xs font-sans text-[#8A8790]">
+                                <span className="font-mono bg-[#F4F4F1] rounded px-1.5 py-0.5 mr-1.5">{content.syllabus.code}</span>
+                                108 課綱：{content.syllabus.text}
+                            </p>
+                        )}
+                        {content.ai_check && (
+                            // 【System 2 驗算】這題有沒有被另一個 AI 驗過、誰驗的、結果（出題時記下的）
+                            <p className={`mt-2 text-xs font-sans ${content.ai_check.status === 'ok' ? 'text-[#7E9A80]'
+                                : content.ai_check.status === 'na' ? 'text-[#8A8790]' : 'text-[#9A6B1F]'}`}>
+                                {{ ok: '✓ AI 驗算通過', issue: '⚠ AI 驗算有疑問', unchecked: '⚠ 沒有驗算到', na: '這題不用 AI 驗算' }[content.ai_check.status] || 'AI 驗算'}
+                                {content.ai_check.by ? `（${content.ai_check.how || '驗算'}：${content.ai_check.by}` : ''}
+                                {content.ai_check.by && content.ai_check.made_by ? `；出題：${content.ai_check.made_by}）` : content.ai_check.by ? '）' : ''}
+                                {content.ai_check.note ? `：${content.ai_check.note}` : ''}
+                            </p>
+                        )}
                         {content.figure?.image && (
                             <img src={content.figure.image} alt="題目附圖"
                                  className="mt-3 max-h-72 max-w-full rounded-lg border border-[#E5E3DC]" />

@@ -134,6 +134,7 @@ def list_classes(date_from: str, date_to: str, ctx: Context, student_id: Optiona
             for c in classes:
                 p = preps.get(c["id"])
                 c["prepItems"] = sum(len(s.get("items") or []) for s in (p.data or {}).get("sections") or []) if p else 0
+                c["prepPoints"] = len((p.data or {}).get("points") or []) if p else 0
     extra = {}
     if include_google_busy and actor.role == "teacher":
         gb = _google_busy(actor.id, start, end)
@@ -338,6 +339,22 @@ def _own_class(db, actor, class_id: str) -> ClassEntity:
     return c
 
 
+def _clean_points(points) -> list[dict]:
+    """教學重點清單：[{text, done}]，最多 30 條；空的拿掉。"""
+    out = []
+    for p in points or []:
+        if isinstance(p, str):
+            p = {"text": p}
+        if not isinstance(p, dict):
+            continue
+        t = str(p.get("text") or "").strip()[:200]
+        if t:
+            out.append({"text": t, "done": bool(p.get("done"))})
+    if len(out) > 30:
+        raise fail(INVALID_PARAMS, "教學重點太多了（最多 30 條）")
+    return out
+
+
 def _clean_prep(prep: dict) -> dict:
     """只留需要的欄位，檢查題型、題數，避免存進奇怪的東西。"""
     if not isinstance(prep, dict):
@@ -359,6 +376,7 @@ def _clean_prep(prep: dict) -> dict:
         raise fail(INVALID_PARAMS, "題目太多了（最多 300 題）")
     opts = prep.get("options") or {}
     return {"title": str(prep.get("title") or "").strip()[:80],
+            "points": _clean_points(prep.get("points")),
             "examMaterialId": prep.get("examMaterialId") or None, "keyMaterialId": prep.get("keyMaterialId") or None,
             "posMaterialId": prep.get("posMaterialId") or None,  # 題目位置（pos）是在哪一份 PDF 上找到的
             "sections": sections,
@@ -393,6 +411,25 @@ def save_class_prep(class_id: str, prep: dict, ctx: Context) -> dict:
             c.material_id, c.no_material = data["examMaterialId"], False
         db.commit()
         return {"prep": data, **meta("calendar")}
+
+
+# 上課時在教學重點打勾（講了就勾）、臨時加一條：只改備課裡的 points，不動考卷和答案卡
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
+def save_class_points(class_id: str, points: list[dict], ctx: Context) -> dict:
+    """存一堂課的教學重點清單（整份覆蓋）。points：[{text, done}]，done=true 表示上課已經講了。
+    還沒有備課的課會自動建一份只有教學重點的備課。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        _own_class(db, actor, class_id)
+        clean = _clean_points(points)
+        p = db.get(ClassPrepEntity, class_id)
+        if p is None:
+            p = ClassPrepEntity(class_id=class_id, teacher_id=actor.id, data=_clean_prep({"points": clean}))
+        else:
+            p.data = {**(p.data or {}), "points": clean}
+        p.updated_at = utcnow()
+        db.add(p)
+        db.commit()
+        return {"points": clean, **meta("calendar")}
 
 
 @guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)

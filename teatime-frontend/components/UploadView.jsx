@@ -20,6 +20,7 @@ import AiFirstPicker from '../src/AiFirstPicker.jsx';
 import { getAiFirst } from '../src/aiFirst.js';
 import { openDoc } from '../src/classroom/doc.js';
 import { cropFigure } from '../src/figureCrop.js';
+import { confirmDialog } from './ConfirmDialog.jsx';
 
 const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會', '其他'];
 const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
@@ -213,6 +214,7 @@ export default function UploadView({ setCurrentView }) {
     const [figAvail, setFigAvail] = useState(false);   // 目前教材有 PDF／圖片可以讀
     const [figOn, setFigOn]       = useState(false);
     const [figNote, setFigNote]   = useState('');      // 出完題告訴老師讀圖的結果（找不到圖、這次沒辦法讀圖…）
+    const [planPoints, setPlanPoints] = useState([]);  // 這份考卷對到的 108 課綱學習內容（出完題顯示）
     const setFigSource = (src) => {
         figSrcRef.current = src; figDocRef.current?.doc?.close?.(); figDocRef.current = null;
         figPageRef.current = new Map();
@@ -342,7 +344,8 @@ export default function UploadView({ setCurrentView }) {
     const [progress, setProgress]           = useState({ current: 0, total: 0, message: '' });
     const [savedCount, setSavedCount]       = useState(0);
     const [skippedList, setSkippedList]     = useState([]);   // 後端沒存的題目和原因（例如重複題）
-    const [flaggedList, setFlaggedList]     = useState([]);   // 答案 AI 沒辦法確定、換不到更好的題目，存進題庫標記「請確認答案」的題目
+    const [flaggedList, setFlaggedList]     = useState([]);
+    const [verification, setVerification]   = useState(null);   // 這次出題的 AI 驗算結果（幾題驗過、誰驗的、幾題沒驗到）   // 答案 AI 沒辦法確定、換不到更好的題目，存進題庫標記「請確認答案」的題目
     const [formData, setFormData]           = useState({
         subject:          '數學',
         grade:            '國二',
@@ -627,6 +630,35 @@ export default function UploadView({ setCurrentView }) {
 
             abortRef.current = new AbortController();
             const signal = abortRef.current.signal;
+            // 【對課綱考點】出題前先看教材對到哪幾條 108 課綱學習內容，題目平均分到這些條目（重複題比較少）。
+            // 老師要的題數比教材能出的明顯多：先問一下，不要出完才說「教材太少，沒存」
+            setPlanPoints([]);
+            setProgress({ current: 0, total: totalCount, message: '正在分析教材對到哪些課綱內容…' });
+            try {
+                const plan = await callTool('questions', 'plan_exam', {
+                    total: totalCount, subject: args.subject, grade: args.grade, topic: args.topic,
+                    ...(unitMode ? { unit_ids: units.map(u => u.unit_id) }
+                                 : { document_context: scanResult || undefined,
+                                     material_range: formData.materialRange.trim() || undefined }),
+                }, { signal });
+                if (plan.supported && plan.points?.length) {
+                    args.syllabus_plan = plan.points.map(({ code, focus }) => ({ code, focus }));
+                    setPlanPoints(plan.points);
+                    const max = plan.max_questions;
+                    if (max && totalCount > max) {
+                        const go = await confirmDialog(`這份教材大概只夠出 ${max} 題不重複的題目`, {
+                            detail: `教材對到 ${plan.points.length} 條課綱內容（${plan.points.map(p => p.code).join('、')}）。`
+                                + `你要出 ${totalCount} 題，可能會有幾題出不來，或題目比較像。可以減少題數，或多加一些教材再出。`,
+                            okText: `還是出 ${totalCount} 題`, cancelText: '回去改題數', danger: false,
+                        });
+                        if (!go) { setStatus('configuring'); return; }
+                    }
+                }
+            } catch (e) {
+                if (e.cancelled || e.code === ERR.CANCELLED || e.name === 'AbortError') throw e;
+                console.warn('[TeaTime] 對課綱考點失敗，照原本方式出題', e);   // 不擋出題
+            }
+
             // 讀圖出題第一步：AI 看教材裡的圖，寫成文字說明（看不了就照一般方式出題，不擋）
             setFigNote('');
             if (figOn && !unitMode && figSrcRef.current) {
@@ -648,7 +680,7 @@ export default function UploadView({ setCurrentView }) {
                 onProgress: ({ progress: current, total, message }) =>
                     setProgress({ current, total: total || totalCount, message: message || '' }),
             });
-            const { saved = 0, skipped, flagged, examples_used: used = 0, ids = [], figures: figJobs = [] } = result;
+            const { saved = 0, skipped, flagged, examples_used: used = 0, ids = [], figures: figJobs = [], verification: vf = null } = result;
             let figFlags = [];
             if (figJobs.length) {
                 setProgress({ current: saved, total: totalCount, message: '正在把圖附到題目上、看圖驗算…' });
@@ -661,6 +693,7 @@ export default function UploadView({ setCurrentView }) {
             setSkippedList(Array.isArray(skipped) ? skipped : []);
             setFlaggedList(allFlags);
             setExamplesUsed(used);
+            setVerification(vf);
             // #14 傳送瀏覽器通知
             if (notifyEnabled) {
                 sendNotification(
@@ -670,8 +703,8 @@ export default function UploadView({ setCurrentView }) {
             }
 
             setStatus('done');
-            // 全數成功才自動跳轉；有失敗則留在畫面讓老師看清楚原因
-            if (_savedCount >= totalCount && _flagged === 0) {
+            // 全數成功、也都驗算過才自動跳轉；有失敗或沒驗算到的題目就留在畫面讓老師看清楚原因
+            if (_savedCount >= totalCount && _flagged === 0 && !(vf && vf.unchecked)) {
                 setTimeout(() => setCurrentView('dashboard'), 2500);
             }
         } catch (err) {
@@ -738,7 +771,7 @@ export default function UploadView({ setCurrentView }) {
                     已儲存{' '}
                     <span className="font-bold text-[#5D5963]">{savedCount}</span>
                     {' '}/ {totalCount} 道題目至題庫
-                    {allSaved && flaggedList.length === 0 && <span className="text-[#9CB39E]">　正在跳轉…</span>}
+                    {allSaved && flaggedList.length === 0 && !verification?.unchecked && <span className="text-[#9CB39E]">　正在跳轉…</span>}
                 </p>
                 {examplesUsed > 0 && (
                     <p className="text-xs text-[#B3B0A6] font-sans mt-1 inline-flex items-center gap-1">
@@ -746,10 +779,28 @@ export default function UploadView({ setCurrentView }) {
                         參考了 {examplesUsed} 題康軒試卷題目的出題風格（題目都是重新出的）
                     </p>
                 )}
+                {planPoints.length > 0 && (
+                    <p className="text-xs text-[#8A8790] font-sans mt-1" title={planPoints.map(p => `${p.code} ${p.text}`).join('\n')}>
+                        這份考卷考到的 108 課綱內容：{planPoints.map(p => p.code).join('、')}
+                    </p>
+                )}
                 {figNote && (
                     <p className="text-xs text-[#8A8790] font-sans mt-1 inline-flex items-center gap-1">
                         <Image className="w-3.5 h-3.5 text-[#8299A8]" />{figNote}
                     </p>
+                )}
+                {/* 【System 2 驗算】另一個 AI 有沒有真的驗過這些題目：驗過顯示誰驗的；沒驗到一定要讓老師知道（以前會悄悄跳過） */}
+                {verification && verification.total > 0 && (
+                    verification.unchecked > 0 ? (
+                        <div className="mt-4 bg-[#FFF8E6] border border-[#EBD9A8] rounded-xl p-3 text-left text-xs font-sans text-[#8A6A1F] flex gap-2">
+                            <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                            <span>AI 驗算：{verification.message}。在題庫點開題目可以看到每一題有沒有驗過。</span>
+                        </div>
+                    ) : (
+                        <p className="text-xs text-[#8A8790] font-sans mt-1 inline-flex items-center gap-1">
+                            <CheckCircle className="w-3.5 h-3.5 text-[#9CB39E]" />AI 驗算：{verification.message}
+                        </p>
+                    )
                 )}
                 {/* 答案 AI 沒辦法確定、也換不到更好的題目：已存進題庫，標記「請確認答案」 */}
                 {flaggedList.length > 0 && (

@@ -1,15 +1,19 @@
 // ======================================================================
 // 檔案：teatime-frontend/src/views/teacher/ClassPrepDialog.jsx
-// 這是什麼：上課前「備課」：放考卷（學生看的）和自己的詳解版／教室版（只有老師看），
-// 程式自動找出大題、題號、答案做成答案卡（不用 AI），老師再改一改就好。上課時按「隨堂練習」就能發題。
+// 這是什麼：上課前「備課」，照家教老師的習慣只做兩件事：
+//   1. 寫這堂課的教學重點（一條一條）：上課時在視訊畫面右邊打勾，下課後用打勾的出課後複習、寫家長回報。
+//   2. 選這堂課的考卷（只列這一科的「考卷」：自己的、題庫存的、其他 AI 出的）和自己的詳解版。
+//      考卷是題庫存的就直接帶入答案卡；PDF 由程式自動找大題、題號、答案（不用 AI），老師再改一改就好。
+//      上課時按「隨堂練習」就能發題。
 // ======================================================================
 import { useEffect, useMemo, useState } from 'react';
-import { X, Upload, Wand2, Plus, Trash2, Loader, Star, FileText, KeyRound } from 'lucide-react';
+import { X, Upload, Wand2, Plus, Trash2, Loader, Star, FileText, KeyRound, ListChecks } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { MaterialService } from '../../../services/api.js';
 import { openDoc, canShowAsPages } from '../../classroom/doc.js';
 import { detectAnswerCard } from '../../classroom/answerKey.js';
 import { Btn, ErrorBox, Loading, ToolBadge } from './ui.jsx';
+import { coreSubject } from '../../subjects.js';
 
 const TYPES = { choice: '選擇', fill: '填充', manual: '老師批改' };
 const input = 'border border-[#E8E6E1] rounded-md px-2 py-1 text-sm font-sans text-[#5D5963] bg-white focus:outline-none focus:border-[#8299A8]';
@@ -24,19 +28,15 @@ async function readTextPages(material) {
     try { return await doc.textPages(); } finally { doc.close(); }
 }
 
-// 選一份教材（從教材庫選，或從電腦上傳）
-function MaterialPick({ icon: Icon, label, hint, value, onChange, materials, onUploaded, subject }) {
+// 選一份考卷（從教材庫的「考卷」選，或從電腦上傳成考卷）。options 已經只剩這一科的考卷
+function MaterialPick({ icon: Icon, label, hint, value, onChange, options, onUploaded, subject }) {
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState(null);
-    // 只列有原始檔的（PDF／圖片才能一頁頁顯示、自動找題目）；這堂課科目的排前面
-    const usable = materials.filter(m => m.hasFile || m.source === 'drive' || m.id === value)
-        .map((m, i) => ({ m, i, same: subject && m.subject === subject ? 0 : 1 }))
-        .sort((a, b) => a.same - b.same || a.i - b.i).map(x => x.m);
     const upload = async (file) => {
         if (!file) return;
         if (!canShowAsPages(file.type, file.name)) { setErr(new Error('請選 PDF 或圖片檔')); return; }
         setBusy(true); setErr(null);
-        try { const m = await MaterialService.uploadMaterial(file, subject || ''); onUploaded(m); onChange(m.id); }
+        try { const m = await MaterialService.uploadMaterial(file, subject || '', '', 'exam'); onUploaded(m); onChange(m.id); }
         catch (e) { setErr(e); } finally { setBusy(false); }
     };
     return (
@@ -46,14 +46,45 @@ function MaterialPick({ icon: Icon, label, hint, value, onChange, materials, onU
             <div className="flex gap-2">
                 <select className={`${input} flex-1 min-w-0`} value={value || ''} onChange={e => onChange(e.target.value || null)}>
                     <option value="">（不用）</option>
-                    {usable.map(m => <option key={m.id} value={m.id}>{m.filename}{m.subject ? `（${m.subject}）` : ''}</option>)}
+                    {options.map(m => <option key={m.id} value={m.id}>{m.filename}{m.answerKey?.length ? '（附答案）' : ''}</option>)}
                 </select>
-                <label title="從電腦上傳" className={`flex-shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#B3B0A6] text-xs font-sans text-[#5D5963] bg-white cursor-pointer hover:bg-[#F4F4F1] ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
+                <label title="從電腦上傳（會放進教材庫的考卷）" className={`flex-shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#B3B0A6] text-xs font-sans text-[#5D5963] bg-white cursor-pointer hover:bg-[#F4F4F1] ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
                     {busy ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}上傳
                     <input type="file" className="hidden" accept=".pdf,image/*" onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} />
                 </label>
             </div>
             <ErrorBox error={err} />
+        </div>
+    );
+}
+
+// 教學重點清單：一條一條寫，上課時打勾（這裡也可以先勾掉不用講的）
+function PointsEditor({ points, onChange }) {
+    const [draft, setDraft] = useState('');
+    const add = () => {
+        // 用「；」隔開可以一次加好幾個
+        const lines = draft.split(/[；;]+/).map(t => t.trim()).filter(Boolean);
+        if (!lines.length) return;
+        onChange([...points, ...lines.map(text => ({ text, done: false }))].slice(0, 30));
+        setDraft('');
+    };
+    return (
+        <div className="space-y-1.5">
+            {points.map((p, i) => (
+                <div key={i} className="flex items-center gap-2 rounded-lg border border-[#E8E6E1] bg-white px-2.5 py-1.5">
+                    <span className="w-5 text-xs font-mono text-[#B3B0A6] text-right flex-shrink-0">{i + 1}.</span>
+                    <input className="flex-1 min-w-0 text-sm font-sans text-[#5D5963] bg-transparent focus:outline-none" value={p.text}
+                        onChange={e => onChange(points.map((x, j) => j === i ? { ...x, text: e.target.value } : x))} />
+                    <button type="button" title="刪掉這個重點" onClick={() => onChange(points.filter((_, j) => j !== i))}
+                        className="text-[#B3B0A6] hover:text-[#BA8781] flex-shrink-0"><X className="w-4 h-4" /></button>
+                </div>
+            ))}
+            <div className="flex gap-2">
+                <input className={`${input} flex-1 min-w-0 !py-1.5`} value={draft} onChange={e => setDraft(e.target.value)}
+                    placeholder={points.length ? '再加一個重點，按 Enter' : '例如：移項法則、去括號、應用題列式（按 Enter 加一條）'}
+                    onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } }} />
+                <Btn variant="ghost" className="!py-1 text-xs" onClick={add} disabled={!draft.trim()}><Plus className="w-3.5 h-3.5" />加入</Btn>
+            </div>
         </div>
     );
 }
@@ -128,6 +159,7 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
     const [saving, setSaving] = useState(false);
     const [err, setErr] = useState(null);
     const [newSec, setNewSec] = useState({ name: '', count: 10, type: 'choice' });
+    const [points, setPoints] = useState([]);
 
     useEffect(() => {
         MaterialService.listMaterials().then(setMaterials).catch(() => setMaterials([]));
@@ -135,7 +167,8 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
             setLoaded(r);
             const p = r.prep;
             setTitle(p?.title || cls.title || cls.subject || '');
-            setExamId(p?.examMaterialId || cls.materialId || null);
+            setPoints(p?.points || []);
+            setExamId(p?.examMaterialId || null);
             setKeyId(p?.keyMaterialId || null);
             setPosId(p?.posMaterialId || null);
             setSections(p?.sections || []);
@@ -144,6 +177,10 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
     }, [cls.id, cls.materialId, cls.subject, cls.title]);
 
     const byId = useMemo(() => Object.fromEntries(materials.map(m => [m.id, m])), [materials]);
+    // 只列這一科的考卷（上國文課就不用看到其他科、也不用看到課本講義）；已經選的那份一定留著
+    const subj = coreSubject(cls.subject);
+    const papers = materials.filter(m => (m.kind === 'exam' && (!subj || coreSubject(m.subject) === subj)
+        && (m.hasFile || m.source === 'drive' || m.answerKey?.length)) || m.id === examId || m.id === keyId);
 
     // 自動找題目：有詳解版就讀詳解版（答案在上面），沒有就讀考卷（只找得到題號）
     const detect = async (srcId = keyId || examId, { auto = false } = {}) => {
@@ -173,7 +210,16 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
     };
     // 答案卡還沒東西、或只有題號沒有答案（例如先選了考卷）時，選好教材就直接幫忙找，不用再按一次
     const noAnswersYet = !sections.length || sections.every(s => s.items.every(i => !String(i.answer || '').trim()));
-    const pickExam = (id) => { setExamId(id); if (id && !keyId && noAnswersYet) detect(id, { auto: true }); };
+    const pickExam = (id) => {
+        setExamId(id);
+        const m = id && byId[id];
+        if (m?.answerKey?.length && noAnswersYet) { // 題庫存的考卷：答案已經有了，直接帶入
+            setSections(JSON.parse(JSON.stringify(m.answerKey))); setPosId(null);
+            setDetectMsg({ text: `「${m.filename}」是從題庫存的，${countItems(m.answerKey)} 題的答案已經帶入。` });
+            return;
+        }
+        if (id && !keyId && noAnswersYet) detect(id, { auto: true });
+    };
     const pickKey = (id) => { setKeyId(id); if (id && noAnswersYet) detect(id, { auto: true }); };
 
     const addSection = () => {
@@ -190,7 +236,7 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
         try {
             const r = await callTool('calendar', 'save_class_prep', {
                 class_id: cls.id,
-                prep: { title, examMaterialId: examId, keyMaterialId: keyId, posMaterialId: posId, sections: sections.filter(s => s.items.length), options },
+                prep: { title, points: points.filter(p => p.text.trim()), examMaterialId: examId, keyMaterialId: keyId, posMaterialId: posId, sections: sections.filter(s => s.items.length), options },
             });
             onSaved?.(r.prep);
             onClose();
@@ -200,11 +246,11 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
     const results = loaded?.results;
     return (
         <div className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-3" onClick={onClose}>
-            <div className="morandi-card w-full max-w-4xl max-h-[92vh] flex flex-col shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="morandi-card w-full max-w-3xl max-h-[92vh] flex flex-col shadow-xl" onClick={e => e.stopPropagation()}>
                 <div className="flex items-start justify-between px-5 pt-4 pb-3 border-b border-[#E8E6E1]">
                     <div>
-                        <div className="font-bold text-[#5D5963]">備課：隨堂練習</div>
-                        <div className="text-xs font-sans text-[#8299A8] mt-0.5">{cls.studentName ? `${cls.studentName}・` : ''}{cls.subject}・{cls.title}</div>
+                        <div className="font-bold text-[#5D5963]">備課</div>
+                        <div className="text-xs font-sans text-[#8299A8] mt-0.5">{[cls.studentName, cls.subject, cls.title && cls.title !== cls.subject && cls.title].filter(Boolean).join('・')}</div>
                     </div>
                     <button onClick={onClose} className="text-[#B3B0A6] hover:text-[#5D5963]"><X className="w-5 h-5" /></button>
                 </div>
@@ -216,13 +262,27 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
                                 上次隨堂練習：{results.graded} 題批改完，{results.score} 分{results.wrongKeys?.length ? `，錯：${results.wrongKeys.join('、')}` : ''}
                             </div>
                         )}
+                        <section className="space-y-2">
+                            <div className="flex items-center gap-1.5 font-medium text-[#5D5963]"><ListChecks className="w-4 h-4 text-[#8299A8]" />這堂課要教的重點</div>
+                            <div className="text-xs font-sans text-[#8299A8]">上課時在視訊畫面右邊打勾（講了就勾）。下課後用打勾的重點出課後複習、寫家長回報。</div>
+                            <PointsEditor points={points} onChange={setPoints} />
+                        </section>
+                        <section className="space-y-2">
+                        <div className="font-medium text-[#5D5963]">這堂課的考卷 <span className="text-xs font-normal text-[#B3B0A6]">（可不選；只列{subj || '這一科'}的考卷）</span></div>
                         <div className="grid md:grid-cols-2 gap-4">
                             <MaterialPick icon={FileText} label="考卷（學生看的）" hint="上課時畫面上顯示這份，學生看著作答" subject={cls.subject}
-                                value={examId} onChange={pickExam} materials={materials} onUploaded={m => setMaterials(l => [m, ...l])} />
-                            <MaterialPick icon={KeyRound} label="詳解版／教室版（只有你看得到）" hint="你自己的詳解，上課點題號會跳到那一題，學生看不到" subject={cls.subject}
-                                value={keyId} onChange={pickKey} materials={materials} onUploaded={m => setMaterials(l => [m, ...l])} />
+                                value={examId} onChange={pickExam} options={papers} onUploaded={m => setMaterials(l => [m, ...l])} />
+                            <MaterialPick icon={KeyRound} label="詳解版（只有你看得到）" hint="上課點題號會跳到那一題，學生看不到" subject={cls.subject}
+                                value={keyId} onChange={pickKey} options={papers} onUploaded={m => setMaterials(l => [m, ...l])} />
                         </div>
+                        {!papers.length && (
+                            <div className="text-xs font-sans text-[#B3B0A6]">教材庫還沒有{subj || '這一科'}的考卷：按「上傳」，或到「個人題庫」把出好的題目按「存成考卷」。</div>
+                        )}
+                        {detectMsg && <div className={`text-sm font-sans ${detectMsg.bad ? 'text-[#BA8781]' : 'text-[#5D5963]'}`}>{detectMsg.text}</div>}
+                        </section>
 
+                        {/* 答案卡（隨堂練習用）：選了考卷才出現 */}
+                        {(examId || keyId || sections.length > 0) && (<>
                         <div className="rounded-lg border border-dashed border-[#B3B0A6] p-3 space-y-2">
                             <div className="flex flex-wrap items-center gap-2 text-sm font-sans text-[#5D5963]">
                                 <Btn className="!py-1.5 text-xs" onClick={() => detect()} disabled={detecting || !(keyId || examId)}>
@@ -235,12 +295,11 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
                                 <span>頁</span>
                             </div>
                             <div className="text-xs font-sans text-[#8299A8]">用程式讀{keyId ? '詳解版' : '考卷'}上的「一、選擇題」「（ C ）1.」這些字，不用 AI、不花額度；找錯的直接在下面改。</div>
-                            {detectMsg && <div className={`text-sm font-sans ${detectMsg.bad ? 'text-[#BA8781]' : 'text-[#5D5963]'}`}>{detectMsg.text}</div>}
                         </div>
 
                         <div className="space-y-3">
                             <div className="flex items-center gap-2">
-                                <span className="font-medium text-[#5D5963]">答案卡</span>
+                                <span className="font-medium text-[#5D5963]">隨堂練習的答案卡</span>
                                 <span className="text-xs font-sans text-[#8299A8]">{sections.length} 個大題、{countItems(sections)} 題</span>
                                 <span className="flex-1" />
                                 <label className="flex items-center gap-1.5 text-xs font-sans text-[#8299A8]">練習名稱
@@ -278,6 +337,7 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
                                 學生交出答案後馬上知道對不對（不勾：等你按「公布答案」）
                             </label>
                         </div>
+                        </>)}
                     </div>
                 )}
 

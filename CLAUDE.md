@@ -1,0 +1,50 @@
+# TeaTime：給組員和 Claude 的共同規則
+
+輔仁大學 AI 課期末專題：國中家教的老師／學生／家長系統，以 5 個 MCP server 為核心。回覆組員一律用**繁體中文**。
+
+## 架構（2026-12-09 起後端搬到 Google Cloud Run）
+
+| 部分 | 程式 | 線上在哪 | 怎麼更新 |
+|---|---|---|---|
+| 後端 FastAPI + 5 個 MCP server + AI 助理 | `backend-py/` | **Google Cloud Run**（專案 `teatime-516915`，台灣 asia-east1，服務 `teatime-api`） | 推到 master → `.github/workflows/deploy-backend.yml` 自動部署（免金鑰登入，GitHub 上不用設任何 Google 金鑰） |
+| 老師端前端 | `teatime-frontend/` | Cloudflare Workers（`https://teatime.teatime-tw.workers.dev`） | 推到 master → `deploy-frontend.yml` |
+| 星星助教（學生 PWA） | `ai-tutor/`，要複製到 `teatime-frontend/public/ai-tutor/` 並更新 `sw.js` 的 CACHE 版本 | 同上 `/ai-tutor/` | 同上 |
+| AI（Llama＋Gemini 備用） | `ai-tutor/cloudflare/worker.js` | Cloudflare Worker `tutor.sapple0403.workers.dev` | 在 Cloudflare 網頁貼程式 |
+| 資料庫、教材原始檔 | — | Supabase | 不用管 |
+
+- **Render 已經不用了**（`render.yaml` 只是舊設定）。不要再去 Render 後台改設定、也不要叫組員去 Render 設金鑰。
+- Java／Spring Boot（`src/`、`pom.xml`）是舊程式，沒有在用。
+- 完整部署步驟：`DEPLOY.md`。
+
+## 金鑰只有一份
+
+- 線上後端的所有設定和金鑰都在負責部署的人電腦上的 `deploy/cloudrun.env`（不進 git，範本是 `deploy/cloudrun.env.example`）。
+- 要改線上金鑰：改那個檔案 → `python deploy/deploy_backend.py --env-only`。**不要**到 Cloud Run 網頁上手動改環境變數（下次部署會被蓋掉）。
+- 本機開發照舊用 `backend-py/.env`。不要把任何金鑰寫進程式、commit、或貼到聊天／截圖。
+- 新增需要環境變數的功能時：同時更新 `backend-py/.env.example` 和 `deploy/cloudrun.env.example`，並在 `backend-py/routers/health.py` 加一項檢查。
+
+## 出問題先查這兩個（不要用猜的）
+
+1. **健康檢查頁**：`https://teatime.teatime-tw.workers.dev/api/health`（本機 `http://127.0.0.1:8000/api/health`）。
+   資料庫、Supabase、每把 Gemini 金鑰、Cloudflare AI、5 個 MCP server、AI 助理、**最近一次出題的驗算結果**、Google、LINE 一頁看完，壞的會寫「怎麼修」。
+2. **測 MCP**：`python deploy/check_online.py <網址>`。和瀏覽器一樣走 HTTP 連 5 個 server、列工具、實際呼叫一個工具。
+   前端網址會連 Worker 轉送一起測；`http://127.0.0.1:8000` 測本機。
+
+後端錯誤紀錄：Google Cloud Console → Cloud Run → teatime-api → 記錄（Logs）。
+
+## 出題驗算（System 2）—— 一定要看得到有沒有跑
+
+智能出題（MCP `questions.generate_exam`）每一題存進題庫前，會叫**另一個 AI** 驗算（`services/exam_service.py` 的 `_verify`）：
+答案唯一的題目讓它獨立解題對答案，其他題型請它審查答案；Gemini 出的題給 Cloudflare 驗，反過來也一樣。
+
+- 每一題的驗算結果存在 `content.ai_check`：`status` 是 `ok`（通過）／`issue`（有疑問，會標「請確認答案」）／`unchecked`（沒驗到，`note` 寫原因）／`na`（沒有答案可驗），`by` 是誰驗的、`made_by` 是誰出的。
+- `generate_exam` 回傳 `verification` 摘要；`_meta.checked_by` 是 `program+ai`（AI 有驗）或 `program`（只有程式規則）。
+- 老師畫面：出題完成頁顯示「AI 驗算：…」，有沒驗到的題目會顯示黃色警告、不自動跳走；題庫點開題目也看得到每題結果。
+- **不可以**再讓驗算失敗時悄悄跳過（以前只寫一行 log「這批先不擋」，大家都不知道沒驗到）。驗不了就標 `unchecked` 並寫原因。
+- 改了出題或驗算的程式，至少本機出一份小考卷，確認 `verification.checked` 不是 0，再推。
+
+## 開發習慣
+
+- 推到 master 就會自動上線。demo 前一天大家先停止推。推之前本機先跑過：後端 `start.bat`（或 uvicorn），前端 `npm run dev`。
+- 程式註解、錯誤訊息、給老師看的文字都用繁體中文；錯誤訊息要說「怎麼辦」，不要只說「失敗」。
+- 新增 MCP 工具：放在 `backend-py/mcp_servers/` 對應的 server，前端會用 tools/list 自動發現，不用改前端的工具清單。

@@ -22,7 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from mcp.server.transport_security import TransportSecuritySettings
 
 from agent import host as agent_host
-from routers import agent, auth, exams, export, documents, typst, materials, google_calendar, line, ai, rtc
+from routers import agent, auth, exams, export, documents, typst, materials, google_calendar, line, ai, rtc, health
 from mcp_servers import MCP_SERVERS
 from mcp_servers.seed import init_db
 
@@ -36,7 +36,12 @@ allowed_origins = [o.strip() for o in os.getenv("APP_CORS_ALLOWED_ORIGINS", "htt
 def _mcp_transport_security() -> TransportSecuritySettings:
     """MCP 的 Host／Origin 白名單（防 DNS rebinding）。
     SDK 預設只認 localhost，部署到 Render 後 Host 是 teatime-api.onrender.com、Origin 是前端網址，會被擋成 421。
-    所以加上：Render 自動給的 RENDER_EXTERNAL_HOSTNAME、MCP_ALLOWED_HOSTS（逗號分隔，可不填）、CORS 允許的前端網址。"""
+    所以加上：Render 自動給的 RENDER_EXTERNAL_HOSTNAME、MCP_ALLOWED_HOSTS（逗號分隔，可不填）、CORS 允許的前端網址。
+    Google Cloud Run（有 K_SERVICE）：關掉這個檢查。DNS rebinding 是騙瀏覽器去打「本機／內網」的 server，
+    公開網址上的 server 不會被這樣打；Cloud Run 的網址又要部署完才知道，留著只會讓 MCP 莫名其妙變 421。
+    瀏覽器跨網域呼叫還是有上面的 CORS 擋。"""
+    if os.getenv("K_SERVICE"):
+        return TransportSecuritySettings(enable_dns_rebinding_protection=False)
     hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*", "127.0.0.1", "localhost"]
     extra = [os.getenv("RENDER_EXTERNAL_HOSTNAME", "")] + os.getenv("MCP_ALLOWED_HOSTS", "").split(",")
     hosts += [h.strip() for h in extra if h.strip()]
@@ -119,7 +124,8 @@ app.include_router(agent.router, prefix="/api/agent", tags=["agent"])
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 app.include_router(google_calendar.router, prefix="/api/google/calendar", tags=["google-calendar"])
 app.include_router(line.router, prefix="/api/line", tags=["line"])
-app.include_router(rtc.router, prefix="/api/rtc", tags=["rtc"])  # 線上上課的連線訊號（跨裝置視訊）
+app.include_router(rtc.router, prefix="/api/rtc", tags=["rtc"])
+app.include_router(health.router, prefix="/api/health", tags=["health"])  # 系統健康檢查頁：哪裡壞掉一頁看完  # 線上上課的連線訊號（跨裝置視訊）
 # ---- MCP server：/api/mcp/calendar/mcp、/api/mcp/records/mcp …… ----
 for _id, _app in MCP_APPS.items():
     app.mount(f"/api/mcp/{_id}", _app)

@@ -46,9 +46,10 @@ export default function NewClassForm({ student, onCancel, onSubmit, existing = [
             setUpload({ busy: false, error: friendlyError(err, '從雲端選取失敗，請再試一次') });
         }
     };
-    // 只先列這堂課科目的教材（教材的科目從檔名自動判斷）；其他科目的放在下面
-    const sameSubject = materials.filter(m => coreSubject(m.subject) === f.subject);
-    const otherSubject = materials.filter(m => coreSubject(m.subject) !== f.subject);
+    // 只列這堂課科目的教材（教材的科目從檔名自動判斷，猜錯在教材庫改）：上國文課就不用看到其他科目的。
+    // 分成「教材」和「考卷」兩組，剛從雲端選的那份就算科目不同也留著
+    const sameSubject = materials.filter(m => coreSubject(m.subject) === f.subject || String(m.id) === materialId);
+    const books = sameSubject.filter(m => m.kind !== 'exam'), papers = sameSubject.filter(m => m.kind === 'exam');
 
     const startOf = () => new Date(`${f.date}T${f.time}`);
     const endOf = () => new Date(startOf().getTime() + Number(f.minutes) * 60000);
@@ -119,12 +120,14 @@ export default function NewClassForm({ student, onCancel, onSubmit, existing = [
                         <select className={`${input} flex-1 min-w-0`} value={materialId} onChange={e => setMaterialId(e.target.value)}>
                             <option value="">— 先不指定（今天的課會提醒你選）—</option>
                             <option value={NO_MATERIAL}>這堂不用教材（螢幕分享／口頭講解）</option>
-                            <optgroup label={`${f.subject}的教材`}>
-                                {sameSubject.map(m => <option key={m.id} value={String(m.id)}>{m.filename}{m.grade ? `［${m.grade}］` : ''}</option>)}
-                            </optgroup>
-                            {otherSubject.length > 0 && (
-                                <optgroup label="其他科目">
-                                    {otherSubject.map(m => <option key={m.id} value={String(m.id)}>{m.filename}［{m.subject || '未分類'}］</option>)}
+                            {books.length > 0 && (
+                                <optgroup label={`${f.subject}的教材`}>
+                                    {books.map(m => <option key={m.id} value={String(m.id)}>{m.filename}{m.grade ? `［${m.grade}］` : ''}</option>)}
+                                </optgroup>
+                            )}
+                            {papers.length > 0 && (
+                                <optgroup label={`${f.subject}的考卷`}>
+                                    {papers.map(m => <option key={m.id} value={String(m.id)}>{m.filename}{m.grade ? `［${m.grade}］` : ''}</option>)}
                                 </optgroup>
                             )}
                         </select>

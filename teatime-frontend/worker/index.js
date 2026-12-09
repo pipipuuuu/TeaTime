@@ -1,6 +1,6 @@
 // ======================================================================
 // 檔案：teatime-frontend/worker/index.js
-// 這是什麼：Cloudflare Worker。網站檔案（dist/）由 Cloudflare 直接給；/api/* 原封不動轉給後端（Render）：
+// 這是什麼：Cloudflare Worker。網站檔案（dist/）由 Cloudflare 直接給；/api/* 原封不動轉給後端（Google Cloud Run）：
 //   MCP（/api/mcp/...）、登入、教材、AI 助理、LINE webhook（簽名在 header，body 不能動）都一樣轉。
 //   後端網址在環境變數 BACKEND_URL（wrangler.jsonc／GitHub Actions 設定）。
 // ======================================================================
@@ -30,8 +30,8 @@ export default {
         redirect: 'manual',
       });
     } catch (e) {
-      // Render 免費方案睡著時第一個請求可能等很久或失敗：請使用者再試一次
-      return Response.json({ detail: `後端連不上（可能剛睡醒，過 30 秒再試一次）：${e.message}` }, { status: 502 });
+      // 後端沒在跑或正在換版本：請使用者再試一次；負責部署的人打開 /api/health 看哪裡壞掉
+      return Response.json({ detail: `後端連不上，請過 30 秒再試一次（${e.message}）` }, { status: 502 });
     }
   },
 };

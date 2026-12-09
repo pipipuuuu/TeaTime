@@ -35,6 +35,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from models import AttemptEntity, ExamEntity, FigureCacheEntity
 from schemas import ExamGenerateReq, ExamSectionEntry, FigureRef, PageImage
 from services.figure_service import FigureService, letters
+from services import syllabus_service as syl
 from services.exam_service import MAX_QUESTIONS, ExamService
 from services.prompt_service import CONTEXT_LIMIT, GROUP_MARK, ITEM_MARK
 from services.range_service import select_range
@@ -77,6 +78,16 @@ def _answer_letters(answer: Union[str, List[str]]) -> List[str]:
 
 
 NUMBER = re.compile(r"^[-+－＋]?\d+(\.\d+)?$")
+# 「以上皆是」「以上皆非」「都對」這種選項：本來就不是教材裡的詞
+META_OPTION = re.compile(r"^(以上|上述|前述)?(皆|都|均|全)(是|非|對|錯|不是|不對|正確|錯誤|可以|不可以|有|沒有)|^(以上|上述)(選項)?(皆|都|均)|^無法(判斷|得知|確定)")
+BOPOMOFO = re.compile(r"[㄀-ㄯㆠ-ㆿˊˇˋ˙]")
+
+
+def _answer_not_from_text(core: str) -> bool:
+    """答案本來就不會一字不差出現在教材裡：meta 選項、注音、算式或數字、一整句的理解題選項。"""
+    c = re.sub(r"\s", "", core or "")
+    return bool(META_OPTION.search(c) or BOPOMOFO.search(c) or re.search(r"\d|[=+\-×÷*/^√]", c)
+                or len(re.findall(r"[一-鿿]", c)) > 10)
 
 
 def _flat(text: str) -> str:
@@ -183,6 +194,30 @@ def _show(v: Fraction) -> str:
     return str(v.numerator) if v.denominator == 1 else f"{v.numerator}/{v.denominator}"
 
 
+_NUM = r"[-+]?\d+(?:\.\d+)?(?:/\d+)?"
+_RESULT_AT = re.compile(rf"(?:記為|記作|寫成|得到|得|答案(?:是|為)|結果(?:是|為)|等於|=)\s*({_NUM})(?![\d.(])")
+
+
+def explanation_results(explanation: str) -> List[Fraction]:
+    """解析最後算出的結果（可能的寫法：「記為 −7」「＝ −5」「答案是 −5」，或整段最後出現的數字）。
+    Verification Log：老師把答案改成 −5，解析卻還寫「一共移動 2+5=7 個單位長，記為 −7」，學生看解析會學錯。"""
+    t = _math_text(explanation or "")
+    found = []
+    marked = _RESULT_AT.findall(t)
+    if marked:
+        found.append(marked[-1])
+    last = re.findall(rf"(?<![\d.]){_NUM}", t)
+    if last:
+        found.append(last[-1])
+    out = []
+    for x in found:
+        try:
+            out.append(Fraction(x))
+        except (ValueError, ZeroDivisionError):
+            pass
+    return out
+
+
 # 【System 2 驗證】一題的所有規則（選擇題、填充題）。每條規則都回傳 pass／level／detail，前端照著顯示紅黃綠
 # 英文 Yes/No 問句的回答題：Yes 和 No 兩種答法文法都對，題目沒給情境（例如 Tom is a student.）就有兩個正確答案
 _PRON_BE = {"i": {"am", "was"}, "he": {"is", "was", "does", "did", "has", "can", "will"},
@@ -208,6 +243,14 @@ def _has_context(stem: str) -> bool:
     """題目除了問句以外，有沒有一句交代情境的直述句（例如 Tom is a student.）。"""
     rest = re.sub(r"[「『“\"'][^」』”\"']*[?？][」』”\"']", " ", stem)
     return any(len(s.split()) >= 3 for s in re.findall(r"[A-Za-z][^.!?。]*[.。!]", rest))
+
+
+def _check_explained_value(add, explanation: str, value: Fraction) -> None:
+    """計算題的解析算出的結果要等於程式算的值（解析沒有寫出數字就不判）。"""
+    got = explanation_results(explanation)
+    if got and value not in got:
+        add("解析的計算結果正確", False,
+            detail=f"解析算出 {_show(got[0])}，但正確結果是 {_show(value)}")
 
 
 def check_question(stem: str, options: List[str], answer: Union[str, List[str]], explanation: str = "",
@@ -246,6 +289,7 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
         if value is not None and accept:
             wrong = [a for a in accept if (n := number_value(a)) is not None and n != value]
             add("計算題答案正確", not wrong, detail=f"程式算出 {_show(value)}，但答案寫 {'、'.join(wrong)}" if wrong else "")
+        _check_explained_value(add, explanation, value)
         return {"valid": not any(c["level"] == "error" for c in checks), "checks": checks}
 
     cores = [_flat(_core(o)) for o in options]
@@ -290,6 +334,7 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
             add("計算題答案正確", ok, detail="" if ok else
                 f"程式算出 {_show(value)}，但答案標 {'、'.join(LETTERS[i] for i in sorted(marked))}"
                 f"（{'、'.join(_show(n) for n in given)}）" + (f"，正確的是 {'、'.join(right)}" if right else "，而且四個選項都不是正確答案"))
+        _check_explained_value(add, explanation, value)
     affirmed, mentioned = [], []
     stem_flat = _flat(stem)
     for i, c in enumerate(cores):
@@ -325,9 +370,13 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
         missing = [t for t in dict.fromkeys(QUOTED.findall(stem)) if re.sub(r"\s", "", t) not in flat]
         add("題目提到的詞在教材範圍內", not missing,
             detail=f"題目提到「{'」「'.join(missing)}」，但出題範圍裡找不到" if missing else "")
-        lost = [c for c in answer_cores if len(c) >= 2 and not _mentions(_flat(scope_text), c)]
+        # 只對「答案是教材裡的一個詞」的題目有意義（例如單字、人名、名詞）。這些不檢查，以前一律跳警告、老師看了很困惑：
+        #   以上皆是／以上皆非這種選項、注音（課文不會寫注音）、計算題（答案是算出來的）、
+        #   一整句的閱讀理解選項（是 AI 換句話說的，本來就不會一字不差出現在課文）
+        lost = [c for c in answer_cores if len(c) >= 2 and not _answer_not_from_text(c)
+                and not _mentions(_flat(scope_text), c)]
         add("答案在教材範圍內", not lost, "warning",
-            detail=f"答案「{'、'.join(lost)}」在出題範圍裡找不到（計算題可忽略）" if lost else "")
+            detail=f"答案「{'、'.join(lost)}」在教材裡找不到，請確認是不是教材的內容" if lost else "")
 
     return {"valid": not any(c["level"] == "error" for c in checks), "checks": checks}
 
@@ -495,7 +544,8 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
                         document_context: Optional[str] = None, material_range: str = "",
                         subject: Optional[str] = None, grade: Optional[str] = None, topic: Optional[str] = None,
                         bloom_target: Optional[str] = None, use_examples: bool = True,
-                        ai_first: Optional[str] = None, figures: Optional[List[FigureRef]] = None) -> dict:
+                        ai_first: Optional[str] = None, figures: Optional[List[FigureRef]] = None,
+                        syllabus_plan: Optional[List[dict]] = None) -> dict:
     """依試卷結構（sections：每個大題的題型、題數或題組）出一整份考卷，存進題庫。
     教材來源三選一：unit_ids（課本單元，從 library 的 list_curriculum 拿，可以選好幾課）、
     document_context（老師上傳或貼上的教材文字，可再用 material_range 指定範圍）、都不給（只依科目和主題出題）。
@@ -503,7 +553,8 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
     ai_first：先用哪個 AI（gemini／cloudflare；不填或 auto 照後端設定），另一個當備用。
     出題要幾分鐘：有帶 _meta.progressToken 會用 progress notification 回報第幾題。
     figures：讀圖出題，read_figures 看圖得到的圖（圖1、圖2…的文字說明和位置）。出題只用文字說明，Cloudflare 也能出；
-    用到圖的題目記下 figure，回傳的 figures 告訴畫面要裁哪一頁的哪一塊，裁好再交給 attach_figure。"""
+    用到圖的題目記下 figure，回傳的 figures 告訴畫面要裁哪一頁的哪一塊，裁好再交給 attach_figure。
+    syllabus_plan：plan_exam 對好的課綱考點（不給就出題前自己對）；每題會記下考哪一條（content.syllabus）。"""
     with guard.check(ctx) as actor:
         total = sum(sum(s.groupSizes or []) if s.kind == "group" else max(0, s.count) for s in sections)
         if total <= 0:
@@ -524,7 +575,7 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
             questionCount=total, documentContext=context_text or None, materialRange=material_range or None,
             bloomTarget=bloom_target or None, sections=sections, styleExamples=examples or None,
             contextLimit=CONTEXT_LIMIT if units else None, aiFirst=ai_first,
-            figures=(figures or [])[:15] or None)
+            figures=(figures or [])[:15] or None, syllabusPlan=(syllabus_plan or [])[:12] or None)
 
         cancel = threading.Event()
         outcome: dict = {}
@@ -555,17 +606,65 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
         if "done" not in outcome:
             raise fail(CANCELLED, "已取消出題")
         done = outcome["done"]
+        verification = done.get("verification") or {}
     return {"saved": done.get("saved", 0), "total": total, "skipped": done.get("skipped") or [],
             "ids": done.get("ids") or [],   # 這次存進題庫的題目
             "figures": done.get("figures") or [],   # 讀圖出題：要附圖的題目 [{id, page, box_2d}]
             "flagged": done.get("flagged") or [], "examples_used": len(examples),
+            # 驗算結果：幾題由哪個 AI 另外驗過、幾題沒驗到和原因（每題的結果也存在題目的 content.ai_check）
+            "verification": verification,
             "units": [{"unit_id": u["unit_id"], "label": u["label"]} for u in units],
-            **meta("questions", model=outcome.get("provider"), scope_chars=len(context_text),
+            **meta("questions", model="、".join(verification.get("made_by") or []) or outcome.get("provider"),
+                   scope_chars=len(context_text),
                    retrieval="curriculum" if units else ("document" if context_text else "none"),
-                   style_examples=len(examples), checked_by="program")}
+                   style_examples=len(examples),
+                   checked_by="program+ai" if verification.get("checked") else "program")}
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=True, idempotent=True)
+def syllabus_candidates(subject: str, ctx: Context, grade: str = "", text: str = "", limit: int = 40) -> dict:
+    """這份教材可能對到的 108 課綱學習內容條目（教育部的代碼，例如 N-7-3），不呼叫 AI：
+    先依科目、年級取官方清單，再用文字重疊挑出和教材最相關的 limit 條。
+    下課自動出題、發布作業出題時，把這份清單給 AI，請它替每一題標出考哪一條（只能用清單裡的代碼）。
+    回傳 supported（這科有沒有課綱清單）、entries（[{code, text}]）。"""
+    with guard.check(ctx):
+        items = syl.entries(subject, grade)
+        if not items:
+            return {"supported": False, "entries": []}
+        picked = syl.prefilter(items, (text or "")[:6000], k=max(5, min(limit, 80)))[:max(5, min(limit, 80))]
+    return {"supported": True, "entries": [{"code": e["code"], "text": e["text"]} for e in picked]}
 
 
 MAX_READ_PAGES = 12
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=True, idempotent=True)
+async def plan_exam(total: int, ctx: Context, subject: Optional[str] = None, grade: Optional[str] = None,
+                    topic: Optional[str] = None, unit_ids: Optional[List[str]] = None,
+                    document_context: Optional[str] = None, material_range: str = "") -> dict:
+    """出題前「對考點」：教材對到哪幾條 108 課綱學習內容（國中五科，只能從官方清單挑），每條寫出教材裡的具體重點，
+    並估計這份教材最多能出幾題不重複的題目（老師要的題數太多時，畫面先提醒）。
+    回傳 points（[{code, text, focus}]，出題時傳給 generate_exam 的 syllabus_plan）、max_questions、supported（這科有沒有課綱清單）。"""
+    with guard.check(ctx):
+        units, context_text = [], document_context or ""
+        if unit_ids:
+            units, context_text, _ = await anyio.to_thread.run_sync(_unit_scope, unit_ids, False)
+            material_range = ""
+        first = units[0] if units else {}
+        subj = subject or CORE_FOR_PROMPT.get(first.get("subject"), first.get("subject")) or ""
+        grade = grade or first.get("grade") or ""
+        topic = topic or "、".join(u["label"] for u in units) or subj
+        if not syl.entries(subj, grade):
+            return {"supported": False, "points": [], "max_questions": None}
+        req = ExamGenerateReq(subject=subj, grade=grade, topic=topic, documentContext=context_text or None,
+                              materialRange=material_range or None, contextLimit=CONTEXT_LIMIT if units else None)
+        try:
+            req = await anyio.to_thread.run_sync(ExamService()._prepare_context, req)
+        except ValueError as e:
+            raise fail(RANGE_NOT_FOUND, user_message(e, "找不到出題範圍"))
+        points, est, err = await anyio.to_thread.run_sync(
+            lambda: syl.plan(subj, grade, topic, req.documentContext or "", max(1, total)))
+    return {"supported": True, "points": points, "max_questions": est, "failed": bool(err) and not points}
 
 
 @guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
@@ -727,20 +826,129 @@ def _same_fill(got: str, accept: List[str]) -> bool:
     return _flat(_math_text(got)).lower() in {_flat(_math_text(a)).lower() for a in accept}
 
 
+# ---------- 自動修正（System 2 自我修正）：程式有把握的錯，直接改好，老師只要核對 ----------
+# 只修程式「算得出來」的：計算題答案標錯、四個選項都不對、填充題答案錯，以及跟著要重寫的解析。
+# 觀念題只有驗證代理（另一個 AI）的意見，用 AI 推翻 AI 改錯了更難發現，所以不自動改，照舊擋下來請老師判斷。
+EXPLAIN_SYSTEM = ("你是台灣國中{subject}老師。下面每一題都已經確定了正確答案，請替每一題寫一句繁體中文解析："
+                  "說明為什麼正確答案是對的；有計算的要寫出算式，最後算出的結果必須等於正確答案。"
+                  "不要提到其他選項也對，不要出現簡體字。")
+EXPLAIN_SCHEMA = {"type": "object", "required": ["explains"],
+                  "properties": {"explains": {"type": "array", "items": {"type": "string"}}}}
+
+
+def _minus_style(options: List[str]) -> str:
+    joined = "".join(options)
+    return "－" if "－" in joined else "−" if "−" in joined else "-"
+
+
+def _with_value(option: str, value: Fraction, minus: str) -> str:
+    """把選項換成正確的值，保留原本的「A.」之類的開頭和負號寫法。"""
+    m = OPTION_PREFIX.match(str(option))
+    return (m.group(0) if m else "") + _show(value).replace("-", minus)
+
+
+def fix_question(q: dict) -> tuple:
+    """程式修正一題（前端格式：type、q、options、answer 編號、accept、explain）。
+    回傳 (修正後的題目, 改了什麼的說明, 解析要不要重寫)；沒有把握的就原樣回傳。"""
+    value = arithmetic_value(str(q.get("q") or ""))
+    if value is None:
+        return q, [], False
+    q = {**q, "options": list(q.get("options") or []), "accept": [str(a) for a in (q.get("accept") or [])]}
+    changes, rewrite = [], False
+    if q.get("type") == "fill":
+        wrong = [a for a in q["accept"] if (n := number_value(a)) is not None and n != value]
+        if wrong:
+            q["accept"] = [a for a in q["accept"] if a not in wrong] or [_show(value)]
+            if not any(number_value(a) == value for a in q["accept"]):
+                q["accept"].insert(0, _show(value))
+            changes.append(f"答案 {'、'.join(wrong)} → {_show(value)}（程式算出 {_show(value)}）")
+            rewrite = True
+    else:
+        opts, idx = q["options"], q.get("answer")
+        nums = [option_value(o) for o in opts]
+        right = [i for i, n in enumerate(nums) if n == value]
+        has_answer = isinstance(idx, int) and 0 <= idx < len(opts)
+        if has_answer and nums[idx] is not None and nums[idx] != value:
+            old = f"{LETTERS[idx]}（{_show(nums[idx])}）"
+            if len(right) == 1:
+                q["answer"] = right[0]
+                changes.append(f"答案 {old} → {LETTERS[right[0]]}（{_show(value)}）：程式算出 {_show(value)}")
+                rewrite = True
+            elif not right:
+                opts[idx] = _with_value(opts[idx], value, _minus_style(opts))
+                changes.append(f"四個選項都不是正確答案：選項 {old} 改成 {_show(value)}，並設為答案")
+                rewrite = True
+    got = explanation_results(str(q.get("explain") or ""))
+    if not rewrite and got and value not in got:
+        rewrite = True  # 答案對，但解析算錯（例如老師改了答案，解析還是舊的）
+    return q, changes, rewrite
+
+
+def rewrite_explanations(subject: str, jobs: List[dict]) -> List[Optional[str]]:
+    """請 AI 依確定的正確答案重寫解析，一次寫完全部。jobs 每筆是前端格式的題目。AI 沒回應就回傳 None。"""
+    import json
+    from services.ai_service import AIService
+    lines = []
+    for k, q in enumerate(jobs, 1):
+        ans = (f"{LETTERS[q['answer']]}. {OPTION_PREFIX.sub('', q['options'][q['answer']])}" if q.get("type") != "fill"
+               else "、".join(q["accept"]))
+        lines.append(f"第 {k} 題：{q['q']}" + ("\n" + "\n".join(q["options"]) if q.get("type") != "fill" else "")
+                     + f"\n正確答案：{ans}")
+    try:
+        raw = AIService()._complete(EXPLAIN_SYSTEM.format(subject=subject or ""),
+                                    f"請依序寫出 {len(jobs)} 題的解析：\n\n" + "\n\n".join(lines),
+                                    EXPLAIN_SCHEMA, max_tokens=1024, temperature=0.2, timeout=90)
+        out = json.loads(AIService._pick_json(raw or ""))["explains"]
+    except Exception:  # 連不上、額度用完、格式不對：解析維持原樣，照舊標紅請老師改
+        return [None] * len(jobs)
+    return [str(x).strip() if isinstance(x, str) and x.strip() else None for x in out[:len(jobs)]] + \
+        [None] * max(0, len(jobs) - len(out))
+
+
 # 【System 2 多代理驗證】出題代理（AI）→ 驗證工具（程式規則）＋ 驗證代理（另一個 AI 獨立解題）→ 協調器決定退回或放行
 @guard.tool(mcp, roles=TEACHER)
 def review_questions(questions: List[dict], ctx: Context, subject: str = "", material_id: Optional[str] = None,
-                     use_agent: bool = True) -> dict:
+                     use_agent: bool = True, fix: bool = True) -> dict:
     """System 2 審查一整份練習題（下課自動出題、發布作業用）。每題先跑程式規則（含計算題驗算、題目不重複），
     再請驗證代理（另一個 AI，看不到答案）獨立解題，答案對不上就標成 error。
     questions 每題：{type: "choice"|"fill", q, options（選擇題 4 個）, answer（選擇題正確選項的編號 0–3）, accept（填充題可接受的答案）, explain}。
-    回傳 results（每題的 valid 和 checks）、passed、failed。"""
+    fix=True 時先自動修正程式有把握的錯（計算題答案、解析），修正後的題目放在 results[i].fixed（題目＋改了什麼）；
+    題目帶 no_fix: true（老師按了「還原」）就不修。
+    回傳 results（每題的 valid 和 checks，是修正後那一版的結果）、passed、failed、fixed（修了幾題）。"""
     with guard.check(ctx):
         if not questions:
             raise fail(INVALID_PARAMS, "questions 不能是空的")
         if len(questions) > 20:
             raise fail(INVALID_PARAMS, "一次最多審查 20 題")
         scope = _scope(material_id, "") if material_id else ""
+        # 先修正，再檢查修正後的版本（解析一起重寫，重寫後的解析也要通過下面的檢查才算數）
+        fixes = [None] * len(questions)
+        if fix:
+            fixed, jobs = list(questions), []
+            for i, q in enumerate(questions):
+                if q.get("no_fix"):
+                    continue
+                nq, changes, rewrite = fix_question(q)
+                if changes or rewrite:
+                    fixed[i], fixes[i] = nq, {"changes": changes}
+                    if rewrite:
+                        jobs.append(i)
+            if jobs:
+                for i, text in zip(jobs, rewrite_explanations(subject, [fixed[i] for i in jobs])):
+                    if not text:
+                        fixes[i]["changes"].append("解析沒能自動改寫，請老師修改")
+                        continue
+                    value = arithmetic_value(fixed[i]["q"])
+                    got = explanation_results(text)
+                    if got and value not in got:  # AI 重寫的解析又算錯：不採用
+                        fixes[i]["changes"].append("解析自動改寫後還是算錯，請老師修改")
+                        continue
+                    fixed[i] = {**fixed[i], "explain": text}
+                    fixes[i]["changes"].append("解析已依正確答案重寫")
+            for i, f in enumerate(fixes):
+                if f is not None and not f["changes"]:
+                    fixes[i] = None
+            questions = fixed
         items = []
         for q in questions:
             fill = q.get("type") == "fill"
@@ -786,9 +994,13 @@ def review_questions(questions: List[dict], ctx: Context, subject: str = "", mat
             it["validation"]["valid"] = not any(c["level"] == "error" for c in checks)
 
     results = [{"index": i, "valid": it["validation"]["valid"], "checks": it["validation"]["checks"],
-                "agent": it.get("agent")} for i, it in enumerate(items)]
+                "agent": it.get("agent"),
+                "fixed": {"question": {k: questions[i].get(k) for k in ("type", "q", "options", "answer", "accept", "explain")},
+                          "changes": fixes[i]["changes"]} if fixes[i] else None}
+               for i, it in enumerate(items)]
     failed = sum(not r["valid"] for r in results)
     return {"results": results, "passed": len(results) - failed, "failed": failed,
+            "fixed": sum(1 for f in fixes if f),
             "agent": {"ran": verdicts is not None, "requested": use_agent, "error": agent_error},
             **meta("questions", checked_by="program+agent" if verdicts is not None else "program")}
 

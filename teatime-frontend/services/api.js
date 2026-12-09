@@ -210,11 +210,13 @@ export const MaterialService = {
         return res.json();
     },
 
-    uploadMaterial: async (file, subject = '', grade = '') => {
+    // kind：'material'（教材）或 'exam'（考卷）；不給就由後端從檔名判斷
+    uploadMaterial: async (file, subject = '', grade = '', kind = '') => {
         const fd = new FormData();
         fd.append('file', file);
         fd.append('subject', subject);
         fd.append('grade', grade);
+        fd.append('kind', kind);
         const res = await mfetch(`${API_BASE_URL}/materials/upload`, {
             method: 'POST',
             body: fd,
@@ -278,11 +280,11 @@ export const MaterialService = {
     },
 
     // 從 Google 雲端匯入：只把檔名和檔案 ID 記到教材庫
-    addDriveMaterial: async (file, subject = '', grade = '') => {
+    addDriveMaterial: async (file, subject = '', grade = '', kind = '') => {
         const res = await mfetch(`${API_BASE_URL}/materials/drive`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ fileId: file.id, name: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes, subject, grade }),
+            body: JSON.stringify({ fileId: file.id, name: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes, subject, grade, kind }),
         });
         await handleResponse(res);
         return res.json();
@@ -292,6 +294,15 @@ export const MaterialService = {
     updateMaterial: async (id, patch) => {
         const res = await mfetch(`${API_BASE_URL}/materials/${id}`, {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+        });
+        await handleResponse(res);
+        return res.json();
+    },
+
+    // 題庫裡的題目存成一份考卷（教材庫的「考卷」），附答案卡；備課選它就直接帶入答案
+    saveExamsAsPaper: async (examIds, title = '') => {
+        const res = await mfetch(`${API_BASE_URL}/materials/from-exams`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ examIds, title }),
         });
         await handleResponse(res);
         return res.json();

@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 import requests
 
 from services.ai_service import DEFAULT_WORKER_URL, friendly_ai_error, gemini_keys
+from services.text_clean import strip_foreign
 
 log = logging.getLogger(__name__)
 CF_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
@@ -99,6 +100,7 @@ async def chat(messages: list[dict], tools: list[dict]) -> LlmReply:
     for name, fn in _providers():
         try:
             reply = await asyncio.to_thread(fn, messages, tools)
+            reply.content = strip_foreign(reply.content)   # 和出題一樣：拿掉混進來的越南文等外文字
             if errors:
                 log.warning("LLM 改用備用 %s（前面失敗：%s）", name, "；".join(errors))
             _last_provider = name

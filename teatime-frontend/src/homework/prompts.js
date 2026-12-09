@@ -31,6 +31,7 @@ const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上
 - 教材只讀得到標題、旁欄或練習題，讀不到教學重點那一段的課文本文時，也算找不到，不能自己補上教材沒寫的內容。
 - 找不到對應（例如教學重點是第一章，教材卻是第二章的內容；或教學重點提到的觀念，教材完全沒有講）：mismatch 填 true，mismatchReason 用一兩句繁體中文告訴老師哪裡對不上（找不到的詞要寫出來），title 給空字串，questions 給空陣列，不要出題。
 - 對應得到：mismatch 填 false，mismatchReason 給空字串，照下面的說明出題。
+- 教學重點是老師上課時隨手記的，可能夾雜交代事項（例如交代作業、發通知書、下次考試、帶簽名回來）。那些不是教學內容：不用出題，也不算找不到。
 
 請填：
 - title：這份作業的名稱，簡短，例如「一元一次方程式 課後練習」。
@@ -85,9 +86,19 @@ function normalizeQuestions(x) {
 // ---- 教學重點的每一項都有考到嗎（老師寫「文法、單字」，AI 常常只出單字）----
 // 把「主要希望學生了解文法、單字」拆成「文法」「單字」；寫成一整段話的教學重點不拆（拆不準就不檢查）
 const FOCUS_FILLER = /^(今天|這堂課|本課|主要|重點是|重點|希望|讓|學生|能夠|能|會|要|去|了解|理解|學會|熟悉|認識|複習|練習|加強|教|的|是)+/;
+// 交代事項（交代作業、發通知書、下次考試…）：老師上課記在備課重點或備註裡，但不是要考的教學內容
+const ADMIN = /交代|作業|通知|聯絡簿|簽名|繳交|繳費|學費|收費|點名|請假|攜帶|記得帶|下次|下週|下星期|考試日期|考試時間|段考範圍|發下|發回|收回|家長|補課|調課|放假/;
+/** 教學重點拿掉交代事項（一行一行看；一行裡用頓號分開的也一項一項看），出題和檢查只看剩下的 */
+function teachingFocus(focus) {
+  return String(focus || "").split(/\n+/).map(line => {
+    const parts = line.split(/[、，,；;]+/);
+    const keep = parts.filter(p => !ADMIN.test(p));
+    return keep.length === parts.length ? line : keep.join("、");
+  }).map(l => l.trim()).filter(Boolean).join("\n");
+}
 const FOCUS_ALIAS = { 單字: ["單字", "單詞", "字彙", "詞彙", "vocabulary", "word"], 文法: ["文法", "語法", "句型", "grammar"] };
 function focusItems(focus) {
-  const parts = String(focus || "").split(/[、，,；;／/\n]+|以及|和|跟|與|及/)
+  const parts = teachingFocus(focus).split(/[、，,；;／/\n]+|以及|和|跟|與|及/)
     .map(p => p.trim().replace(FOCUS_FILLER, "").replace(/(的部分|部分|等等|等)$/, "").trim()).filter(Boolean);
   if (parts.length < 2 || parts.some(p => p.length > 12)) return [];
   return [...new Set(parts)];
@@ -102,6 +113,12 @@ function missingFocus(qs, focus) {
   return focusItems(focus).filter(item => !arr(qs).some(q => coversItem(q, item)));
 }
 
+// AI（尤其 Llama）偶爾在中文裡混進越南文、俄文、泰文、韓文、日文假名（例如「這兩篇短文 đều 是…」）。
+// 只抓越南文特有的字母和這些文字；英文、一般拼音符號不算。後端 services/text_clean.py 會先自動拿掉，這裡給老師自己改的題目再檢查一次
+// 字元類別裡故意放了越南文的組合聲調符號（U+0300 這些），要一個一個比對，不是寫錯
+// eslint-disable-next-line no-misleading-character-class
+const FOREIGN_WORD = /[A-Za-zÀ-ɏḀ-ỿ̀-ͯ]*[ăâđêôơưĂÂĐÊÔƠƯẠ-ỹ̀-̣̃̉][A-Za-zÀ-ɏḀ-ỿ̀-ͯ]*|[Ѐ-ӿ]+|[฀-๿]+|[가-힯ᄀ-ᇿ]+|[぀-ヺ]+/g;
+const foreignWords = t => [...new Set(String(t || "").match(FOREIGN_WORD) || [])];
 // common characters that only appear in simplified Chinese
 const SIMPLIFIED = /[们这个说时为么还没过来对开关见间问题学习应该与数将会让从发经变确实现识读写课练讲试]/;
 // 【System 2】AI 出完題後用程式逐題檢查
@@ -120,7 +137,7 @@ function checkQuestions(qs, SYS2, focus = "") {
   }
   if (!qs.length) blocks.push("至少要有一題。");
   const miss = qs.length ? missingFocus(qs, focus) : [];
-  if (miss.length) warns.push(`教學重點寫了「${miss.join("」「")}」，系統自動補題也沒補到（可能教材裡沒有這部分），請自己加一題或確認教材。`);
+  if (miss.length) warns.push(`教學重點的「${miss.join("」「")}」沒有題目考到（自動補題也沒補到，可能教材裡沒有這部分）。要考的話請自己加一題；不用考就不用管。`);
   const words = t => new Set(String(t).toLowerCase().match(/[a-z0-9']+|[一-鿿]/g) || []);
   const optKey = q => q.options.map(o => o.toLowerCase()).sort().join("|");
   qs.forEach((q, i) => {
@@ -132,6 +149,8 @@ function checkQuestions(qs, SYS2, focus = "") {
       else if (new Set(q.options.map(o => o.toLowerCase())).size < 4) warns.push(`${n}有重複的選項。`);
     } else if (!q.accept.length) blocks.push(`${n}（填充題）還沒填可接受的答案。`);
     if (SIMPLIFIED.test(q.q + q.options.join("") + q.explain)) warns.push(`${n}可能有簡體字，請檢查。`);
+    const odd = foreignWords(q.q + " " + q.options.join(" ") + " " + q.explain);
+    if (odd.length) warns.push(`${n}有看不懂的外文字「${odd.join("」「")}」（AI 偶爾會混進越南文等），請改掉。`);
     // 和 Question Bank MCP 的 check_question 同樣的規則（老師自己改過的題目也要看得到）
     if (q.type === "choice" && q.options.length === 4) {
       const zh = o => /[一-鿿]/.test(o) && !/[A-Za-z]{2,}/.test(o), en = o => /[A-Za-z]{2,}/.test(o) && !/[一-鿿]/.test(o);
@@ -163,4 +182,4 @@ const answerText = q => q.type === "choice"
   ? (q.answer >= 0 && q.answer < q.options.length ? `${"ABCD"[q.answer]}. ${stripOptionLabel(q.options[q.answer], q.answer)}` : "（還沒選答案）")
   : (q.accept.length ? q.accept.join(" 或 ") : "（還沒填答案）");
 
-export { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, checkQuestions, answerText, SIMPLIFIED, stripOptionLabel, cleanQuestion, focusItems, missingFocus, coversItem };
+export { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, checkQuestions, answerText, SIMPLIFIED, stripOptionLabel, cleanQuestion, focusItems, missingFocus, coversItem, teachingFocus, foreignWords };

@@ -88,6 +88,7 @@ export default function ParentView({ user, onLogout }) {
                         <div key={i} className="flex">
                             <div className="bg-white rounded-2xl rounded-tl-sm px-3 py-2 text-sm text-[#5D5963] whitespace-pre-wrap max-w-[85%] shadow-sm">
                                 {m.kind === 'payment' && <div className="text-[11px] text-[#BA8781] mb-0.5">繳費提醒</div>}
+                                {m.kind === 'class_report' && <div className="text-[11px] text-[#6E8B71] mb-0.5">課堂回報</div>}
                                 {m.text}
                                 <div className="text-[10px] text-[#B3B0A6] mt-1 text-right">{new Date(m.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}</div>
                             </div>
