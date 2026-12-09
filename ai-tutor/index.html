@@ -234,10 +234,6 @@ summary { cursor: pointer; font-weight: 700; }
 .feedback b { font-size: 15px; }
 .todo { display: flex; flex-wrap: wrap; gap: 6px; }
 .todo .chip.ok { background: #e3f6e8; border-color: #9fd8b1; color: #1d6b3c; }
-.cur-q { margin-top: 10px; border: 1.5px solid var(--accent); border-radius: 14px; padding: 10px 14px; background: #fff6f5; display: grid; gap: 6px; }
-.cur-q .n { font: 900 13px var(--font-round); color: var(--accent); }
-.cur-q .q { font-weight: 700; }
-.cur-q ol { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 2px; font-size: 15px; }
 .msgs { display: grid; gap: 10px; align-content: start; }
 .msg-row { display: flex; gap: 8px; align-items: flex-start; max-width: 85%; }
 .msg-row.tutor { justify-self: start; }
@@ -461,7 +457,7 @@ summary { cursor: pointer; font-weight: 700; }
   </aside>
 
   <aside class="s-panel view" id="v-s-hw" hidden>
-    <div class="s-head"><h3 id="hwTitle"></h3><div class="row" id="hwMeta"></div><div class="todo" id="hwTodo" hidden></div><div class="cur-q" id="hwCurQ" hidden></div></div>
+    <div class="s-head"><h3 id="hwTitle"></h3><div class="row" id="hwMeta"></div><div class="todo" id="hwTodo" hidden></div></div>
     <div class="s-body" id="hwBody"></div>
     <div class="s-foot" id="hwFoot"></div>
   </aside>
@@ -1922,7 +1918,7 @@ function openHomework(a) {
 }
 function showQuestions() {
   const a = HW.a, body = $("hwBody"), foot = $("hwFoot");
-  $("hwTodo").hidden = true; $("hwCurQ").hidden = true;
+  $("hwTodo").hidden = true;
   body.replaceChildren(el("p", "hint", "每份作業只能寫一次，交卷後會馬上對答案。"));
   a.questions.forEach((q, i) => {
     const c = el("div", "hw-q"); c.dataset.i = i;
@@ -1999,18 +1995,6 @@ function wrongList(sub) { return sub.results.map((r, i) => r.correct ? -1 : i).f
 function renderTodo(sub) {
   const t = $("hwTodo"); t.hidden = false; t.replaceChildren();
   for (const i of wrongList(sub)) t.append(el("span", "chip" + (sub.resolved.includes(i) ? " ok" : ""), `第 ${i + 1} 題${sub.resolved.includes(i) ? " ✓ 懂了" : ""}`));
-  renderCurQ(sub);
-}
-// 正在複習的那一題，原題（和選項）固定顯示在上方，學生隨時看得到題目
-function renderCurQ(sub) {
-  const box = $("hwCurQ"), a = HW.a;
-  const left = wrongList(sub).filter(i => !sub.resolved.includes(i));
-  const i = sub.pending && left.includes(sub.pending.no) ? sub.pending.no : left[0];
-  const q = i != null && a.questions[i];
-  box.hidden = !q; box.replaceChildren();
-  if (!q) return;
-  box.append(el("span", "n", `正在複習：第 ${i + 1} 題`), el("p", "q", q.q));
-  if (q.type === "choice") { const ol = el("ol"); q.options.forEach((o, j) => ol.append(el("li", null, `${"ABCD"[j]}. ${o}`))); box.append(ol); }
 }
 function showTutoring() {
   const a = HW.a, sub = subFor(a.id);
