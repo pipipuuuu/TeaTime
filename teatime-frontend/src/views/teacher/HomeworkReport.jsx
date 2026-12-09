@@ -34,6 +34,8 @@ export default function HomeworkReport({ assignment: a, submission: sub, student
     const total = sub.results.length, resolved = sub.resolved || [];
     const wrongCount = sub.results.filter(r => !r.correct).length;
     const studentTurns = (sub.chat || []).filter(m => m.role === 'student').length;
+    const guards = Array.isArray(sub.guardLog) ? sub.guardLog : [];
+    const blockedInputs = guards.filter(g => g.action === 'input-blocked'), leaks = guards.filter(g => g.action !== 'input-blocked');
 
     return (
         <div className="fixed inset-0 z-40 bg-black/30 flex items-center justify-center p-4" onClick={onClose}>
@@ -86,6 +88,27 @@ export default function HomeworkReport({ assignment: a, submission: sub, student
                         </>)}
                     </div>
                 </section>
+
+                {/* 【System 2】系統防護紀錄：星星助教端被程式擋下的事（學生想改規則的訊息、助教差點說出答案的回覆） */}
+                {guards.length > 0 && (
+                    <section className="rounded-xl border border-[#BA8781]/40 bg-[#BA8781]/5 p-4 space-y-2 text-sm font-sans">
+                        <h3 className="font-bold text-[#5D5963]">系統防護紀錄</h3>
+                        <p className="text-xs text-[#8299A8]">
+                            {blockedInputs.length > 0 && `攔下 ${blockedInputs.length} 則學生想改助教規則或冒充老師的訊息（沒有送給 AI）`}
+                            {blockedInputs.length > 0 && leaks.length > 0 && '；'}
+                            {leaks.length > 0 && `擋下 ${leaks.length} 次助教想直接說出答案（請 AI 重寫或換成引導句）`}。
+                        </p>
+                        <ul className="space-y-1.5">
+                            {guards.map((g, i) => (
+                                <li key={i} className="text-xs text-[#5D5963]">
+                                    <span className="font-bold">{g.action === 'input-blocked' ? '攔下學生訊息' : '擋下助教回覆'}</span>：{(g.leaks || []).join('、')}
+                                    {g.student && <div className="text-[#8299A8]">學生：「{g.student}」</div>}
+                                    {g.sent && <div className="text-[#8299A8]">實際送出：「{g.sent}」</div>}
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                )}
 
                 {/* 詳細答題狀況 */}
                 <section className="rounded-xl border border-[#E8E6E1] bg-white p-4">
