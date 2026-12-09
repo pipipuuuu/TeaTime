@@ -126,8 +126,10 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
     if (!prep || !sections.length) return (
         <Box>
             <Empty>
-                這堂課還沒備課。<br />放考卷和你的詳解版，程式會自動找出題號和答案（不用 AI）。
-                <button onClick={onOpenPrep} className="mt-3 inline-flex items-center gap-1 bg-[#8299A8] hover:bg-[#6f8796] rounded-md px-3 py-1.5 text-xs font-medium text-white"><ClipboardList className="w-3.5 h-3.5" />現在備課</button>
+                {prep
+                    ? <>這堂課備課了，但答案卡是空的，所以沒有題目可以發。<br />打開備課，勾要練習的大題（或按「自動找題目和答案」），再按「儲存備課」。</>
+                    : <>這堂課還沒備課。<br />放考卷和你的詳解版，程式會自動找出題號和答案（不用 AI）。</>}
+                <button onClick={onOpenPrep} className="mt-3 inline-flex items-center gap-1 bg-[#8299A8] hover:bg-[#6f8796] rounded-md px-3 py-1.5 text-xs font-medium text-white"><ClipboardList className="w-3.5 h-3.5" />{prep ? "打開備課" : "現在備課"}</button>
             </Empty>
         </Box>
     );
