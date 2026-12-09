@@ -733,6 +733,19 @@ function cutSentenceAt(say, idx) {
   const head = String(say).slice(0, idx), m = [...head.matchAll(/[。！？!?]/g)].pop();
   return (m ? head.slice(0, m.index + 1) : "").trim();
 }
+/** 助教最後那句話問的算式題：算出答案，對回它念的選項（「選項有 A. -8、B. -9…」）。不是算式題就回傳 null */
+function askedMath(tail) {
+  const t = String(tail).normalize("NFKC").replace(/[−–—]/g, "-").replace(/×/g, "*").replace(/÷/g, "/");
+  const m = t.match(/(?:計算|求)\s*([\d\s+\-*/().]+?)\s*(?:的值|等於|=|是多少)/);
+  if (!m || !/\d/.test(m[1]) || !/[+\-*/]/.test(m[1].replace(/^\s*\(?-/, ""))) return null;
+  let v;
+  try { v = Function(`"use strict";return (${m[1]})`)(); } catch { return null; }   // 只剩數字和 +-*/()，可以安全計算
+  if (typeof v !== "number" || !isFinite(v)) return null;
+  const val = String(Math.round(v * 1e6) / 1e6);
+  const opts = [...t.matchAll(/([A-D])\s*[.．、:：]\s*(-?\d+(?:\.\d+)?)/g)];
+  const hit = opts.find(o => Number(o[2]) === Number(val));
+  return { expr: m[1].trim(), expect: hit ? [hit[1], hit[2]] : [val] };
+}
 const askLine = q => q.type === "choice" ? ` 選項有：${q.options.map((o, j) => `${"ABCD"[j]}. ${o}`).join("　")}。你選哪一個？` : " 你的答案是什麼？";
 /** 系統要先告訴助教的事：上一題問的是什麼、程式比對學生答案的結果 */
 const FORMAT_NOTE = "回覆最後一定要另起兩行，寫「[判定：…]」和「[問題：第幾題｜確認或引導｜正確答案]」。";
@@ -745,7 +758,7 @@ function judgeNote(sub, text, a) {
   if (intent === "claim") return { intent, verdict: null, note: `${asked}學生只是說自己懂了，這不算作答，也不算懂：請他回答確認問題。${FORMAT_NOTE}` };
   // 原題是選擇題、助教在引導原題：學生講的句子不是任何一個選項時，不能因為和正確選項不一樣就判錯
   //   例如問 Is he a student?，學生答 No, he is not. 句子本身是對的，只是不是這題要的那個選項
-  const q = p && !p.check && a ? a.questions[p.no] : null;
+  const q = p && !p.check && !p.other && a ? a.questions[p.no] : null;   // 助教另外出的題目（other）不能拿原題的選項比對
   if (q && q.type === "choice") {
     const pick = optionOf(text, q);
     // 學生只是在要答案（「直接告訴我答案」）：不是作答，不能套用下面「這句本身沒錯」的說法
@@ -2005,8 +2018,20 @@ async function tutorTurn(studentText) {
       say = (at >= 0 ? cutSentenceAt(say, at) : say.slice(0, tailStart(say)).trim()) + ` 我們換一題來確認：${plan.check}`;
       sub.pending = { no: pd.no, check: true, expect: [] };
     }
+    // 4. 助教引導時另外出了一題算式題（原題 (−3)+(−4)，助教改問「計算 (−6)+(−3) 的值，選項有 A. -8、B. -9…」）：
+    //    學生接下來答的是新題目，程式改用新題目的答案比對；不然會拿原題的答案 C，把學生答對的 B 判成錯
+    const pd4 = sub.pending, pq4 = pd4 && !pd4.check && a.questions[pd4.no];
+    if (pq4) {
+      const tail = say.slice(tailStart(say)), am = askedMath(tail);
+      const asksOriginal = flatTxt(tail).includes(flatTxt(pq4.q).slice(0, 16));
+      if (am && !asksOriginal) {
+        const plan4 = a.plans[pd4.no] || {};
+        const isCheck = plan4.check && flatTxt(plan4.check).includes(flatTxt(am.expr));   // 就是老師給的確認問題
+        sub.pending = { no: pd4.no, check: !!isCheck, other: !isCheck, expect: am.expect };
+      }
+    }
     // 3. 叫學生「從選項裡選一個」，卻沒把四個選項念出來（學生不知道有哪些可以選）：程式補上選項
-    const pd2 = sub.pending, pq2 = pd2 && !pd2.check && a.questions[pd2.no];
+    const pd2 = sub.pending, pq2 = pd2 && !pd2.check && !pd2.other && a.questions[pd2.no];
     if (SYS2 && pq2 && pq2.type === "choice" && /選項|選一個/.test(say)
         && !pq2.options.every(o => flatTxt(say).includes(flatTxt(o)))) say = say.replace(/\s*$/, "") + askLine(pq2);
   }

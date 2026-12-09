@@ -6,7 +6,7 @@
 // 下課自動產生的草稿（homework/drafts.js）也從這裡打開：題目、教法都先填好，老師只要檢查、設定開放時間再發布。
 // ======================================================================
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Upload, Loader, Sparkles, Plus, Trash2, CheckCircle2, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Send, Cloud, Pencil, Save } from 'lucide-react';
+import { BookOpen, Upload, Loader, Sparkles, Plus, Trash2, CheckCircle2, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Send, Cloud, Pencil, Save, Wand2, Undo2 } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { MaterialService } from '../../../services/api.js';
 import { Btn, ErrorBox, fmtDate, fmtTime } from './ui.jsx';
@@ -15,7 +15,7 @@ import AiFirstPicker from '../../AiFirstPicker.jsx';
 import { checkQuestions, answerText, SIMPLIFIED, cleanQuestion } from '../../homework/prompts.js';
 import { useAssignments, saveAssignment, deleteAssignment, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { deleteDraft, questionMaterial, rangeLabel, rangeText, rangeUsable } from '../../homework/drafts.js';
-import { coordinateQuestions, reviewQuestions, errorsOf, warningsOf } from '../../homework/coordinator.js';
+import { coordinateQuestions, reviewQuestions, applyFixes, errorsOf, warningsOf } from '../../homework/coordinator.js';
 import { friendlyError } from '../../errors.js';
 import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
 import { guessSubjectFromName } from '../../subjects.js';
@@ -160,6 +160,11 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
     // 老師改過的題目和驗證過的不一樣，按「AI 規劃教學方式」或「發布」時會自動重新驗證，沒通過就停下來（防護欄，不靠老師記得按）
     const sig = (q) => JSON.stringify([q.type, q.q, q.options, q.answer, q.accept]);
     const [review, setReview] = useState(() => (draft?.review ? { ...draft.review, sigs: (draft.questions || []).map(sig) } : null));
+    // MCP 自動修正過的題目：每題 null 或 { changes, before（修正前，給「還原」用）, sig（修正後的內容；老師再改過就不顯示） }
+    const withSigs = (list, fx) => list.map((q, i) => (fx?.[i] ? { ...fx[i], sig: sig(q) } : null));
+    const [fixes, setFixes] = useState(() => withSigs(draft?.questions || [], draft?.fixes));
+    // 老師按了「還原」的題目（記內容）：之後驗證不再自動修正它
+    const [kept, setKept] = useState(() => new Set());
     const baseChecks = useMemo(() => checkQuestions(qs, strict, focus), [qs, strict, focus]);
     const combine = (list, rv) => {
         if (!strict || !list.length) return { ...baseChecks, pending: [] };
@@ -176,13 +181,29 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
     const checks = useMemo(() => combine(qs, review), [baseChecks, strict, qs, review, focus]); // eslint-disable-line react-hooks/exhaustive-deps
 
     /** 有題目還沒驗證（新加的、老師改過的）就先自動跑一次 MCP 驗證，回傳最新的檢查結果 */
+    // 程式有把握的錯（計算題答案、解析）MCP 會直接修好並換上，老師只要核對；回傳的 questions 是修正後的題目
     const ensureChecked = async () => {
-        if (!strict || !checks.pending.length) return checks;
+        if (!strict || !checks.pending.length) return { ...checks, questions: qs };
         setBusy('MCP 自動驗證修改過的題目（程式驗算＋驗證代理獨立解題），約 10 秒…');
-        const r = await reviewQuestions({ subject: mat?.subject || subject, materialId: mat?.materialId, questions: qs });
-        const rv = { ...r, sigs: qs.map(sig) };
+        const r = await reviewQuestions({ subject: mat?.subject || subject, materialId: mat?.materialId, questions: qs,
+            noFix: qs.map(q => kept.has(sig(q))) });
+        const fx = applyFixes(qs, r);
+        if (fx.fixes.some(Boolean)) {
+            setQs(fx.questions); setPlans([]);
+            setFixes(old => fx.questions.map((q, i) => (fx.fixes[i] ? { ...fx.fixes[i], sig: sig(q) } : old[i] || null)));
+        }
+        const rv = { ...r, sigs: fx.questions.map(sig) };
         setReview(rv);
-        return combine(qs, rv);
+        return { ...combine(fx.questions, rv), questions: fx.questions };
+    };
+    /** 老師不同意自動修正：換回修正前的題目，之後也不再自動修正這一題 */
+    const undoFix = (i) => {
+        const before = fixes[i]?.before;
+        if (!before) return;
+        setKept(k => new Set(k).add(sig(before)));
+        setQs(list => list.map((q, k) => (k === i ? before : q)));
+        setFixes(list => list.map((f, k) => (k === i ? null : f)));
+        setPlans([]);
     };
 
     // 打開還沒驗證過的草稿（例如 sys1 時出的）：先自動驗證一次，讓老師在修改前就看到 AI 原本的錯
@@ -215,7 +236,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
             if (strict) { // sys2：交給協調器（出題 → MCP 驗證 → 沒過的退回重出）
                 const r = await coordinateQuestions({ ...ctx(), materialId: mat?.materialId }, setBusy);
                 setQs(r.questions); setTitle(r.title); setPlans([]); madeWith.current = selKey;
-                setReview({ ...r.review, sigs: r.questions.map(sig) });
+                setReview({ ...r.review, sigs: r.questions.map(sig) }); setFixes(withSigs(r.questions, r.fixes));
                 return;
             }
             const r = await generateQuestions(ctx(), retry);
@@ -228,13 +249,14 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
     };
     const makePlans = async () => {
         setError(null);
+        let c;
         try {
-            const c = await ensureChecked();
+            c = await ensureChecked();
             setBusy('');
             if (c.blocks.length) return setError({ message: '題目還有問題，請先修正：' + c.blocks.join(' ') });
         } catch (e) { setBusy(''); return setError({ message: `驗證失敗：${friendlyError(e)}` }); }
         setBusy('AI 正在規劃每一題的教學方式，約 10～30 秒…');
-        try { setPlans(await generatePlans({ ...ctx(), questions: qs }, retry)); }
+        try { setPlans(await generatePlans({ ...ctx(), questions: c.questions }, retry)); }
         catch (e) { setError({ message: `產生教學方式失敗：${friendlyError(e)}` }); }
         finally { setBusy(''); }
     };
@@ -262,7 +284,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
         const a = {
             id: 'a' + Date.now(), studentId: student.id, studentName: student.name,
             start, end, subject: c.subject, material: mat.text, fileName: mat.name, materialId: mat.materialId,
-            focus: c.focus, title: title.trim() || `${c.subject} 課後練習`, questions: qs, plans, publishedAt: Date.now(),
+            focus: c.focus, title: title.trim() || `${c.subject} 課後練習`, questions: checked.questions, plans, publishedAt: Date.now(),
         };
         // 存到後端（records/publish_assignment），學生用自己的手機打開星星助教也收得到
         setPublishing(true);
@@ -352,7 +374,9 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                     </div>
                 ) : (
                     <div className="space-y-3">
-                        {qs.map((q, i) => <QuestionEditor key={i} q={q} i={i} onChange={p => setQ(i, p)} onDelete={() => { setQs(qs.filter((_, k) => k !== i)); setPlans([]); }} />)}
+                        {qs.map((q, i) => <QuestionEditor key={i} q={q} i={i} onChange={p => setQ(i, p)}
+                            fix={fixes[i]?.sig === sig(q) ? fixes[i] : null} onUndoFix={() => undoFix(i)}
+                            onDelete={() => { setQs(qs.filter((_, k) => k !== i)); setFixes(fixes.filter((_, k) => k !== i)); setPlans([]); }} />)}
                         <div className="flex flex-wrap gap-2">
                             <Btn variant="ghost" className="!py-1.5 text-xs" onClick={() => { setQs([...qs, emptyQuestion()]); setPlans([]); }}><Plus className="w-3.5 h-3.5" />加一題</Btn>
                             <Btn variant="ghost" className="!py-1.5 text-xs" disabled={!!busy} onClick={makeQuestions}><RefreshCw className="w-3.5 h-3.5" />重新出題</Btn>
@@ -361,6 +385,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                             <div className="text-xs font-sans text-[#8299A8]">
                                 MCP 驗證：{review.passed}／{review.results.length} 題通過
                                 {review.agent?.ran ? '（程式規則＋驗證代理）' : `（只跑了程式規則；驗證代理沒有執行：${review.agent?.error || 'AI 沒有回應'}）`}
+                                {fixes.some(Boolean) && `・自動修正 ${fixes.filter(Boolean).length} 題（標綠色的，請核對）`}
                                 {draft?.reviewLog?.length > 1 && `・下課出題時退回重出 ${draft.reviewLog.length - 1} 輪`}
                             </div>
                         )}
@@ -419,7 +444,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
 }
 
 // 一題的編輯器：題目、選項、答案、解析
-function QuestionEditor({ q, i, onChange, onDelete }) {
+function QuestionEditor({ q, i, onChange, onDelete, fix, onUndoFix }) {
     const setOpt = (j, v) => onChange({ options: q.options.map((o, k) => (k === j ? v : o)) });
     return (
         <div className="rounded-lg border border-[#E8E6E1] p-3 space-y-2">
@@ -434,6 +459,18 @@ function QuestionEditor({ q, i, onChange, onDelete }) {
                 </select>
                 <button onClick={onDelete} className="ml-auto p-1 text-[#B3B0A6] hover:text-[#BA8781]" aria-label={`刪除第 ${i + 1} 題`}><Trash2 className="w-4 h-4" /></button>
             </div>
+            {fix && (
+                <div className="flex items-start gap-2 rounded-lg bg-[#9CB39E]/15 px-3 py-2 text-xs font-sans text-[#5E7A61]">
+                    <Wand2 className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                    <div className="flex-1 space-y-0.5">
+                        <div className="font-bold">MCP 已自動修正，請核對</div>
+                        {fix.changes.map((c, k) => <div key={k}>{c}</div>)}
+                    </div>
+                    <button onClick={onUndoFix} className="flex items-center gap-1 text-[#8299A8] hover:underline whitespace-nowrap" aria-label={`還原第 ${i + 1} 題的自動修正`}>
+                        <Undo2 className="w-3.5 h-3.5" />還原
+                    </button>
+                </div>
+            )}
             <textarea rows={2} className={input} value={q.q} onChange={e => onChange({ q: e.target.value })} aria-label={`第 ${i + 1} 題題目`} />
             {q.type === 'choice' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">

@@ -183,6 +183,30 @@ def _show(v: Fraction) -> str:
     return str(v.numerator) if v.denominator == 1 else f"{v.numerator}/{v.denominator}"
 
 
+_NUM = r"[-+]?\d+(?:\.\d+)?(?:/\d+)?"
+_RESULT_AT = re.compile(rf"(?:記為|記作|寫成|得到|得|答案(?:是|為)|結果(?:是|為)|等於|=)\s*({_NUM})(?![\d.(])")
+
+
+def explanation_results(explanation: str) -> List[Fraction]:
+    """解析最後算出的結果（可能的寫法：「記為 −7」「＝ −5」「答案是 −5」，或整段最後出現的數字）。
+    Verification Log：老師把答案改成 −5，解析卻還寫「一共移動 2+5=7 個單位長，記為 −7」，學生看解析會學錯。"""
+    t = _math_text(explanation or "")
+    found = []
+    marked = _RESULT_AT.findall(t)
+    if marked:
+        found.append(marked[-1])
+    last = re.findall(rf"(?<![\d.]){_NUM}", t)
+    if last:
+        found.append(last[-1])
+    out = []
+    for x in found:
+        try:
+            out.append(Fraction(x))
+        except (ValueError, ZeroDivisionError):
+            pass
+    return out
+
+
 # 【System 2 驗證】一題的所有規則（選擇題、填充題）。每條規則都回傳 pass／level／detail，前端照著顯示紅黃綠
 # 英文 Yes/No 問句的回答題：Yes 和 No 兩種答法文法都對，題目沒給情境（例如 Tom is a student.）就有兩個正確答案
 _PRON_BE = {"i": {"am", "was"}, "he": {"is", "was", "does", "did", "has", "can", "will"},
@@ -208,6 +232,14 @@ def _has_context(stem: str) -> bool:
     """題目除了問句以外，有沒有一句交代情境的直述句（例如 Tom is a student.）。"""
     rest = re.sub(r"[「『“\"'][^」』”\"']*[?？][」』”\"']", " ", stem)
     return any(len(s.split()) >= 3 for s in re.findall(r"[A-Za-z][^.!?。]*[.。!]", rest))
+
+
+def _check_explained_value(add, explanation: str, value: Fraction) -> None:
+    """計算題的解析算出的結果要等於程式算的值（解析沒有寫出數字就不判）。"""
+    got = explanation_results(explanation)
+    if got and value not in got:
+        add("解析的計算結果正確", False,
+            detail=f"解析算出 {_show(got[0])}，但正確結果是 {_show(value)}")
 
 
 def check_question(stem: str, options: List[str], answer: Union[str, List[str]], explanation: str = "",
@@ -246,6 +278,7 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
         if value is not None and accept:
             wrong = [a for a in accept if (n := number_value(a)) is not None and n != value]
             add("計算題答案正確", not wrong, detail=f"程式算出 {_show(value)}，但答案寫 {'、'.join(wrong)}" if wrong else "")
+        _check_explained_value(add, explanation, value)
         return {"valid": not any(c["level"] == "error" for c in checks), "checks": checks}
 
     cores = [_flat(_core(o)) for o in options]
@@ -290,6 +323,7 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
             add("計算題答案正確", ok, detail="" if ok else
                 f"程式算出 {_show(value)}，但答案標 {'、'.join(LETTERS[i] for i in sorted(marked))}"
                 f"（{'、'.join(_show(n) for n in given)}）" + (f"，正確的是 {'、'.join(right)}" if right else "，而且四個選項都不是正確答案"))
+        _check_explained_value(add, explanation, value)
     affirmed, mentioned = [], []
     stem_flat = _flat(stem)
     for i, c in enumerate(cores):
@@ -727,20 +761,129 @@ def _same_fill(got: str, accept: List[str]) -> bool:
     return _flat(_math_text(got)).lower() in {_flat(_math_text(a)).lower() for a in accept}
 
 
+# ---------- 自動修正（System 2 自我修正）：程式有把握的錯，直接改好，老師只要核對 ----------
+# 只修程式「算得出來」的：計算題答案標錯、四個選項都不對、填充題答案錯，以及跟著要重寫的解析。
+# 觀念題只有驗證代理（另一個 AI）的意見，用 AI 推翻 AI 改錯了更難發現，所以不自動改，照舊擋下來請老師判斷。
+EXPLAIN_SYSTEM = ("你是台灣國中{subject}老師。下面每一題都已經確定了正確答案，請替每一題寫一句繁體中文解析："
+                  "說明為什麼正確答案是對的；有計算的要寫出算式，最後算出的結果必須等於正確答案。"
+                  "不要提到其他選項也對，不要出現簡體字。")
+EXPLAIN_SCHEMA = {"type": "object", "required": ["explains"],
+                  "properties": {"explains": {"type": "array", "items": {"type": "string"}}}}
+
+
+def _minus_style(options: List[str]) -> str:
+    joined = "".join(options)
+    return "－" if "－" in joined else "−" if "−" in joined else "-"
+
+
+def _with_value(option: str, value: Fraction, minus: str) -> str:
+    """把選項換成正確的值，保留原本的「A.」之類的開頭和負號寫法。"""
+    m = OPTION_PREFIX.match(str(option))
+    return (m.group(0) if m else "") + _show(value).replace("-", minus)
+
+
+def fix_question(q: dict) -> tuple:
+    """程式修正一題（前端格式：type、q、options、answer 編號、accept、explain）。
+    回傳 (修正後的題目, 改了什麼的說明, 解析要不要重寫)；沒有把握的就原樣回傳。"""
+    value = arithmetic_value(str(q.get("q") or ""))
+    if value is None:
+        return q, [], False
+    q = {**q, "options": list(q.get("options") or []), "accept": [str(a) for a in (q.get("accept") or [])]}
+    changes, rewrite = [], False
+    if q.get("type") == "fill":
+        wrong = [a for a in q["accept"] if (n := number_value(a)) is not None and n != value]
+        if wrong:
+            q["accept"] = [a for a in q["accept"] if a not in wrong] or [_show(value)]
+            if not any(number_value(a) == value for a in q["accept"]):
+                q["accept"].insert(0, _show(value))
+            changes.append(f"答案 {'、'.join(wrong)} → {_show(value)}（程式算出 {_show(value)}）")
+            rewrite = True
+    else:
+        opts, idx = q["options"], q.get("answer")
+        nums = [option_value(o) for o in opts]
+        right = [i for i, n in enumerate(nums) if n == value]
+        has_answer = isinstance(idx, int) and 0 <= idx < len(opts)
+        if has_answer and nums[idx] is not None and nums[idx] != value:
+            old = f"{LETTERS[idx]}（{_show(nums[idx])}）"
+            if len(right) == 1:
+                q["answer"] = right[0]
+                changes.append(f"答案 {old} → {LETTERS[right[0]]}（{_show(value)}）：程式算出 {_show(value)}")
+                rewrite = True
+            elif not right:
+                opts[idx] = _with_value(opts[idx], value, _minus_style(opts))
+                changes.append(f"四個選項都不是正確答案：選項 {old} 改成 {_show(value)}，並設為答案")
+                rewrite = True
+    got = explanation_results(str(q.get("explain") or ""))
+    if not rewrite and got and value not in got:
+        rewrite = True  # 答案對，但解析算錯（例如老師改了答案，解析還是舊的）
+    return q, changes, rewrite
+
+
+def rewrite_explanations(subject: str, jobs: List[dict]) -> List[Optional[str]]:
+    """請 AI 依確定的正確答案重寫解析，一次寫完全部。jobs 每筆是前端格式的題目。AI 沒回應就回傳 None。"""
+    import json
+    from services.ai_service import AIService
+    lines = []
+    for k, q in enumerate(jobs, 1):
+        ans = (f"{LETTERS[q['answer']]}. {OPTION_PREFIX.sub('', q['options'][q['answer']])}" if q.get("type") != "fill"
+               else "、".join(q["accept"]))
+        lines.append(f"第 {k} 題：{q['q']}" + ("\n" + "\n".join(q["options"]) if q.get("type") != "fill" else "")
+                     + f"\n正確答案：{ans}")
+    try:
+        raw = AIService()._complete(EXPLAIN_SYSTEM.format(subject=subject or ""),
+                                    f"請依序寫出 {len(jobs)} 題的解析：\n\n" + "\n\n".join(lines),
+                                    EXPLAIN_SCHEMA, max_tokens=1024, temperature=0.2, timeout=90)
+        out = json.loads(AIService._pick_json(raw or ""))["explains"]
+    except Exception:  # 連不上、額度用完、格式不對：解析維持原樣，照舊標紅請老師改
+        return [None] * len(jobs)
+    return [str(x).strip() if isinstance(x, str) and x.strip() else None for x in out[:len(jobs)]] + \
+        [None] * max(0, len(jobs) - len(out))
+
+
 # 【System 2 多代理驗證】出題代理（AI）→ 驗證工具（程式規則）＋ 驗證代理（另一個 AI 獨立解題）→ 協調器決定退回或放行
 @guard.tool(mcp, roles=TEACHER)
 def review_questions(questions: List[dict], ctx: Context, subject: str = "", material_id: Optional[str] = None,
-                     use_agent: bool = True) -> dict:
+                     use_agent: bool = True, fix: bool = True) -> dict:
     """System 2 審查一整份練習題（下課自動出題、發布作業用）。每題先跑程式規則（含計算題驗算、題目不重複），
     再請驗證代理（另一個 AI，看不到答案）獨立解題，答案對不上就標成 error。
     questions 每題：{type: "choice"|"fill", q, options（選擇題 4 個）, answer（選擇題正確選項的編號 0–3）, accept（填充題可接受的答案）, explain}。
-    回傳 results（每題的 valid 和 checks）、passed、failed。"""
+    fix=True 時先自動修正程式有把握的錯（計算題答案、解析），修正後的題目放在 results[i].fixed（題目＋改了什麼）；
+    題目帶 no_fix: true（老師按了「還原」）就不修。
+    回傳 results（每題的 valid 和 checks，是修正後那一版的結果）、passed、failed、fixed（修了幾題）。"""
     with guard.check(ctx):
         if not questions:
             raise fail(INVALID_PARAMS, "questions 不能是空的")
         if len(questions) > 20:
             raise fail(INVALID_PARAMS, "一次最多審查 20 題")
         scope = _scope(material_id, "") if material_id else ""
+        # 先修正，再檢查修正後的版本（解析一起重寫，重寫後的解析也要通過下面的檢查才算數）
+        fixes = [None] * len(questions)
+        if fix:
+            fixed, jobs = list(questions), []
+            for i, q in enumerate(questions):
+                if q.get("no_fix"):
+                    continue
+                nq, changes, rewrite = fix_question(q)
+                if changes or rewrite:
+                    fixed[i], fixes[i] = nq, {"changes": changes}
+                    if rewrite:
+                        jobs.append(i)
+            if jobs:
+                for i, text in zip(jobs, rewrite_explanations(subject, [fixed[i] for i in jobs])):
+                    if not text:
+                        fixes[i]["changes"].append("解析沒能自動改寫，請老師修改")
+                        continue
+                    value = arithmetic_value(fixed[i]["q"])
+                    got = explanation_results(text)
+                    if got and value not in got:  # AI 重寫的解析又算錯：不採用
+                        fixes[i]["changes"].append("解析自動改寫後還是算錯，請老師修改")
+                        continue
+                    fixed[i] = {**fixed[i], "explain": text}
+                    fixes[i]["changes"].append("解析已依正確答案重寫")
+            for i, f in enumerate(fixes):
+                if f is not None and not f["changes"]:
+                    fixes[i] = None
+            questions = fixed
         items = []
         for q in questions:
             fill = q.get("type") == "fill"
@@ -786,9 +929,13 @@ def review_questions(questions: List[dict], ctx: Context, subject: str = "", mat
             it["validation"]["valid"] = not any(c["level"] == "error" for c in checks)
 
     results = [{"index": i, "valid": it["validation"]["valid"], "checks": it["validation"]["checks"],
-                "agent": it.get("agent")} for i, it in enumerate(items)]
+                "agent": it.get("agent"),
+                "fixed": {"question": {k: questions[i].get(k) for k in ("type", "q", "options", "answer", "accept", "explain")},
+                          "changes": fixes[i]["changes"]} if fixes[i] else None}
+               for i, it in enumerate(items)]
     failed = sum(not r["valid"] for r in results)
     return {"results": results, "passed": len(results) - failed, "failed": failed,
+            "fixed": sum(1 for f in fixes if f),
             "agent": {"ran": verdicts is not None, "requested": use_agent, "error": agent_error},
             **meta("questions", checked_by="program+agent" if verdicts is not None else "program")}
 
