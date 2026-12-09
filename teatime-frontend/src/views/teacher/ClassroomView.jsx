@@ -123,6 +123,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     const [practiceOpen, setPracticeOpen] = useState(false);
     const [prepDialog, setPrepDialog] = useState(false);
     const practiceApi = useRef(null);
+    const sendQuizPageRef = useRef(null);   // 學生要看考卷第幾頁（隨堂練習），在下面準備好考卷後設定
     const [keyDoc, setKeyDoc] = useState(null);       // 老師的詳解版（只在老師這邊顯示）
     const [keyOpen, setKeyOpen] = useState(false);
     const [keyPage, setKeyPage] = useState(0);
@@ -210,6 +211,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                 if (m.t === 'cam') setStudentCam(!!m.on);
                 else if (m.t === 'mic') setStudentMic(!!m.on);
                 else if (m.t === 'hand') setHand(!!m.up);
+                else if (m.t === 'qpage') sendQuizPageRef.current?.(m).catch(() => { /* 畫不出來：學生那邊會一直顯示「載入中」，翻頁會再要一次 */ });   // 學生要看考卷的第幾頁（隨堂練習）
                 else practiceApi.current?.onMessage(m);
             };
             syncTracks();
@@ -734,6 +736,46 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     const canShowStudent = examShown && (posOn === prep?.examMaterialId || (!!keyDoc && keyDoc.doc.pages === material.doc.pages));
     const showStudent = (pos) => { setStage('material'); pageApi.current?.goTo(pos.page, pos.y); };
 
+    // ---- 隨堂練習：學生自己翻考卷看題目 ----
+    // 答案卡只有題號，題目在考卷上；老師畫面一次只有一頁，學生要能自己翻到每一題。
+    // 只傳「考卷（學生看的）」那份的頁面，詳解版永遠不會傳給學生
+    const examId = prep?.examMaterialId || null;
+    const hasCard = !!prep?.sections?.length;
+    const [examDoc, setExamDoc] = useState(null);   // { id, doc }：考卷沒有正在畫面上時另外打開
+    useEffect(() => {
+        if (!examId || !hasCard || examShown || examDoc?.id === examId) return;
+        let alive = true;
+        (async () => {
+            const meta = (await MaterialService.listMaterials()).find(m => m.id === examId);
+            if (!meta) return;
+            const f = await MaterialService.getMaterialFile(examId, meta);
+            if (!f || !canShowAsPages(f.mimeType, f.filename || meta.filename)) return;   // Word、文字檔沒有頁面可以給
+            const d = await openDoc(f.blob, f.mimeType, f.filename || meta.filename);
+            if (!d) return;
+            if (!alive) { d.close(); return; }
+            setExamDoc({ id: examId, doc: d });
+        })().catch(() => { /* 讀不到考卷：學生那邊會說「題目看老師的畫面」 */ });
+        return () => { alive = false; };
+    }, [examId, hasCard, examShown]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => () => examDoc?.doc.close(), [examDoc]);
+    const quizDoc = examShown ? material.doc : examDoc?.id === examId ? examDoc.doc : null;
+    // 題目位置是在考卷上找的（或詳解版和考卷頁數一樣），學生點題號才能跳到那一題
+    const quizPosOk = !!quizDoc && (posOn === examId || (!!keyDoc && keyDoc.id === posOn && keyDoc.doc.pages === quizDoc.pages));
+    // 學生要第幾頁就畫那一頁傳過去（同一份考卷畫過的頁記著，不用重畫）
+    const quizPageCache = useRef(new WeakMap());
+    useEffect(() => {
+        const d = quizDoc, cache = quizPageCache.current;
+        sendQuizPageRef.current = async (m) => {
+            const p = Number(m.page);
+            if (!d || !Number.isInteger(p) || p < 0 || p >= d.pages) return;
+            if (!cache.has(d)) cache.set(d, new Map());
+            const pages = cache.get(d);
+            if (!pages.has(p)) pages.set(p, (await d.render(p, 1100)).toDataURL('image/jpeg', 0.8));
+            const data = pages.get(p), CHUNK = 60000, n = Math.ceil(data.length / CHUNK);
+            for (let i = 0; i < n; i++) boardSend({ t: 'qimg', page: p, i, n, d: data.slice(i * CHUNK, (i + 1) * CHUNK) });
+        };
+    });
+
     const mm = String(Math.floor(elapsed / 60)).padStart(2, '0');
     const ss = String(elapsed % 60).padStart(2, '0');
     const studentName = profile.data?.student?.name || '學生';
@@ -880,6 +922,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                 <div className={`${practiceOpen ? 'flex' : 'hidden'} flex-col h-80 md:h-auto md:w-72 flex-shrink-0`}>
                     <PracticePanel classId={classId} prep={prep} linkOpen={dcOpen} studentName={studentName} send={boardSend} apiRef={practiceApi}
                                    onJump={jumpKey} onShowStudent={showStudent} canShowStudent={canShowStudent}
+                                   quizDoc={quizDoc ? { pages: quizDoc.pages, pos: quizPosOk } : null}
                                    hasKey={!!keyId} keyOpen={keyOpen} onToggleKey={() => setKeyOpen(v => !v)} onOpenPrep={() => setPrepDialog(true)} />
                 </div>
 

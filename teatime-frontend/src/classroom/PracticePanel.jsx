@@ -15,7 +15,7 @@ import { checkAnswer, itemKey } from './answerKey.js';
 const store = (classId) => `teatime-practice-${classId}`;
 const ORDER = { wrong: 0, pending: 1, empty: 2, right: 3 };
 
-export default function PracticePanel({ classId, prep, linkOpen, studentName, send, apiRef, onJump, onShowStudent, canShowStudent, hasKey, onOpenPrep, onToggleKey, keyOpen }) {
+export default function PracticePanel({ classId, prep, linkOpen, studentName, send, apiRef, onJump, onShowStudent, canShowStudent, hasKey, onOpenPrep, onToggleKey, keyOpen, quizDoc }) {
     const sections = useMemo(() => prep?.sections || [], [prep]);
     const options = prep?.options || { star: true, instantCheck: false };
     const saved0 = useMemo(() => { try { return JSON.parse(sessionStorage.getItem(store(classId)) || 'null'); } catch { return null; } }, [classId]);
@@ -68,14 +68,19 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
         });
         return {
             t: 'quiz', id: quiz.id, state: quiz.state, title: prep?.title || '隨堂練習', star: options.star !== false, instantCheck: !!options.instantCheck,
-            items: list.map(r => ({ k: r.k, sec: r.sec, n: r.it.n, type: r.it.type })),
+            // 學生自己翻考卷看題目：考卷幾頁；題目位置是在考卷上找的話，帶上第幾頁、哪裡（點題號會跳過去）
+            doc: quizDoc ? { pages: quizDoc.pages } : null,
+            items: list.map(r => {
+                const pos = quizDoc?.pos && r.it.pos;
+                return { k: r.k, sec: r.sec, n: r.it.n, type: r.it.type, ...(pos ? { p: pos.page, x: pos.x, y: pos.y } : {}) };
+            }),
             answers, marks: m, key,
         };
     };
     live.current = { quizMsg, quiz, list };
     const resend = () => { const m = live.current.quizMsg(); if (m) send(m); };
     // 狀態變了（對錯、公布、收回）就把整份傳一次：學生那邊永遠跟老師一樣
-    useEffect(() => { if (quiz && linkOpen) resend(); }, [quiz, marks, linkOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { if (quiz && linkOpen) resend(); }, [quiz, marks, linkOpen, quizDoc?.pages, quizDoc?.pos]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => { if (!linkOpen) setAcked(false); }, [linkOpen]);
 
     const onMessage = (m) => {

@@ -473,6 +473,21 @@
   .st-room .qitem.ok .mk{color:var(--green)} .st-room .qitem.no .mk{color:#d4574e}
   .st-room .qitem .key{font-size:12px;color:#d4574e;flex:none}
   .st-room .qitem .tip{font-size:11px;color:var(--muted);flex:none}
+  /* 隨堂練習的題目：學生自己翻考卷（老師那邊傳來的考卷頁面），點答案卡的題號跳到那一題 */
+  .st-room .qview{position:absolute;inset:12px;z-index:4;background:#45424A;border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
+  .st-room .qview .qvbar{display:flex;align-items:center;gap:6px;padding:8px 10px;background:rgba(0,0,0,.35);font-size:13px;flex-wrap:wrap}
+  .st-room .qview .qvbar b{flex:1;min-width:120px}
+  .st-room .qview .qvbar button{min-width:0;padding:5px 10px;font-size:13px;background:rgba(255,255,255,.14);border-color:transparent;color:#fff}
+  .st-room .qview .qvbar button:disabled{opacity:.4}
+  .st-room .qview .qvscroll{flex:1;min-height:0;overflow:auto;position:relative;-webkit-overflow-scrolling:touch}
+  .st-room .qview .qvpage{position:relative;margin:0 auto;background:#fff}
+  .st-room .qview .qvpage img{display:block;width:100%;height:auto}
+  .st-room .qview .qvmsg{color:rgba(255,255,255,.75);text-align:center;padding:40px 16px;font-size:14px}
+  .st-room .qview .qmark{position:absolute;transform:translate(-110%,-15%);background:#E5574E;color:#fff;font-weight:800;font-size:13px;border-radius:999px;padding:2px 8px;box-shadow:0 0 0 4px rgba(229,87,78,.25);animation:qmark 1.2s ease-in-out 3;pointer-events:none;white-space:nowrap}
+  @keyframes qmark{50%{box-shadow:0 0 0 10px rgba(229,87,78,.1)}}
+  .st-room .qitem .n button{all:unset;cursor:pointer;color:var(--blue);text-decoration:underline dotted;text-underline-offset:3px}
+  .st-room .qhint{font-size:12px;color:#8a8690;margin:6px 0 2px}
+  .st-room .self{z-index:5}
   .st-room .qfoot{display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid #ece9e2;font-size:13px;color:#5D5963}
   .st-room .qfoot span{flex:1}
   .st-room .qfoot button{min-width:0;padding:8px 14px}
@@ -1207,6 +1222,7 @@
         <div class="wait" id="rmWait"><img src="star-idle.png" alt="" style="width:80px">等老師開始上課…<small>老師在 TeaTime 按「上課」後，就會自動連上</small></div>
         <div class="board" id="rmBoard" hidden><div class="page" id="rmPage"><h3 id="rmTitle"></h3><pre id="rmText"></pre></div></div><canvas class="ink" id="rmInk" hidden></canvas>
         <canvas class="doccv" id="rmDoc" hidden></canvas><div class="docnote" id="rmDocNote" hidden></div>
+        <div class="qview" id="rmQView" hidden></div>
         <div class="vid" id="rmVid" hidden><video class="remote" id="rmRemote" autoplay playsinline></video><canvas id="rmScreenInk"></canvas><span class="tmic" id="rmTMic" hidden>🔇 老師的麥克風關著</span></div>
         <video class="self" id="rmSelf" autoplay playsinline muted title="點一下縮小／放大自己的畫面"></video>
       </div><aside class="qcard" id="rmQuiz" hidden></aside></div>
@@ -1363,8 +1379,68 @@
       }
     }
     // ---- 隨堂練習：老師發的答案卡。正確答案在老師那邊，這裡只有題號和題型；老師公布後才收到答案 ----
-    const quiz = { id: null, items: [], answers: {}, state: null, star: true, marks: {}, key: {}, min: false, said: {} };
+    const quiz = { id: null, items: [], answers: {}, state: null, star: true, marks: {}, key: {}, min: false, said: {}, doc: null };
     const qEl = $r("rmQuiz");
+
+    // ---- 題目：學生自己翻考卷。頁面跟老師要（只會給「學生看的考卷」，詳解版老師那邊不會傳），收到的頁記著 ----
+    const qv = { open: false, page: 0, zoom: 1, imgs: {}, parts: {}, asked: {}, mark: null };
+    const qvEl = $r("rmQView");
+    function qvAsk(p) {
+      if (qv.imgs[p] || qv.asked[p]) return;
+      if (dcSend({ t: "qpage", page: p })) { qv.asked[p] = 1; setTimeout(() => { if (qv.imgs[p]) return; delete qv.asked[p]; if (qv.open && qv.page === p) qvAsk(p); }, 8000); }   // 8 秒沒收到就再要一次
+    }
+    function qvShow(page, mark = null) {
+      if (!quiz.doc) return;
+      qv.open = true; qv.page = Math.max(0, Math.min(quiz.doc.pages - 1, page)); qv.mark = mark;
+      qvAsk(qv.page);
+      if (qv.page + 1 < quiz.doc.pages) qvAsk(qv.page + 1);   // 先要下一頁，翻頁不用等
+      qvRender();
+    }
+    function qvClose() { qv.open = false; qvEl.hidden = true; qvBtn(); }
+    function qvBtn() { const b = qEl.querySelector(".qsee"); if (b) b.textContent = qv.open ? "看老師畫面" : "看題目"; }
+    function qvRender() {
+      if (!qv.open || !quiz.doc) { qvEl.hidden = true; qvBtn(); return; }
+      const n = quiz.doc.pages, src = qv.imgs[qv.page];
+      qvEl.hidden = false;
+      qvEl.innerHTML = `<div class="qvbar"><b>📄 題目・第 ${qv.page + 1} / ${n} 頁</b>
+          <button type="button" data-a="prev"${qv.page ? "" : " disabled"}>‹ 上一頁</button><button type="button" data-a="next"${qv.page + 1 < n ? "" : " disabled"}>下一頁 ›</button>
+          <button type="button" data-a="out" aria-label="縮小">－</button><button type="button" data-a="in" aria-label="放大">＋</button>
+          <button type="button" data-a="close">看老師畫面</button></div>
+        <div class="qvscroll">${src ? `<div class="qvpage" style="width:${Math.round(qv.zoom * 100)}%"><img alt="考卷第 ${qv.page + 1} 頁" src="${src}"></div>` : `<div class="qvmsg">${dc?.readyState === "open" ? "考卷載入中…" : "和老師斷線了，連回來就會出現"}</div>`}</div>`;
+      qvEl.querySelectorAll(".qvbar button").forEach((b) => b.addEventListener("click", () => {
+        const a = b.dataset.a;
+        if (a === "prev") qvShow(qv.page - 1); else if (a === "next") qvShow(qv.page + 1);
+        else if (a === "in" || a === "out") { qv.zoom = Math.max(1, Math.min(3, qv.zoom + (a === "in" ? 0.5 : -0.5))); qvRender(); }
+        else qvClose();
+      }));
+      qvBtn();
+      const img = qvEl.querySelector("img");
+      if (!img) return;
+      const place = () => {
+        const box = qvEl.querySelector(".qvscroll"), pg = qvEl.querySelector(".qvpage"), W = pg.clientWidth;
+        const m = qv.mark && qv.mark.page === qv.page ? qv.mark : null;
+        if (!m) return;
+        // 位置的單位是「頁寬 = 1」：標出題號，捲到那一題（直書的題目在右邊，所以也橫向捲）
+        const tag = document.createElement("div");
+        tag.className = "qmark"; tag.textContent = m.n; tag.style.left = `${Math.max(40, m.x * W)}px`; tag.style.top = `${m.y * W}px`;
+        pg.appendChild(tag);
+        box.scrollTop = Math.max(0, m.y * W - box.clientHeight * 0.2);
+        box.scrollLeft = Math.max(0, m.x * W - box.clientWidth * 0.6);
+      };
+      if (img.complete) place(); else img.addEventListener("load", place, { once: true });
+    }
+    function onQImg(m) {
+      const p = m.page;
+      (qv.parts[p] ||= [])[m.i] = m.d;
+      if (qv.parts[p].filter((x) => x != null).length !== m.n) return;
+      qv.imgs[p] = qv.parts[p].join(""); delete qv.parts[p]; delete qv.asked[p];
+      if (qv.open && qv.page === p) qvRender();
+    }
+    function qvGo(it) {
+      if (!quiz.doc) return;
+      if (it.p != null) qvShow(it.p, { page: it.p, x: it.x || 0, y: it.y || 0, n: it.n });
+      else qvShow(qv.open ? qv.page : 0);
+    }
     const STAR_LINES = {
       start: ["老師出題囉！一題一題慢慢寫，我陪你 ✨", "隨堂練習開始！先看清楚題目再作答喔"],
       some: ["寫得很順喔，繼續加油！", "好棒，又寫好一題了 💪", "慢慢來，看清楚題目就對了"],
@@ -1396,14 +1472,16 @@
     }
     function buildQuiz() {
       const locked = quiz.state !== "open";
-      let html = `<div class="qhead">${quiz.star ? "" : "📝"}<b>${esc(quiz.title || "隨堂練習")}</b><span class="qprog"></span><button type="button" class="qmin">收起</button></div>`;
+      let html = `<div class="qhead">${quiz.star ? "" : "📝"}<b>${esc(quiz.title || "隨堂練習")}</b><span class="qprog"></span>${quiz.doc ? `<button type="button" class="qsee">看題目</button>` : ""}<button type="button" class="qmin">收起</button></div>`;
       if (quiz.star) html += `<div class="qstar"><img src="star-idle.png" alt="星星助教"><div class="bub">準備好了嗎？</div></div>`;
       html += `<div class="qbody">`;
+      const jump = quiz.doc && quiz.items.some((it) => it.p != null);
+      html += `<div class="qhint">${!quiz.doc ? "題目在老師的畫面上，看清楚題號再作答喔" : jump ? "點題號就會翻到那一題" : "按上面「看題目」可以自己翻考卷"}</div>`;
       let sec = null;
       for (const it of quiz.items) {
         if (it.sec !== sec) { sec = it.sec; html += `<div class="qsec">${esc(sec)}</div>`; }
         const v = quiz.answers[it.k] ?? "";
-        html += `<div class="qitem" data-k="${esc(it.k)}"><span class="n">${esc(it.n)}.</span>`;
+        html += `<div class="qitem" data-k="${esc(it.k)}"><span class="n">${jump && it.p != null ? `<button type="button" title="翻到第 ${esc(it.n)} 題">${esc(it.n)}.</button>` : `${esc(it.n)}.`}</span>`;
         if (it.type === "choice") html += `<span class="opts">${["A", "B", "C", "D", "E"].map((L) => `<button type="button" data-v="${L}" aria-pressed="${v === L}"${locked ? " disabled" : ""}>${L}</button>`).join("")}</span><span style="flex:1"></span>`;
         else html += `<input type="text" value="${esc(v)}" placeholder="${it.type === "manual" ? "寫下你的答案（老師批改）" : "答案"}"${locked ? " disabled" : ""}>`;
         html += `<span class="key"></span><span class="mk"></span></div>`;
@@ -1412,8 +1490,10 @@
       qEl.innerHTML = html;
       qEl.classList.toggle("min", quiz.min);
       qEl.querySelector(".qmin").addEventListener("click", () => { quiz.min = !quiz.min; qEl.classList.toggle("min", quiz.min); qEl.querySelector(".qmin").textContent = quiz.min ? "答案卡" : "收起"; });
+      qEl.querySelector(".qsee")?.addEventListener("click", () => (qv.open ? qvClose() : qvShow(qv.page)));
       qEl.querySelectorAll(".qitem").forEach((row) => {
         const k = row.dataset.k;
+        row.querySelector(".n button")?.addEventListener("click", () => qvGo(quiz.items.find((it) => it.k === k)));
         row.querySelectorAll(".opts button").forEach((b) => b.addEventListener("click", () => {
           if (quiz.state !== "open") return;
           quiz.answers[k] = quiz.answers[k] === b.dataset.v ? "" : b.dataset.v;
@@ -1453,19 +1533,28 @@
       dcSend({ t: "quizAck", id: m.id });
       if (m.state === "closed") {
         if (quiz.id === m.id && !qEl.hidden) { starSay("老師收回題目了，辛苦了！"); setTimeout(() => { if (quiz.state === "closed") qEl.hidden = true; }, 2500); }
+        qvClose();
         quiz.state = "closed";
         return;
       }
       const fresh = quiz.id !== m.id;
       const prevMarks = quiz.marks, prevState = quiz.state;
       if (fresh) Object.assign(quiz, { id: m.id, answers: {}, said: {}, min: false });
+      // 考卷換了（頁數不同）就不能用之前收到的頁
+      const docChanged = (quiz.doc?.pages || 0) !== (m.doc?.pages || 0);
+      if (fresh || docChanged) Object.assign(qv, { imgs: {}, parts: {}, asked: {}, mark: null, page: 0 });
       // 老師那邊的答案是準的；這邊斷線時寫的（老師還沒收到）補傳過去
       const mine = quiz.answers;
       quiz.answers = { ...(m.answers || {}) };
       for (const [k, v] of Object.entries(mine)) if (String(v).trim() && quiz.answers[k] !== v) { quiz.answers[k] = v; sendAns(k); }
-      Object.assign(quiz, { items: m.items || [], state: m.state, star: m.star !== false, title: m.title, marks: m.marks || {}, key: m.key || {} });
+      const hadJump = quiz.items.some((it) => it.p != null);
+      Object.assign(quiz, { items: m.items || [], state: m.state, star: m.star !== false, title: m.title, marks: m.marks || {}, key: m.key || {}, doc: m.doc || null });
       qEl.hidden = false;
-      if (fresh || !qEl.querySelector(".qitem")) buildQuiz(); else patchQuiz();
+      const jumpNow = quiz.items.some((it) => it.p != null);
+      if (fresh || docChanged || hadJump !== jumpNow || !qEl.querySelector(".qitem")) buildQuiz(); else patchQuiz();
+      // 一發題目就翻到第一題（考卷是後來才準備好的也一樣）
+      if (quiz.doc && (fresh || docChanged || (!hadJump && jumpNow))) qvGo(quiz.items[0] || {});
+      else if (!quiz.doc) qvClose();
       if (fresh) { starSay(pick(STAR_LINES.start)); return; }
       if (m.state === "revealed" && prevState !== "revealed") {
         const graded = Object.values(quiz.marks), ok = graded.filter((x) => x === true).length;
@@ -1500,9 +1589,9 @@
         };
         pc.ondatachannel = (e) => {
           dc = e.channel;
-          dc.onmessage = (msg) => { let m; try { m = JSON.parse(msg.data); } catch { return; /* 格式不對就略過 */ } if (m.t === "quiz") onQuiz(m); else if (m.t === "hand") setHand(!!m.up); else onBoard(m); };
+          dc.onmessage = (msg) => { let m; try { m = JSON.parse(msg.data); } catch { return; /* 格式不對就略過 */ } if (m.t === "quiz") onQuiz(m); else if (m.t === "qimg") onQImg(m); else if (m.t === "hand") setHand(!!m.up); else onBoard(m); };
           dc.onclose = () => { quizLink(false); $r("rmHand").disabled = true; };
-          dc.onopen = () => { quizLink(true); $r("rmHand").disabled = false; sendCam(); sendMic(); };
+          dc.onopen = () => { quizLink(true); $r("rmHand").disabled = false; sendCam(); sendMic(); qv.asked = {}; if (qv.open) qvShow(qv.page, qv.mark); };
         };
         const me = pc;
         pc.onconnectionstatechange = () => {
