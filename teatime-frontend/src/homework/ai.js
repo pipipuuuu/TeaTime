@@ -68,6 +68,9 @@ export function thinMaterialReason(text) {
 // 英文科：每次出題時在使用者訊息再提醒一次用英文出題。只寫在 system prompt 時，教材或教學重點是中文的話，AI 常常還是用中文出
 const englishNote = (subject) => /英/.test(subject || '') ? '這是英文科：題目和選項請用英文出，解析用繁體中文。\n' : '';
 
+// 上一輪被審查退回的題目和原因（協調器重出時才有）：請出題代理不要再犯
+const feedbackNote = (fb) => (arr(fb).length ? `\n上一次出的這些題目被審查退回了，這次不要再出一樣的，也不要犯同樣的錯：\n${arr(fb).map(t => `- ${t}`).join('\n')}\n` : '');
+
 // 以前出給這位學生的題目（最多 30 題）：請 AI 不要再出一樣的
 const avoidNote = (avoid) => (arr(avoid).length ? `\n以前已經出給這位學生的題目（這次不要出一樣或幾乎一樣的）：\n${arr(avoid).slice(0, 30).map(t => `- ${t}`).join('\n')}\n` : '');
 
@@ -88,10 +91,10 @@ async function fillMissing(questions, miss, ask) {
 }
 
 /** 依教材和教學重點出 5 題；教學重點在教材裡找不到時丟 MismatchError（不出題）。avoid：以前出過的題目 */
-export async function generateQuestions({ subject, focus, material, avoid }, onRetry) {
+export async function generateQuestions({ subject, focus, material, avoid, feedback }, onRetry) {
     const thin = thinMaterialReason(material);
     if (thin) throw new Error(`${thin}，沒辦法出題。請換一份有課文內容的教材（例如那一章的重點整理），再到「管理學生 → 課後作業」重新出題。`);
-    const content = `科目：${subject}\n${englishNote(subject)}老師說明的今天教學重點：${focus}\n${avoidNote(avoid)}今天的教材：\n<material>\n${material}\n</material>`;
+    const content = `科目：${subject}\n${englishNote(subject)}老師說明的今天教學重點：${focus}\n${avoidNote(avoid)}${feedbackNote(feedback)}今天的教材：\n<material>\n${material}\n</material>`;
     const ask = async (extra = '') => {
         const raw = await askWorker({ system: QUESTIONS_SYSTEM, schema: QUESTIONS_SCHEMA, onRetry, content: content + extra });
         if (raw?.mismatch === true || raw?.mismatch === 'true') throw new MismatchError(str(raw.mismatchReason) || '今天的教學重點在教材裡找不到對應的內容');

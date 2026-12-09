@@ -237,6 +237,12 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
     if q_type == "fill":
         accept = [str(a) for a in (accept or []) if str(a).strip()]
         add("填充題有可接受的答案", bool(accept), detail="" if accept else "沒有填可接受的答案")
+        # 填充題的答案要是一個數字或一個詞；一整句（The book is in front of the table）寫法太多，學生寫對也會被判錯
+        long = [x for x in accept if len(x.split()) > 3 or len(re.findall(r"[\u4e00-\u9fff]", x)) > 8]
+        add("填充題的答案是一個詞", not long, detail=f"答案「{long[0]}」是一整句，正確寫法不只一種" if long else "")
+        stem_low = _flat(stem).lower()
+        shown = [x for x in accept if len(_flat(x)) >= 3 and not NUMBER.match(_flat(x)) and _flat(x).lower() in stem_low]
+        add("題目沒有直接寫出答案", not shown, detail=f"題目裡就寫了答案「{shown[0]}」" if shown else "")
         if value is not None and accept:
             wrong = [a for a in accept if (n := number_value(a)) is not None and n != value]
             add("計算題答案正確", not wrong, detail=f"程式算出 {_show(value)}，但答案寫 {'、'.join(wrong)}" if wrong else "")

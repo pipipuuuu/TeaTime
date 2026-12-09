@@ -52,7 +52,9 @@ export async function coordinateQuestions({ subject, focus, material, materialId
         const bad = review.results.filter(r => !r.valid).map(r => r.index);
         onStep?.(`第 ${round} 輪：${bad.length} 題沒通過，退回出題代理重出…`);
         let fresh;
-        try { fresh = (await generateQuestions({ subject, focus, material, avoid })).questions; }
+        // 告訴出題代理上一輪為什麼被退回，不然它常常再犯一樣的錯
+        const feedback = review.results.filter(r => !r.valid).map(r => `「${questions[r.index].q}」：${errorsOf(r).join('；')}`);
+        try { fresh = (await generateQuestions({ subject, focus, material, avoid, feedback })).questions; }
         catch { break; } // 重出失敗就停在這裡，沒過的題目照樣標紅給老師看
         // 新題和留下來的好題一起審查（才查得到「新題和舊題重複」）
         const kept = questions.filter((_, i) => !bad.includes(i));
