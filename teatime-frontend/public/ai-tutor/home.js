@@ -70,8 +70,9 @@
   const endOf = (c) => new Date(c.start.getTime() + c.minutes * 60e3);
   // 已經下課：老師按了「下課」（endedAt），或課表上的下課時間過了
   const isOver = (c, now = new Date()) => !!c.endedAt || endOf(c) <= now;
-  // 線上課當天就能先進教室等；跨過半夜還在上的課也能進
-  const canJoin = (c, now = new Date()) => c.mode === "online" && !isOver(c, now) && (sameDay(c.start, now) || c.start <= now);
+  // 線上課當天就能先進教室等；開課前 1 小時內也可以（例如 00:00 的課，前一天 23:30 老師已經先開教室）；跨過半夜還在上的課也能進
+  const EARLY_JOIN_MS = 60 * 60e3;
+  const canJoin = (c, now = new Date()) => c.mode === "online" && !isOver(c, now) && (sameDay(c.start, now) || c.start - now <= EARLY_JOIN_MS);
   function fmtWhen(d) {
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const diff = Math.round((new Date(d).setHours(0, 0, 0, 0) - today) / 86400e3);
@@ -1107,7 +1108,7 @@
               <div>${esc(c.title)}</div>
               <div class="m">🕒 ${hhmm(c.start)} – ${hhmm(endOf(c))}　${c.mode === "online" ? "💻 線上" : "📍 實體"}</div>
               ${c.mode === "online" ? `<div style="text-align:right">${joinable ? `<button type="button" class="primary" data-join="${c.id}">加入視訊</button>`
-                : isOver(c, now) ? `<span class="m">已經下課了</span>` : `<span class="m">上課當天就可以加入視訊</span>`}</div>` : ""}
+                : isOver(c, now) ? `<span class="m">已經下課了</span>` : `<span class="m">上課當天（或開課前 1 小時內）就可以加入視訊</span>`}</div>` : ""}
             </div></div>`;
         }).join("") : `<div class="hint" style="text-align:center;padding:16px 0">這天沒有課</div>`}
       </div></div>`;
