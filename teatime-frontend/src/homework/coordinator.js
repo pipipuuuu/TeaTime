@@ -15,7 +15,7 @@ import { generateQuestions, repairQuestions } from './ai.js';
 import { checkQuestions } from './prompts.js';
 
 // 只有這些「提醒」也交給出題代理改（其他提醒多半是程式比對的猜測，留給老師看就好，不另外花一次 AI）
-const FIXABLE_WARN = /同一種考法|幾乎一樣|四個選項完全相同|有中文也有英文|題目裡就寫了正確答案|簡體字|外文字/;
+const FIXABLE_WARN = /相反詞|同一種考法|幾乎一樣|四個選項完全相同|有中文也有英文|題目裡就寫了正確答案|簡體字|外文字/;
 
 /** 請 Question Bank MCP 審查一份題目（程式規則＋驗證代理）。回傳 { results:[{index, valid, checks}], passed, failed } */
 export async function reviewQuestions({ subject, materialId, questions, useAgent = true, noFix = [] }) {

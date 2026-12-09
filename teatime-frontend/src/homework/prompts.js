@@ -39,7 +39,8 @@ const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上
   - type："choice" 是選擇題，"fill" 是填充題。
   - q：題目，用繁體中文。英文科例外：題目和選項一律用英文出（例如單字、文法、克漏字、閱讀理解），填充題的 accept 也用英文；只有 title、explain、point 用繁體中文。考單字時，題目和選項要直接寫出教材裡的英文單字（例如 What does "hello" mean? 或 Choose the correct spelling.），不要只用中文描述文法名稱。
   - 選擇題：options 剛好 4 個選項，只有一個正確，answer 是正確選項的編號（0 到 3），accept 給空陣列。
-    4 個選項的組成固定是：1 個正確答案、1 個陷阱選項（看起來很像、學生容易搞混，但依教材明確是錯的）、2 個和題目明顯沒有關係的選項（一看就不對，但語言和形式要和其他選項一樣）。不能有第二個也說得通的選項：例如問字首的意思時，不要同時放「上一代」和「下一代」這種只要理解稍微不同就都可能算對的選項。
+    4 個選項的組成固定是：1 個正確答案、1 個陷阱選項（看起來很像、學生容易搞混，但依教材明確是錯的）、2 個和題目明顯沒有關係的選項（一看就不對，但語言和形式要和其他選項一樣）。不能有第二個也說得通的選項；陷阱選項也不能是正確答案的相反說法（例如正確答案寫 older，陷阱就不能是 younger；正確答案是「上一代」，陷阱就不能是「下一代」），學生會覺得兩個都可能對。
+    正確答案本身要照教材的說法，不能憑印象寫（例如字首、單字的意思，要和教材裡的例子對得上）。
     出完每一題後，把 4 個選項逐一對照教材：只有正確答案符合教材，其他 3 個依教材必須是錯的。有兩個以上符合教材，就改寫選項。
     題目要問得具體，讓答案只有一個；英文考 Yes/No 問句怎麼回答時，題目要先用一句直述句交代情境，不然 Yes 和 No 的回答文法都對，會有兩個正確答案；不要問「主要差異是什麼」「特點是什麼」「有哪些」這種教材裡有好幾個正確答案的問題。錯誤選項不能用教材裡其他正確的說法。
   - 填充題：options 給空陣列，answer 給 -1，accept 列出所有可以算對的寫法（例如 "3"、"x=3"）。答案要是一個數字或一個詞；正確答案有好幾個、或要寫一整句時，不要出填充題。
@@ -184,6 +185,20 @@ const foreignWords = t => [...new Set(String(t || "").match(FOREIGN_WORD) || [])
 const SIMPLIFIED = /[们这个说时为么还没过来对开关见间问题学习应该与数将会让从发经变确实现识读写课练讲试]/;
 // 【System 2】AI 出完題後用程式逐題檢查
 // 「選項空白、沒選答案」是表單本身不完整（學生根本沒辦法作答），sys1 也擋；其他檢查只在 sys2 跑
+// 相反詞：兩個選項把其中一組換掉後一模一樣，就是「只差在相反詞」
+const OPPOSITES = [["older", "younger"], ["elder", "younger"], ["above", "below"], ["before", "after"], ["more", "less"], ["bigger", "smaller"], ["larger", "smaller"],
+  ["taller", "shorter"], ["longer", "shorter"], ["up", "down"], ["increase", "decrease"], ["positive", "negative"], ["higher", "lower"], ["first", "last"],
+  ["上一代", "下一代"], ["上一輩", "下一輩"], ["長輩", "晚輩"], ["增加", "減少"], ["變大", "變小"], ["之前", "之後"]];
+// 單一個中文字（大／小、正／負）太常見，「−3 是正數還是負數」這種題目本來就要兩個都放，所以只列明確的詞
+const normOpt = s => String(s || "").normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+function isMirror(a, b) {
+  const x = normOpt(a), y = normOpt(b);
+  if (!x || x === y) return false;
+  return OPPOSITES.some(([p, q]) => [[p, q], [q, p]].some(([u, v]) => {
+    const re = /^[a-z]+$/.test(u) ? new RegExp(`\\b${u}\\b`, "g") : new RegExp(u, "g");
+    return re.test(x) && x.replace(re, v) === y;
+  }));
+}
 function checkQuestions(qs, SYS2, focus = "") {
   const warns = [], blocks = [];
   if (!SYS2) {
@@ -224,6 +239,13 @@ function checkQuestions(qs, SYS2, focus = "") {
     const [head, topic] = String(q.point || "").split("：");
     if (topic && /^(文法|單字)$/.test(head.trim()) && /理解|閱讀|課文|內容|對話|故事|文章|情節/.test(topic))
       warns.push(`${n}的知識點寫「${q.point}」，但考的是課文內容，不是${head.trim()}。`);
+  });
+  // 選項和正確答案只差在相反詞（older／younger、上一代／下一代）：學生會覺得兩個都可能對，答案本身也常常是 AI 憑印象寫錯的
+  qs.forEach((q, i) => {
+    if (q.type !== "choice" || !(q.answer >= 0 && q.answer < q.options.length)) return;
+    const right = q.options[q.answer];
+    const mirror = q.options.find((o, k) => k !== q.answer && isMirror(right, o));
+    if (mirror) warns.push(`第 ${i + 1} 題的選項「${right}」（正確答案）和「${mirror}」只差在相反詞，學生會覺得兩個都可能對；請換掉陷阱選項，並依教材確認正確答案本身對不對。`);
   });
   // 同一種考法超過 2 題：第 3 題起提醒（換別的考法）。數學計算題格式本來就一樣，不算
   const isMath = q => (String(q.q).match(/\d/g) || []).length >= 2;
