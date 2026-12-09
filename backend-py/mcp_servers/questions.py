@@ -78,6 +78,16 @@ def _answer_letters(answer: Union[str, List[str]]) -> List[str]:
 
 
 NUMBER = re.compile(r"^[-+－＋]?\d+(\.\d+)?$")
+# 「以上皆是」「以上皆非」「都對」這種選項：本來就不是教材裡的詞
+META_OPTION = re.compile(r"^(以上|上述|前述)?(皆|都|均|全)(是|非|對|錯|不是|不對|正確|錯誤|可以|不可以|有|沒有)|^(以上|上述)(選項)?(皆|都|均)|^無法(判斷|得知|確定)")
+BOPOMOFO = re.compile(r"[㄀-ㄯㆠ-ㆿˊˇˋ˙]")
+
+
+def _answer_not_from_text(core: str) -> bool:
+    """答案本來就不會一字不差出現在教材裡：meta 選項、注音、算式或數字、一整句的理解題選項。"""
+    c = re.sub(r"\s", "", core or "")
+    return bool(META_OPTION.search(c) or BOPOMOFO.search(c) or re.search(r"\d|[=+\-×÷*/^√]", c)
+                or len(re.findall(r"[一-鿿]", c)) > 10)
 
 
 def _flat(text: str) -> str:
@@ -360,9 +370,13 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
         missing = [t for t in dict.fromkeys(QUOTED.findall(stem)) if re.sub(r"\s", "", t) not in flat]
         add("題目提到的詞在教材範圍內", not missing,
             detail=f"題目提到「{'」「'.join(missing)}」，但出題範圍裡找不到" if missing else "")
-        lost = [c for c in answer_cores if len(c) >= 2 and not _mentions(_flat(scope_text), c)]
+        # 只對「答案是教材裡的一個詞」的題目有意義（例如單字、人名、名詞）。這些不檢查，以前一律跳警告、老師看了很困惑：
+        #   以上皆是／以上皆非這種選項、注音（課文不會寫注音）、計算題（答案是算出來的）、
+        #   一整句的閱讀理解選項（是 AI 換句話說的，本來就不會一字不差出現在課文）
+        lost = [c for c in answer_cores if len(c) >= 2 and not _answer_not_from_text(c)
+                and not _mentions(_flat(scope_text), c)]
         add("答案在教材範圍內", not lost, "warning",
-            detail=f"答案「{'、'.join(lost)}」在出題範圍裡找不到（計算題可忽略）" if lost else "")
+            detail=f"答案「{'、'.join(lost)}」在教材裡找不到，請確認是不是教材的內容" if lost else "")
 
     return {"valid": not any(c["level"] == "error" for c in checks), "checks": checks}
 

@@ -12,6 +12,8 @@ import requests
 import threading
 from typing import List, Optional, Dict, Any
 
+from services.text_clean import strip_foreign
+
 logger = logging.getLogger(__name__)
 
 MOCK_SINGLE = (
@@ -166,6 +168,7 @@ class AIService:
                 self._cooldown[name] = time.time() + 600  # 10 分鐘內先用備用
                 result, self.last_error = None, str(e)
             if result:
+                result = strip_foreign(result)   # Llama 偶爾在中文裡混進越南文等外文字（「短文 đều 是」），先拿掉
                 if errors:
                     logger.warning("出題改用備用 %s（前面失敗：%s）", name, "；".join(errors))
                 self.last_provider = name

@@ -25,6 +25,47 @@ const pad = (n) => String(n).padStart(2, '0');
 const toLocalInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const fmtMs = (ms) => `${fmtDate(new Date(ms).toISOString())} ${fmtTime(new Date(ms).toISOString())}`;
 const input = 'w-full border border-[#B3B0A6] rounded-lg px-3 py-2 font-sans text-sm focus:outline-none focus:border-[#8299A8] bg-white';
+
+// 系統檢查的結果：「要先改」和「提醒」分開，同一題的放在一起。
+// 以前每一行都寫「系統檢查：第 N 題：…」，一長串很難讀；而且提醒是程式比對，各科出題方式不同，不一定都是錯
+const QNO = /^第\s*(\d+)\s*題(?!和)[：:]?\s*(?:的)?/;
+function groupChecks(list) {
+    const general = [], byQ = new Map();
+    for (const t of list) {
+        const m = String(t).match(QNO);
+        if (!m) { general.push(t); continue; }
+        const n = Number(m[1]);
+        byQ.set(n, [...(byQ.get(n) || []), String(t).slice(m[0].length)]);
+    }
+    return { general, byQ: [...byQ.entries()].sort((a, b) => a[0] - b[0]) };
+}
+function CheckGroup({ title, list, tone }) {
+    if (!list.length) return null;
+    const { general, byQ } = groupChecks(list);
+    return (
+        <div className="space-y-1">
+            <div className={`font-medium ${tone}`}>{title}</div>
+            <ul className="space-y-1">
+                {general.map((t, k) => <li key={'g' + k} className="leading-relaxed">・{t}</li>)}
+                {byQ.map(([n, items]) => (
+                    <li key={n} className="flex gap-2 leading-relaxed">
+                        <span className="flex-shrink-0 rounded bg-white/70 px-1.5 font-medium text-[#5D5963]">第 {n} 題</span>
+                        <span>{items.map(t => t.replace(/[。.]$/, '')).join('；')}</span>
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+}
+function CheckList({ blocks, warns }) {
+    return (
+        <div className="rounded-lg bg-[#E5D298]/25 px-3 py-2 text-xs font-sans text-[#9A6B2F] space-y-2">
+            <div className="flex items-center gap-1 text-[#8299A8]"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />系統檢查（程式自動比對）</div>
+            <CheckGroup title="要先改好才能發布" list={blocks} tone="text-[#BA8781]" />
+            <CheckGroup title={blocks.length ? '其他提醒（看過覺得沒問題可以不用改）' : '提醒（看過覺得沒問題可以不用改，直接發布）'} list={warns} tone="text-[#9A6B2F]" />
+        </div>
+    );
+}
 const emptyQuestion = () => ({ type: 'choice', q: '', options: ['', '', '', ''], answer: -1, accept: [], explain: '', point: '' });
 
 function Section({ n, title, done, children, hint }) {
@@ -395,9 +436,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                             </div>
                         )}
                         {[...checks.blocks, ...checks.warns].length > 0 && (
-                            <div className="rounded-lg bg-[#E5D298]/25 px-3 py-2 text-xs font-sans text-[#9A6B2F] space-y-0.5">
-                                {[...checks.blocks, ...checks.warns].map((t, k) => <div key={k} className="flex gap-1"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />系統檢查：{t}</div>)}
-                            </div>
+                            <CheckList blocks={checks.blocks} warns={checks.warns} />
                         )}
                     </div>
                 )}
@@ -583,9 +622,7 @@ export function HomeworkEdit({ student, assignment, onSaved, onCancel }) {
                 <div className="space-y-3">
                     {qs.map((q, i) => <QuestionEditor key={i} q={q} i={i} onChange={p => setQ(i, p)} onDelete={() => removeQ(i)} />)}
                     {[...checks.blocks, ...checks.warns].length > 0 && (
-                        <div className="rounded-lg bg-[#E5D298]/25 px-3 py-2 text-xs font-sans text-[#9A6B2F] space-y-0.5">
-                            {[...checks.blocks, ...checks.warns].map((t, k) => <div key={k} className="flex gap-1"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />系統檢查：{t}</div>)}
-                        </div>
+                        <CheckList blocks={checks.blocks} warns={checks.warns} />
                     )}
                 </div>
             </Section>

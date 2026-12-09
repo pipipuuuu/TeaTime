@@ -243,6 +243,16 @@ summary { cursor: pointer; font-weight: 700; }
 .msg.tutor { background: #fff; border: 1.5px solid var(--line); border-top-left-radius: 4px; }
 .msg.student { background: #c9e8b8; border-top-right-radius: 4px; }
 .msg.live { opacity: .6; font-style: italic; }
+/* 星星助教比較長的訊息：分段、題目和選項放進框裡、最後的問題標出來（richTutor） */
+.msg.rich { white-space: normal; display: grid; gap: 8px; padding: 10px 14px; }
+.msg.rich p { margin: 0; }
+.msg .qcard { background: var(--soft); border-radius: 12px; padding: 9px 11px; display: grid; gap: 6px; }
+.msg .qcard .qno { font: 900 12px var(--font-round); color: var(--blue); }
+.msg .qcard .stem { font-weight: 700; }
+.msg .opts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.msg .opts li { display: flex; gap: 8px; align-items: baseline; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px; }
+.msg .opts b { color: var(--blue); font-family: var(--font-round); flex: none; }
+.msg .ask { font-weight: 700; background: #fff6dd; border-left: 3px solid #f0d48a; border-radius: 8px; padding: 6px 10px; }
 .composer { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: end; }
 .composer textarea { min-height: 42px; max-height: 120px; resize: none; }
 .micbox { display: flex; gap: 6px; align-items: end; }
@@ -601,6 +611,7 @@ const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上
 - 教材只讀得到標題、旁欄或練習題，讀不到教學重點那一段的課文本文時，也算找不到，不能自己補上教材沒寫的內容。
 - 找不到對應（例如教學重點是第一章，教材卻是第二章的內容；或教學重點提到的觀念，教材完全沒有講）：mismatch 填 true，mismatchReason 用一兩句繁體中文告訴老師哪裡對不上（找不到的詞要寫出來），title 給空字串，questions 給空陣列，不要出題。
 - 對應得到：mismatch 填 false，mismatchReason 給空字串，照下面的說明出題。
+- 教學重點是老師上課時隨手記的，可能夾雜交代事項（例如交代作業、發通知書、下次考試、帶簽名回來）。那些不是教學內容：不用出題，也不算找不到。
 
 請填：
 - title：這份作業的名稱，簡短，例如「一元一次方程式 課後練習」。
@@ -1017,7 +1028,7 @@ function findLeaks(text, questions, ids, declareOnly = false) {
 }
 function cleanSpoken(text) {
   // a run of underscores is a fill-in blank, so keep it visible as ＿＿ instead of deleting it
-  return str(text).replace(/_{2,}/g, "＿＿").replace(/[*_#`>]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/^(星星助教|助教|Apple|Tutor)\s*[:：]\s*/i, "").replace(/[ \t]+/g, " ").trim();
+  return stripForeign(str(text)).replace(/_{2,}/g, "＿＿").replace(/[*_#`>]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/^(星星助教|助教|Apple|Tutor)\s*[:：]\s*/i, "").replace(/[ \t]+/g, " ").trim();
 }
 
 /* ---------- grading (by code in sys2; by the model in sys1) ---------- */
@@ -1757,9 +1768,87 @@ function makeComposer(foot, { lang, onSend }) {
   });
   return c;
 }
+// AI（Llama）偶爾在中文裡混進越南文、俄文、韓文等外文字（例如「這兩篇短文 đều 是…」）：顯示和念出來之前先拿掉。
+// 和後端 services/text_clean.py 同一條規則；一般英文（英文科）不受影響。夾在中文中間的連空白一起拿掉
+const FOREIGN_RE = /[ \t]*(?:[A-Za-zÀ-ɏḀ-ỿ̀-ͯ]*[ăâđêôơưĂÂĐÊÔƠƯẠ-ỹ̀-̣̃̉][A-Za-zÀ-ɏḀ-ỿ̀-ͯ]*|[Ѐ-ӿ]+|[฀-๿]+|[가-힯ᄀ-ᇿ]+|[぀-ヺ]+)[ \t]*/g;
+function stripForeign(text) {
+  return String(text ?? "").replace(FOREIGN_RE, (w, at, all) => {
+    const before = all[at - 1] || "", after = all[at + w.length] || "";
+    return !before || !after || /[一-鿿，。、；：！？「」（）]/.test(before + after) ? "" : " ";
+  });
+}
+
+// 星星助教的訊息排版：以前整段字擠在一起，學生不想看。
+//   1. 分成兩三句一段；2. 選擇題的題目和四個選項放進一個框，選項一行一個；3. 最後要學生回答的那個問題標出來
+const sentencesOf = t => String(t).match(/[^。！!？?\n]+[。！!？?」』）)]*|\n/g) || [];
+function paragraphs(text) {
+  const out = [];
+  let cur = "";
+  for (const s of sentencesOf(text)) {
+    if (s === "\n") { if (cur.trim()) out.push(cur.trim()); cur = ""; continue; }
+    cur += s;
+    if (cur.length >= 40) { out.push(cur.trim()); cur = ""; }
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+function richTutor(m, raw) {
+  const t = stripForeign(raw).trim();
+  if (t.length < 50) return;                       // 短短一兩句：照原樣
+  // 找依序出現的 A. B. C. D.（前面要是空白或標點，才不會把英文單字裡的字母當成選項）
+  const marks = [...t.matchAll(/(^|[\s：:？?。；;，,、])[(（]?([A-D])[.．、)）]\s*/g)];
+  const ai = marks.findIndex((x, i) => x[2] === "A" && marks[i + 1]?.[2] === "B" && marks[i + 2]?.[2] === "C" && marks[i + 3]?.[2] === "D");
+  let head = t, opts = null, tail = "";
+  if (ai >= 0) {
+    const seq = marks.slice(ai, ai + 4);
+    const trimOpt = s => s.replace(/^[\s]+|[\s；;，,、。]+$/g, "");
+    head = t.slice(0, seq[0].index + seq[0][1].length).trim();
+    opts = seq.slice(0, 3).map((x, k) => trimOpt(t.slice(x.index + x[0].length, seq[k + 1].index)));
+    const rest = t.slice(seq[3].index + seq[3][0].length), end = rest.search(/[。！!？?\n]/);
+    opts.push(trimOpt(end >= 0 ? rest.slice(0, end) : rest));
+    tail = end >= 0 ? rest.slice(end + 1).trim() : "";
+    if (opts.some(o => !o)) { head = t; opts = null; tail = ""; }
+  }
+  const box = [];
+  let stem = "";
+  const headParas = paragraphs(head);
+  if (opts) {
+    // 題目＝選項前面的最後一句（「我們來看第 1 題：……哪一個正確？」從「第 1 題」開始）
+    const ss = sentencesOf(head).filter(s => s !== "\n");
+    stem = (ss.pop() || "").trim();
+    const at = stem.search(/第\s*\d+\s*題/);
+    let lead = ss.join("");
+    // 「現在，我們來看一下第 1 題：…」：前半句留在上面，句子才完整（「現在，我們來看一下第 1 題：」），題目放進框裡
+    if (at > 0) { lead += stem.slice(0, at) + stem.slice(at).match(/^第\s*\d+\s*題/)[0] + "："; stem = stem.slice(at); }
+    box.push(...paragraphs(lead).map(p => el("p", "", p)));
+    const card = el("div", "qcard");
+    card.append(el("div", "stem", stem.replace(/^第\s*\d+\s*題[：:]\s*/, "") || stem));
+    const no = stem.match(/^第\s*\d+\s*題/);
+    if (no) card.prepend(el("div", "qno", no[0]));
+    const ul = el("ul", "opts");
+    opts.forEach((o, k) => { const li = el("li"); li.append(el("b", "", "ABCD"[k]), el("span", "", o)); ul.append(li); });
+    card.append(ul);
+    box.push(card);
+  } else box.push(...headParas.map(p => el("p", "", p)));
+  // 選項後面的話（或沒有選項時最後一段）：最後一句是問題就拆出來，標成要學生回答的問題
+  let rest = opts ? tail : "";
+  if (!opts && box.length) rest = box.pop().textContent;
+  const ss = sentencesOf(rest).filter(s => s !== "\n");
+  const last = (ss[ss.length - 1] || "").trim();
+  const ask = /[？?]$/.test(last) ? last : "";
+  box.push(...paragraphs(ask ? ss.slice(0, -1).join("") : rest).map(p => el("p", "", p)));
+  if (ask) box.push(el("div", "ask", ask));
+  if (box.length < 2) return;
+  m.textContent = "";
+  m.classList.add("rich");
+  m.append(...box);
+}
+
 // 像 LINE：星星助教的訊息在左邊、前面有頭貼；學生的在右邊
 function addMsg(list, role, text) {
-  const m = el("div", "msg " + role, text);
+  const tutor = role.startsWith("tutor");
+  const m = el("div", "msg " + role, tutor ? stripForeign(text) : text);
+  if (role === "tutor") richTutor(m, text);
   const row = el("div", "msg-row " + (role.startsWith("tutor") ? "tutor" : "student"));
   if (role.startsWith("tutor")) {
     const img = el("img", "avatar"); img.src = "star-idle.png"; img.alt = "";

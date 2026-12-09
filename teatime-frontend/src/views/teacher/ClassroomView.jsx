@@ -19,6 +19,7 @@ import { MaterialService } from '../../../services/api.js';
 import { driveReady } from '../../auth/google.js';
 import { ErrorBox, Btn } from './ui.jsx';
 import { createDraftAfterClass, COVERED_MS } from '../../homework/drafts.js';
+import { teachingFocus } from '../../homework/prompts.js';
 import { drawStroke, inPolygon } from '../../classroom/ink.js';
 import { openDoc, canShowAsPages } from '../../classroom/doc.js';
 import PageStage from '../../classroom/PageStage.jsx';
@@ -690,7 +691,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             createDraftAfterClass({
                 studentId, studentName, sessionId: session.id, classId,
                 subject: meta?.subject || profile.data?.student?.subjects?.[0] || '數學',
-                focus, materialId: id, materialTitle: material?.title || meta?.title, materialText: material?.text, pages,
+                // 出題只用教學內容：交代作業、發通知書這種交代事項不算教學重點（學習紀錄還是記完整的）
+                focus: teachingFocus(focus), materialId: id, materialTitle: material?.title || meta?.title, materialText: material?.text, pages,
             });
         } catch (e) { setError(e); }
     });
