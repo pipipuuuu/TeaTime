@@ -18,6 +18,93 @@ import { coreSubject } from '../../subjects.js';
 const TYPES = { choice: '選擇', fill: '填充', manual: '老師批改' };
 const input = 'border border-[#E8E6E1] rounded-md px-2 py-1 text-sm font-sans text-[#5D5963] bg-white focus:outline-none focus:border-[#8299A8]';
 const countItems = (secs) => secs.reduce((n, s) => n + s.items.length, 0);
+const MAX_ITEMS = 300;          // 後端一堂課最多存 300 題
+// 題庫題本（一份 PDF 好幾個單元、幾百題）不要整份塞進答案卡，先讓老師勾這堂課要用的單元
+const isBankLike = (secs) => secs.length > 8 || countItems(secs) > 60;
+
+// 答案卡的狀況：幾題有答案、幾題沒找到答案、幾題要老師批改
+function answerStats(secs) {
+    let withAns = 0, missing = 0, manual = 0;
+    for (const s of secs) for (const i of s.items) {
+        if (i.type === 'manual') manual++;
+        else if (String(i.answer || '').trim()) withAns++;
+        else missing++;
+    }
+    return { withAns, missing, manual };
+}
+function statsText(secs) {
+    const { withAns, missing, manual } = answerStats(secs);
+    const parts = [];
+    if (withAns) parts.push(`${withAns} 題有答案`);
+    if (missing) parts.push(`${missing} 題沒找到答案（請補上，或把那個大題改成「老師批改」）`);
+    if (manual) parts.push(`${manual} 題是老師批改（上課時你按對／錯）`);
+    const tail = !missing && withAns ? '請快速看一下有沒有錯。' : '';
+    return parts.join('，') + '。' + tail;
+}
+
+// 題庫題本：依單元分組，讓老師勾這堂課要用的大題
+function BankPicker({ bank, onPick, onCancel }) {
+    const [picked, setPicked] = useState(() => new Set());
+    const groups = useMemo(() => {
+        const g = [];
+        bank.found.forEach((sec, i) => {
+            const name = sec.unit || '其他';
+            let cur = g[g.length - 1];
+            if (!cur || cur.name !== name) { cur = { name, idx: [] }; g.push(cur); }
+            cur.idx.push(i);
+        });
+        return g;
+    }, [bank.found]);
+    const toggle = (idx, on) => setPicked(prev => { const next = new Set(prev); idx.forEach(i => (on ? next.add(i) : next.delete(i))); return next; });
+    const chosen = [...picked].sort((a, b) => a - b).map(i => bank.found[i]);
+    const total = countItems(chosen);
+    const pagesOf = (idx) => {
+        const a = Math.min(...idx.map(i => bank.found[i].pages?.[0] || 0)), b = Math.max(...idx.map(i => bank.found[i].pages?.[1] || 0));
+        return a ? (a === b ? `第 ${a} 頁` : `第 ${a}–${b} 頁`) : '';
+    };
+    return (
+        <div className="rounded-lg border border-[#8299A8]/50 bg-white p-3 space-y-2">
+            <div className="text-sm font-sans text-[#5D5963]">
+                「{bank.filename}」像是題庫題本：找到 <b>{groups.length}</b> 個單元、{bank.found.length} 個大題、{countItems(bank.found)} 題。
+                勾這堂課要用的，再按「放進答案卡」。
+            </div>
+            <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                {groups.map(g => {
+                    const all = g.idx.every(i => picked.has(i)), some = g.idx.some(i => picked.has(i));
+                    return (
+                        <div key={g.name + g.idx[0]} className="rounded-md border border-[#E8E6E1] bg-[#F9F9F7]">
+                            <label className="flex items-center gap-2 px-2.5 py-1.5 text-sm font-sans font-medium text-[#5D5963] cursor-pointer">
+                                <input type="checkbox" checked={all} ref={el => { if (el) el.indeterminate = some && !all; }} onChange={e => toggle(g.idx, e.target.checked)} />
+                                <span className="flex-1 min-w-0 truncate">{g.name}</span>
+                                <span className="text-xs font-normal text-[#8299A8] flex-shrink-0">{pagesOf(g.idx)}・{g.idx.reduce((n, i) => n + bank.found[i].items.length, 0)} 題</span>
+                            </label>
+                            <div className="px-2.5 pb-1.5 pl-8 grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
+                                {g.idx.map(i => {
+                                    const sec = bank.found[i], st = answerStats([sec]);
+                                    return (
+                                        <label key={i} className="flex items-center gap-1.5 text-xs font-sans text-[#5D5963] cursor-pointer min-w-0">
+                                            <input type="checkbox" checked={picked.has(i)} onChange={e => toggle([i], e.target.checked)} />
+                                            <span className="truncate">{sec.name.replace(`${g.name}・`, '') || sec.name}</span>
+                                            <span className="text-[#B3B0A6] flex-shrink-0">{sec.items.length} 題・{TYPES[sec.items[0]?.type] || ''}{st.missing ? `・${st.missing} 題缺答案` : ''}</span>
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+                <span className={`text-xs font-sans ${total > MAX_ITEMS ? 'text-[#BA8781]' : 'text-[#8299A8]'}`}>
+                    已勾 {chosen.length} 個大題、{total} 題{total > MAX_ITEMS ? `（一堂課最多 ${MAX_ITEMS} 題，請少勾一些）` : ''}
+                </span>
+                <span className="flex-1" />
+                <Btn variant="ghost" className="!py-1 text-xs" onClick={onCancel}>不用了</Btn>
+                <Btn className="!py-1 text-xs" disabled={!chosen.length || total > MAX_ITEMS} onClick={() => onPick(chosen)}>放進答案卡</Btn>
+            </div>
+        </div>
+    );
+}
 
 // 讀教材檔案的文字（PDF 才有）
 async function readTextPages(material) {
@@ -36,7 +123,7 @@ function MaterialPick({ icon: Icon, label, hint, value, onChange, options, onUpl
         if (!file) return;
         if (!canShowAsPages(file.type, file.name)) { setErr(new Error('請選 PDF 或圖片檔')); return; }
         setBusy(true); setErr(null);
-        try { const m = await MaterialService.uploadMaterial(file, subject || '', '', 'exam'); onUploaded(m); onChange(m.id); }
+        try { const m = await MaterialService.uploadMaterial(file, subject || '', '', 'exam'); onUploaded(m); onChange(m.id, m); }
         catch (e) { setErr(e); } finally { setBusy(false); }
     };
     return (
@@ -93,7 +180,7 @@ function PointsEditor({ points, onChange }) {
 function ItemCell({ it, onChange, onDelete }) {
     return (
         <div className="flex items-center gap-1 rounded-md border border-[#E8E6E1] bg-white pl-1.5 pr-1 py-1">
-            <span className="text-xs font-mono text-[#8299A8] w-6 text-right flex-shrink-0">{it.n}.</span>
+            <span className="text-xs font-mono text-[#8299A8] min-w-[1.5rem] text-right flex-shrink-0">{it.n}.</span>
             {it.type === 'choice' ? (
                 <span className="flex gap-0.5">
                     {'ABCDE'.split('').map(L => (
@@ -115,20 +202,20 @@ function SectionEditor({ sec, onChange, onDelete }) {
     const type = sec.items[0]?.type || 'choice';
     const missing = sec.items.filter(i => i.type !== 'manual' && !String(i.answer).trim()).length;
     const addOne = () => {
-        const n = String((Math.max(0, ...sec.items.map(i => Number(i.n) || 0)) || 0) + 1);
+        // 題號可能是「3(2)」（題組的小題），用前面的數字算
+        const n = String(Math.max(0, ...sec.items.map(i => parseInt(i.n, 10) || 0)) + 1);
         setItems([...sec.items, { n, type, answer: '', pos: null }]);
     };
     return (
         <div className="rounded-lg border border-[#E8E6E1] bg-[#F9F9F7] p-3 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-                <input className={`${input} w-40 font-medium`} value={sec.name} onChange={e => onChange({ ...sec, name: e.target.value })} />
+                <input className={`${input} flex-1 min-w-[12rem] max-w-sm font-medium`} title={sec.name} aria-label="大題名稱" value={sec.name} onChange={e => onChange({ ...sec, name: e.target.value })} />
                 <select className={input} value={type} title="這一大題的題型"
                     onChange={e => setItems(sec.items.map(i => ({ ...i, type: e.target.value, answer: e.target.value === 'choice' && !/^[A-E]$/.test(i.answer) ? '' : i.answer })))}>
                     {Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>
                 <span className="text-xs font-sans text-[#8299A8]">{sec.items.length} 題{missing ? `・${missing} 題還沒有答案` : ''}</span>
-                <span className="flex-1" />
-                <button type="button" onClick={addOne} className="inline-flex items-center gap-1 text-xs font-sans text-[#8299A8] hover:text-[#5D5963]"><Plus className="w-3.5 h-3.5" />加一題</button>
+                <button type="button" onClick={addOne} className="ml-auto inline-flex items-center gap-1 text-xs font-sans text-[#8299A8] hover:text-[#5D5963]"><Plus className="w-3.5 h-3.5" />加一題</button>
                 <button type="button" onClick={onDelete} className="inline-flex items-center gap-1 text-xs font-sans text-[#B3B0A6] hover:text-[#BA8781]"><Trash2 className="w-3.5 h-3.5" />刪掉這大題</button>
             </div>
             {type === 'manual' && <div className="text-xs font-sans text-[#8299A8]">學生寫的答案會傳給你，上課時你按「對／錯」。</div>}
@@ -156,6 +243,7 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
     const [range, setRange] = useState({ from: 1, to: '' });
     const [detecting, setDetecting] = useState(false);
     const [detectMsg, setDetectMsg] = useState(null);
+    const [bank, setBank] = useState(null);       // 題庫題本：{ filename, srcId, found }，等老師勾單元
     const [saving, setSaving] = useState(false);
     const [err, setErr] = useState(null);
     const [newSec, setNewSec] = useState({ name: '', count: 10, type: 'choice' });
@@ -183,11 +271,12 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
         && (m.hasFile || m.source === 'drive' || m.answerKey?.length)) || m.id === examId || m.id === keyId);
 
     // 自動找題目：有詳解版就讀詳解版（答案在上面），沒有就讀考卷（只找得到題號）
-    const detect = async (srcId = keyId || examId, { auto = false } = {}) => {
-        const m = byId[srcId];
+    //   material：剛上傳的檔案還沒進 materials（state 下一次才更新），直接把它傳進來
+    const detect = async (srcId = keyId || examId, { auto = false, material = null } = {}) => {
+        const m = material || byId[srcId];
         if (!m) { if (!auto) setDetectMsg({ bad: true, text: '先選考卷或詳解版' }); return; }
         if (!auto && sections.length && !window.confirm('自動找題目會換掉現在的答案卡，確定嗎？')) return;
-        setDetecting(true); setDetectMsg(null);
+        setDetecting(true); setDetectMsg(null); setBank(null);
         try {
             const pages = await readTextPages(m);
             if (!pages.some(p => p.segs.length)) {
@@ -196,31 +285,37 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
             }
             const from = Math.max(1, Number(range.from) || 1), to = Math.min(pages.length, Number(range.to) || pages.length);
             const found = detectAnswerCard(pages, { from, to });
-            if (!found.length) { setDetectMsg({ bad: true, text: `第 ${from}–${to} 頁沒找到「1.」「2.」這樣的題號，請自己新增大題。` }); return; }
+            if (!found.length) {
+                setDetectMsg({ bad: true, text: `第 ${from}–${to} 頁沒找到「1.」「2.」這樣的題號。如果題號在別頁，請改「只看第幾頁到第幾頁」再找一次；不然請用下面「自己新增一個大題」建答案卡。` });
+                return;
+            }
+            // 題庫題本：幾百題、好幾個單元，先讓老師勾要用的（整份放進去會超過一堂課 300 題的上限，也太多了）
+            if (isBankLike(found)) {
+                setBank({ filename: m.filename, srcId, found });
+                return;
+            }
             setSections(found);
             setPosId(srcId);
-            const n = countItems(found), noAns = found.reduce((k, s) => k + s.items.filter(i => i.type !== 'manual' && !i.answer).length, 0);
             setDetectMsg({
-                text: `從「${m.filename}」第 ${from}–${to} 頁找到 ${found.length} 個大題、${n} 題。` +
-                    (noAns ? `有 ${noAns} 題沒找到答案，請補上或改成「老師批改」。` : '答案都找到了，請快速看一下有沒有錯。') +
-                    (pages.length > 3 && to - from + 1 === pages.length ? `（這份有 ${pages.length} 頁，如果是好幾課的卷子印在一起，請填頁數範圍再找一次）` : ''),
+                text: `從「${m.filename}」第 ${from}–${to} 頁找到 ${found.length} 個大題、${countItems(found)} 題：${statsText(found)}` +
+                    (pages.length > 3 && to - from + 1 === pages.length ? `（這份有 ${pages.length} 頁，如果是好幾課的卷子印在一起，可以填頁數範圍再找一次）` : ''),
             });
         } catch (e) { setDetectMsg({ bad: true, text: `讀不到這份檔案的文字：${e.message}。可以用下面「新增大題」自己建答案卡。` }); }
         finally { setDetecting(false); }
     };
     // 答案卡還沒東西、或只有題號沒有答案（例如先選了考卷）時，選好教材就直接幫忙找，不用再按一次
     const noAnswersYet = !sections.length || sections.every(s => s.items.every(i => !String(i.answer || '').trim()));
-    const pickExam = (id) => {
+    const pickExam = (id, uploaded = null) => {
         setExamId(id);
-        const m = id && byId[id];
+        const m = id && (uploaded || byId[id]);
         if (m?.answerKey?.length && noAnswersYet) { // 題庫存的考卷：答案已經有了，直接帶入
             setSections(JSON.parse(JSON.stringify(m.answerKey))); setPosId(null);
             setDetectMsg({ text: `「${m.filename}」是從題庫存的，${countItems(m.answerKey)} 題的答案已經帶入。` });
             return;
         }
-        if (id && !keyId && noAnswersYet) detect(id, { auto: true });
+        if (id && !keyId && noAnswersYet) detect(id, { auto: true, material: m });
     };
-    const pickKey = (id) => { setKeyId(id); if (id && noAnswersYet) detect(id, { auto: true }); };
+    const pickKey = (id, uploaded = null) => { setKeyId(id); if (id && noAnswersYet) detect(id, { auto: true, material: uploaded }); };
 
     const addSection = () => {
         const count = Math.max(1, Math.min(100, Number(newSec.count) || 1));
@@ -242,6 +337,14 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
             onClose();
         } catch (e) { setErr(e); } finally { setSaving(false); }
     };
+
+    const pickFromBank = (chosen) => {
+        setSections(JSON.parse(JSON.stringify(chosen)));
+        setPosId(bank.srcId);
+        setDetectMsg({ text: `從「${bank.filename}」放進 ${chosen.length} 個大題、${countItems(chosen)} 題：${statsText(chosen)}` });
+        setBank(null);
+    };
+    const total = countItems(sections);
 
     const results = loaded?.results;
     return (
@@ -279,6 +382,7 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
                             <div className="text-xs font-sans text-[#B3B0A6]">教材庫還沒有{subj || '這一科'}的考卷：按「上傳」，或到「個人題庫」把出好的題目按「存成考卷」。</div>
                         )}
                         {detectMsg && <div className={`text-sm font-sans ${detectMsg.bad ? 'text-[#BA8781]' : 'text-[#5D5963]'}`}>{detectMsg.text}</div>}
+                        {bank && <BankPicker bank={bank} onPick={pickFromBank} onCancel={() => setBank(null)} />}
                         </section>
 
                         {/* 答案卡（隨堂練習用）：選了考卷才出現 */}
@@ -300,8 +404,14 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
                         <div className="space-y-3">
                             <div className="flex items-center gap-2">
                                 <span className="font-medium text-[#5D5963]">隨堂練習的答案卡</span>
-                                <span className="text-xs font-sans text-[#8299A8]">{sections.length} 個大題、{countItems(sections)} 題</span>
+                                <span className={`text-xs font-sans ${total > MAX_ITEMS ? 'text-[#BA8781]' : 'text-[#8299A8]'}`}>
+                                    {sections.length} 個大題、{total} 題{total > MAX_ITEMS ? `（一堂課最多 ${MAX_ITEMS} 題，請刪掉一些大題才能儲存）` : ''}
+                                </span>
                                 <span className="flex-1" />
+                                {sections.length > 1 && (
+                                    <button type="button" className="text-xs font-sans text-[#B3B0A6] hover:text-[#BA8781]"
+                                        onClick={() => { if (window.confirm('清空整張答案卡？')) setSections([]); }}>清空</button>
+                                )}
                                 <label className="flex items-center gap-1.5 text-xs font-sans text-[#8299A8]">練習名稱
                                     <input className={`${input} w-48`} placeholder="例如：第 3 章隨堂練習" value={title} onChange={e => setTitle(e.target.value)} />
                                 </label>
@@ -345,7 +455,7 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
                     <ToolBadge server="calendar" tool="save_class_prep" />
                     <span className="flex-1"><ErrorBox error={err} /></span>
                     <Btn variant="ghost" onClick={onClose}>取消</Btn>
-                    <Btn onClick={save} disabled={saving || !loaded}>{saving ? '儲存中…' : '儲存備課'}</Btn>
+                    <Btn onClick={save} disabled={saving || !loaded || total > MAX_ITEMS}>{saving ? '儲存中…' : '儲存備課'}</Btn>
                 </div>
             </div>
         </div>

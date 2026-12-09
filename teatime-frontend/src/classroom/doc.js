@@ -48,7 +48,7 @@ export async function openDoc(blob, mime = blob.type, name = '') {
                 const out = [];
                 for (let i = 1; i <= pdf.numPages; i++) {
                     const tc = await (await pdf.getPage(i)).getTextContent();
-                    out.push({ ...sizes[i - 1], segs: segmentsFromItems(tc.items, sizes[i - 1].h) });
+                    out.push({ ...sizes[i - 1], segs: segmentsFromItems(tc.items, sizes[i - 1].h, sizes[i - 1].w) });
                 }
                 return out;
             },
