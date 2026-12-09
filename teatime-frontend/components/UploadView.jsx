@@ -182,6 +182,36 @@ function ThemedSelect({ value, options, onChange }) {
 }
 
 // ── #14 瀏覽器通知 ────────────────────────────────────────────────────────
+// 上傳的 PDF／圖片（或從教材庫選的）直接顯示原始檔，和教材庫一樣用瀏覽器內建的 PDF 檢視器：
+// 讀到的文字常常不完整（圖、表格、注音讀不到），老師看原檔才知道 AI 拿到的是什麼教材
+function SourcePreview({ src }) {
+    const [state, setState] = useState({ loading: true });
+    useEffect(() => {
+        let alive = true, url = null;
+        (src.kind === 'file'
+            ? Promise.resolve({ blob: src.file, mimeType: src.file.type, filename: src.file.name })
+            : MaterialService.getMaterialFile(src.id, src.meta))
+            .then(f => {
+                if (!alive) return;
+                if (!f) return setState({ none: true });
+                url = URL.createObjectURL(f.blob);
+                setState({ url, name: f.filename, image: (f.mimeType || '').startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(f.filename || '') });
+            })
+            .catch(e => alive && setState({ error: friendlyError(e) }));
+        return () => { alive = false; if (url) URL.revokeObjectURL(url); };
+    }, [src]);
+
+    if (state.loading) return <div className="flex items-center gap-2 text-xs text-[#B3B0A6] py-6 justify-center"><Loader className="w-4 h-4 animate-spin" />讀取原始檔…</div>;
+    if (!state.url) return <p className="text-[11px] text-[#B3B0A6] font-sans mb-2">{state.error || '這份教材沒有原始檔可以顯示，下面是讀到的文字。'}</p>;
+    return (
+        <div className="rounded-lg overflow-hidden border border-[#E8E6E1] bg-[#F4F4F1] mb-3">
+            {state.image
+                ? <img src={state.url} alt={state.name || '上傳的圖片'} className="w-full max-h-[60vh] object-contain" />
+                : <iframe title={`預覽：${state.name || 'PDF'}`} src={state.url} className="w-full h-[60vh] border-0" />}
+        </div>
+    );
+}
+
 function requestNotificationPermission() {
     if (!('Notification' in window)) return;
     if (Notification.permission === 'default') Notification.requestPermission();
@@ -212,11 +242,12 @@ export default function UploadView({ setCurrentView }) {
     const figDocRef  = useRef(null);   // { doc, key }：打開的文件、檔案內容的 SHA-256（後端用來記哪份教材看過了）
     const figPageRef = useRef(new Map());   // 畫好的頁（頁碼 → canvas），看圖和裁圖共用
     const [figAvail, setFigAvail] = useState(false);   // 目前教材有 PDF／圖片可以讀
+    const [figSrc, setFigSrc]     = useState(null);    // 同 figSrcRef，給畫面顯示原檔用
     const [figOn, setFigOn]       = useState(false);
     const [figNote, setFigNote]   = useState('');      // 出完題告訴老師讀圖的結果（找不到圖、這次沒辦法讀圖…）
     const [planPoints, setPlanPoints] = useState([]);  // 這份考卷對到的 108 課綱學習內容（出完題顯示）
     const setFigSource = (src) => {
-        figSrcRef.current = src; figDocRef.current?.doc?.close?.(); figDocRef.current = null;
+        figSrcRef.current = src; setFigSrc(src); figDocRef.current?.doc?.close?.(); figDocRef.current = null;
         figPageRef.current = new Map();
         setFigAvail(!!src); setFigOn(false);
     };
@@ -335,7 +366,6 @@ export default function UploadView({ setCurrentView }) {
     const [examplesUsed, setExamplesUsed] = useState(0);
     const [lastUnits, setLastUnits] = useState([]);
     const unitMode = units.length > 0;
-    const [imagePreview, setImagePreview] = useState(null); // base64 preview URL
 
     const [status, setStatus]               = useState('idle');
     const [scanResult, setScanResult]       = useState('');
@@ -525,11 +555,6 @@ export default function UploadView({ setCurrentView }) {
             setError('請上傳圖片格式（JPG / PNG / WEBP）');
             return;
         }
-        // 顯示預覽
-        const reader = new FileReader();
-        reader.onload = ev => setImagePreview(ev.target.result);
-        reader.readAsDataURL(file);
-
         setStatus('uploading');
         setError('');
         try {
@@ -542,7 +567,6 @@ export default function UploadView({ setCurrentView }) {
         } catch (err) {
             setError(friendlyError(err, '圖片分析失敗，請稍後再試。'));
             setStatus('error');
-            setImagePreview(null);
         }
     };
 
@@ -741,7 +765,6 @@ export default function UploadView({ setCurrentView }) {
         setUnits([]);
         setScanResult('');
         setFigSource(null);
-        setImagePreview(null);
         setDirectText('');
         setError('');
         setFormData(prev => ({ ...prev, materialRange: '' }));
@@ -892,25 +915,28 @@ export default function UploadView({ setCurrentView }) {
                         <div className="flex items-center justify-between mb-2">
                             <h3 className="font-bold text-[#5D5963] text-sm uppercase tracking-wider font-sans flex items-center gap-2">
                                 <FileText className="w-4 h-4 text-[#8299A8]" />
-                                {inputMode === 'image' ? '圖片識別結果' : inputMode === 'text' ? '輸入的教材內容' : 'SCAN 分析結果'}
+                                {figSrc ? '教材原檔' : inputMode === 'text' ? '輸入的教材內容' : '讀到的教材內容'}
                             </h3>
                             <button
                                 onClick={() => setShowScanFull(!showScanFull)}
                                 className="text-xs text-[#8299A8] font-sans flex items-center gap-1 hover:text-[#5D5963]"
                             >
                                 {showScanFull
-                                    ? <><ChevronUp   className="w-3.5 h-3.5" />收起</>
-                                    : <><ChevronDown className="w-3.5 h-3.5" />展開全文</>
+                                    ? <><ChevronUp   className="w-3.5 h-3.5" />{figSrc ? '收起文字' : '收起'}</>
+                                    : <><ChevronDown className="w-3.5 h-3.5" />{figSrc ? '看讀到的文字' : '展開全文'}</>
                                 }
                             </button>
                         </div>
-                        {imagePreview && inputMode === 'image' && (
-                            <img src={imagePreview} alt="上傳圖片"
-                                className="w-full max-h-40 object-contain rounded-lg mb-3 border border-[#E8E6E1]" />
+                        {/* PDF、圖片：顯示原檔（和教材庫一樣）；讀到的文字收在按鈕裡。Word、文字檔沒有版面可看，照舊顯示文字 */}
+                        {figSrc && <SourcePreview src={figSrc} />}
+                        {(!figSrc || showScanFull) && (
+                            <>
+                                {figSrc && <p className="text-[11px] text-[#B3B0A6] font-sans mb-1">AI 出題時讀的是這些文字（圖、表格、注音可能讀不完整）：</p>}
+                                <p className={`text-[#8299A8] font-sans text-sm leading-relaxed whitespace-pre-line ${showScanFull ? 'max-h-[50vh] overflow-y-auto' : 'line-clamp-4'}`}>
+                                    {scanResult.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').replace(/ {2,}/g, ' ').trim()}
+                                </p>
+                            </>
                         )}
-                        <p className={`text-[#8299A8] font-sans text-sm leading-relaxed ${showScanFull ? '' : 'line-clamp-4'}`}>
-                            {scanResult.replace(/[\n\r]+/g, ' ').replace(/ {2,}/g, ' ').trim()}
-                        </p>
                     </div>
                 )}
 
