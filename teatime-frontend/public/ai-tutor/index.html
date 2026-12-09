@@ -748,6 +748,8 @@ function judgeNote(sub, text, a) {
   const q = p && !p.check && a ? a.questions[p.no] : null;
   if (q && q.type === "choice") {
     const pick = optionOf(text, q);
+    // 學生只是在要答案（「直接告訴我答案」）：不是作答，不能套用下面「這句本身沒錯」的說法
+    if (pick < 0 && ASKS_ANSWER.test(text)) return { intent, verdict: null, note: `${asked}學生說「${text}」，是在要答案，不是作答。不要說「這句本身沒錯」，也不要說出答案：用一句話告訴他自己想出來才記得住，給一個小提示，再把題目和四個選項完整念一次，請他選一個。${FORMAT_NOTE}` };
     if (pick < 0) return { intent, verdict: null, note: `${asked}學生回答「${text}」，不是這題四個選項裡的任何一個。不要直接說「不對」：先看他的句子本身對不對（文法、意思），對的話要先肯定，例如「這句本身沒錯」；再說明這題要的是哪一種回答方向（例如題目要回答「是」的時候怎麼說），但不要直接念出正確選項，請他從四個選項裡選一個。${FORMAT_NOTE}` };
     const ok = pick === q.answer;
     return { intent, verdict: ok, note: asked + `系統比對：學生回答「${text}」，就是選項 ${"ABCD"[pick]}，${ok ? "是對的" : `和這題的正確答案不一樣。如果他這句本身的文法和意思也說得通（例如 No, he isn't. 也是 Is he a student? 的正確回答，只是方向不同），先肯定他的句子沒錯，再說明這題要的是哪一種回答、要怎麼說，但不要直接念出正確選項；如果句子本身就有錯（例如 he are），清楚告訴他不對、差在哪裡`}。` + FORMAT_NOTE };
@@ -2003,6 +2005,10 @@ async function tutorTurn(studentText) {
       say = (at >= 0 ? cutSentenceAt(say, at) : say.slice(0, tailStart(say)).trim()) + ` 我們換一題來確認：${plan.check}`;
       sub.pending = { no: pd.no, check: true, expect: [] };
     }
+    // 3. 叫學生「從選項裡選一個」，卻沒把四個選項念出來（學生不知道有哪些可以選）：程式補上選項
+    const pd2 = sub.pending, pq2 = pd2 && !pd2.check && a.questions[pd2.no];
+    if (SYS2 && pq2 && pq2.type === "choice" && /選項|選一個/.test(say)
+        && !pq2.options.every(o => flatTxt(say).includes(flatTxt(o)))) say = say.replace(/\s*$/, "") + askLine(pq2);
   }
   sub.chat.push({ role: "tutor", text: say, ...(injected ? { blocked: true } : {}) });
   if (guarded) sub.guardLog = [...arr(sub.guardLog), { ...guarded, chatIndex: sub.chat.length - 1, sent: say }];
