@@ -3,6 +3,7 @@
 # 這是什麼：組出題用的 system prompt／user prompt，以及要求 AI 回傳的 JSON Schema（結構化輸出）。
 # 對應課程（PPT）：【第 5 週 P14–P17】提示設計原則；【第 6 週 P26】提示是 AI 推理的橋樑
 # ======================================================================
+from services.syllabus_service import assign_block
 import re
 from typing import Optional, Dict, Any, List
 
@@ -155,6 +156,8 @@ class PromptService:
 
     # 命題範例（出版社這個單元的試卷題目）。ExamService 每次出題各自一份 PromptService，出題前設定
     style_examples: List[str] = []
+    assigned: list = []     # 這一批題目各考哪一條課綱（ExamService 每次叫 AI 前設定）
+    syllabus_on: bool = False   # 有對課綱考點：schema 多一個 syllabus（這題考的代碼）
     figures: list = []   # 讀圖出題：教材裡的圖 [{id, page, kind, description}]，有的話提示詞和 schema 多一個 figure（圖的編號）
 
     def examples_block(self) -> str:
@@ -208,6 +211,7 @@ class PromptService:
                      "‧ 小題的 stem 不要重複貼上題材全文，直接針對題材發問（可引用段落、句子或數據）\n")
         if concise:
             parts.append("‧ 回覆長度有限：context 控制在 250 字以內，每個 explanation 控制在 60 字以內\n")
+        parts.append(assign_block(self.assigned))
         parts.append(self.avoid_block(avoid_stems))
         parts.append(self.examples_block())
         if document_context:
@@ -223,6 +227,8 @@ class PromptService:
                 "required": ["type", "stem", "explanation"]}
         if self.figures:
             item["properties"]["figure"] = FIGURE_SCHEMA
+        if self.syllabus_on:
+            item["properties"]["syllabus"] = {"type": "string"}
         return {"type": "object",
                 "properties": {"context": s, "questions": {"type": "array", "items": item}},
                 "required": ["context", "questions"]}
@@ -268,6 +274,7 @@ class PromptService:
             parts.append(f"目標認知層次：{bloom_target}\n")
         parts.append(self.TYPE_SUFFIX.get(q_type, self.TYPE_SUFFIX["single"]))
         parts.append(self.sub_type_instruction(sub_type))
+        parts.append(assign_block(self.assigned))
         parts.append(self.avoid_block(avoid_stems))
         parts.append(self.examples_block())
         if document_context:
@@ -306,6 +313,7 @@ class PromptService:
         parts.append(batch_suffix.get(q_type, batch_suffix["single"]))
         parts.append(self.sub_type_instruction(sub_type))
         parts.append("各題目之間題幹與選項須有明顯差異，避免重複。\n")
+        parts.append(assign_block(self.assigned))
         parts.append(self.avoid_block(avoid_stems))
         parts.append(self.examples_block())
         if document_context:
@@ -346,6 +354,8 @@ class PromptService:
         out = schemas.get(q_type, schemas["single"])
         if self.figures:   # 讀圖出題：多一個 figure（不必填）
             out = {**out, "properties": {**out["properties"], "figure": FIGURE_SCHEMA}}
+        if self.syllabus_on:   # 課綱考點：這題考的代碼
+            out = {**out, "properties": {**out["properties"], "syllabus": {"type": "string"}}}
         return out
 
     def get_batch_schema(self, q_type: str) -> Dict[str, Any]:

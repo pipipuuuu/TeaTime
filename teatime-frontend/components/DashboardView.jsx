@@ -332,6 +332,14 @@ function BatchRow({ exam, isSelected, onToggle, onView, onEdit, onExportSingle,
             {/* #5 品質 */}
             {qualityIcon}
 
+            {/* 課綱：這題考哪一條學習內容（滑過去看內容） */}
+            {exam.content?.syllabus?.code && (
+                <span className="flex-shrink-0 text-[11px] leading-none px-1.5 py-1 rounded bg-[#F4F4F1] text-[#8A8790] font-mono"
+                      title={`108 課綱 ${exam.content.syllabus.code}：${exam.content.syllabus.text || ''}`}>
+                    {exam.content.syllabus.code}
+                </span>
+            )}
+
             {/* 題型標籤 */}
             <span className={`flex-shrink-0 text-xs px-1.5 py-0.5 rounded font-sans ${color}`}>
                 {label}

@@ -369,3 +369,9 @@ class WordExportService:
             r = p.add_run(f"    解析：{q.explanation}")
             _set_run_font(r, cjk, pt * 0.88, False)
             r.font.color.rgb = RGBColor(0x44, 0x44, 0x44)
+
+        if q.syllabus:   # 這題考哪一條 108 課綱學習內容
+            p = doc.add_paragraph()
+            r = p.add_run(f"    課綱：{q.syllabus}")
+            _set_run_font(r, cjk, pt * 0.8, False)
+            r.font.color.rgb = RGBColor(0x8A, 0x87, 0x90)

@@ -65,6 +65,7 @@ class ExamGenerateReq(BaseModel):
     contextLimit: Optional[int] = None          # 沒填出題範圍時教材濃縮到幾字（課本單元用 8000，預設約 4000）
     aiFirst: Optional[str] = None   # 先用哪個 AI：gemini／cloudflare；不填或 auto 照 .env 的 AI_PROVIDER
     figures: Optional[List[FigureRef]] = None      # 讀圖出題：教材裡的圖（文字說明），題目可以指定附哪一張
+    syllabusPlan: Optional[List[Dict[str, Any]]] = None   # 課綱考點（plan_exam 對好的 [{code, text, focus}]）；不給就出題前自己對
 
 
 class ExamUpdateReq(BaseModel):
@@ -180,6 +181,7 @@ class ExportQuestion(BaseModel):
     modelAnswer: Optional[str] = None
     scoringPoints: Optional[List[str]] = None
     figure: Optional[str] = None   # 讀圖出題的附圖（data:image/jpeg;base64,...）
+    syllabus: Optional[str] = None   # 這題考的 108 課綱學習內容（「Db-Ⅳ-1 動物體…」，教師版才印）
     groupId: Optional[str] = None        # 題組：同一組小題 groupId 一樣
     groupContext: Optional[str] = None   # 題組的共用題材，印在第一個小題前面
 

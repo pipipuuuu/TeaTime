@@ -120,7 +120,7 @@ function buildQuestionsTypst(settings, exams) {
         let aNum = settings.questionStartNumber || 1;
         groups.forEach(group => {
             group.items.forEach(exam => {
-                const { answer, answers, explanation, type: cType } = extractContent(exam);
+                const { answer, answers, explanation, type: cType, syllabusCode } = extractContent(exam);
                 const qType = exam.questionType ?? cType ?? 'single';
                 const num   = formatNumber(settings.numberingStyle, aNum++);
                 const ans   = qType === 'multiple'
@@ -129,6 +129,7 @@ function buildQuestionsTypst(settings, exams) {
                 if (ans) {
                     block += `${num} 答案：(${tx(ans)})`;
                     if (explanation) block += `　${tx(explanation)}`;
+                    if (syllabusCode) block += `　（課綱 ${tx(syllabusCode)}）`;
                     block += '\n\n';
                 }
             });
@@ -438,9 +439,11 @@ export default function EditorView({ initialExamIds = [] }) {
             : together;
         const questions = sortedExams.map(exam => {
             const { type, stem, options, answer, answers, explanation,
-                    solutionSteps, modelAnswer, scoringPoints, groupId, groupContext, figure } = extractContent(exam);
+                    solutionSteps, modelAnswer, scoringPoints, groupId, groupContext, figure,
+                    syllabusCode, syllabusText } = extractContent(exam);
             return { type, stem, options, answer, answers, explanation,
-                     solutionSteps, modelAnswer, scoringPoints, groupId, groupContext, figure: figure || undefined };
+                     solutionSteps, modelAnswer, scoringPoints, groupId, groupContext, figure: figure || undefined,
+                     syllabus: syllabusCode ? `${syllabusCode} ${syllabusText}`.trim() : undefined };
         });
         const blob = await ExamService.exportDocx({ settings: exportSettings, questions });
         const url  = URL.createObjectURL(blob);

@@ -141,6 +141,8 @@ export function extractContent(exam) {
         modelAnswer:   String(c.model_answer   ?? ''),
         scoringPoints: toArray(c.scoring_points),
         figure:        (c.figure && c.figure.image) || '',   // 讀圖出題：從教材裁下來的圖（data URL）
+        syllabusCode:  (c.syllabus && c.syllabus.code) || '',   // 這題考哪一條 108 課綱學習內容（例如 Db-Ⅳ-1）
+        syllabusText:  (c.syllabus && c.syllabus.text) || '',
         figureW:       (c.figure && c.figure.w) || 0,        // 圖的像素大小（Typst 匯出要用）
         figureH:       (c.figure && c.figure.h) || 0,
         // 題組：同一組小題共用的題材（智能出題的「題組」大題）。沒印出來的話小題會缺條件，學生沒辦法作答
@@ -326,6 +328,8 @@ export function PreviewAnswer({ q, baseFontPx, ptPx }) {
             </p>
             {extra && <p style={{ margin: `0 0 ${ptPx(2)}px`, fontSize: baseFontPx * 0.9, whiteSpace: 'pre-wrap' }}>{extra}</p>}
             {q.explanation && <p style={{ margin: 0, fontSize: baseFontPx * 0.9, color: '#555' }}>解析：{q.explanation}</p>}
+            {q.syllabusCode && <p style={{ margin: `${ptPx(2)}px 0 0`, fontSize: baseFontPx * 0.8, color: '#8A8790' }}>
+                課綱：{q.syllabusCode} {q.syllabusText}</p>}
         </div>
     );
 }
@@ -835,6 +839,11 @@ export function ExamPrintContent({ settings, selectedExams, screenPadding = fals
                             {q.explanation && (
                                 <p style={{ margin: `${ptPx(2)}px 0 0`, fontSize: baseFontPx * 0.88, color: '#444' }}>
                                     解析：{q.explanation}
+                                </p>
+                            )}
+                            {q.syllabusCode && (
+                                <p style={{ margin: `${ptPx(2)}px 0 0`, fontSize: baseFontPx * 0.8, color: '#8A8790' }}>
+                                    課綱：{q.syllabusCode} {q.syllabusText}
                                 </p>
                             )}
                         </div>

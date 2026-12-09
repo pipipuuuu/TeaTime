@@ -20,6 +20,7 @@ import AiFirstPicker from '../src/AiFirstPicker.jsx';
 import { getAiFirst } from '../src/aiFirst.js';
 import { openDoc } from '../src/classroom/doc.js';
 import { cropFigure } from '../src/figureCrop.js';
+import { confirmDialog } from './ConfirmDialog.jsx';
 
 const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會', '其他'];
 const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
@@ -213,6 +214,7 @@ export default function UploadView({ setCurrentView }) {
     const [figAvail, setFigAvail] = useState(false);   // 目前教材有 PDF／圖片可以讀
     const [figOn, setFigOn]       = useState(false);
     const [figNote, setFigNote]   = useState('');      // 出完題告訴老師讀圖的結果（找不到圖、這次沒辦法讀圖…）
+    const [planPoints, setPlanPoints] = useState([]);  // 這份考卷對到的 108 課綱學習內容（出完題顯示）
     const setFigSource = (src) => {
         figSrcRef.current = src; figDocRef.current?.doc?.close?.(); figDocRef.current = null;
         figPageRef.current = new Map();
@@ -627,6 +629,35 @@ export default function UploadView({ setCurrentView }) {
 
             abortRef.current = new AbortController();
             const signal = abortRef.current.signal;
+            // 【對課綱考點】出題前先看教材對到哪幾條 108 課綱學習內容，題目平均分到這些條目（重複題比較少）。
+            // 老師要的題數比教材能出的明顯多：先問一下，不要出完才說「教材太少，沒存」
+            setPlanPoints([]);
+            setProgress({ current: 0, total: totalCount, message: '正在分析教材對到哪些課綱內容…' });
+            try {
+                const plan = await callTool('questions', 'plan_exam', {
+                    total: totalCount, subject: args.subject, grade: args.grade, topic: args.topic,
+                    ...(unitMode ? { unit_ids: units.map(u => u.unit_id) }
+                                 : { document_context: scanResult || undefined,
+                                     material_range: formData.materialRange.trim() || undefined }),
+                }, { signal });
+                if (plan.supported && plan.points?.length) {
+                    args.syllabus_plan = plan.points.map(({ code, focus }) => ({ code, focus }));
+                    setPlanPoints(plan.points);
+                    const max = plan.max_questions;
+                    if (max && totalCount > max) {
+                        const go = await confirmDialog(`這份教材大概只夠出 ${max} 題不重複的題目`, {
+                            detail: `教材對到 ${plan.points.length} 條課綱內容（${plan.points.map(p => p.code).join('、')}）。`
+                                + `你要出 ${totalCount} 題，可能會有幾題出不來，或題目比較像。可以減少題數，或多加一些教材再出。`,
+                            okText: `還是出 ${totalCount} 題`, cancelText: '回去改題數', danger: false,
+                        });
+                        if (!go) { setStatus('configuring'); return; }
+                    }
+                }
+            } catch (e) {
+                if (e.cancelled || e.code === ERR.CANCELLED || e.name === 'AbortError') throw e;
+                console.warn('[TeaTime] 對課綱考點失敗，照原本方式出題', e);   // 不擋出題
+            }
+
             // 讀圖出題第一步：AI 看教材裡的圖，寫成文字說明（看不了就照一般方式出題，不擋）
             setFigNote('');
             if (figOn && !unitMode && figSrcRef.current) {
@@ -744,6 +775,11 @@ export default function UploadView({ setCurrentView }) {
                     <p className="text-xs text-[#B3B0A6] font-sans mt-1 inline-flex items-center gap-1">
                         <Sparkles className="w-3.5 h-3.5 text-[#C49A5A]" />
                         參考了 {examplesUsed} 題康軒試卷題目的出題風格（題目都是重新出的）
+                    </p>
+                )}
+                {planPoints.length > 0 && (
+                    <p className="text-xs text-[#8A8790] font-sans mt-1" title={planPoints.map(p => `${p.code} ${p.text}`).join('\n')}>
+                        這份考卷考到的 108 課綱內容：{planPoints.map(p => p.code).join('、')}
                     </p>
                 )}
                 {figNote && (
