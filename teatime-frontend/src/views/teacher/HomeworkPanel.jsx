@@ -491,6 +491,11 @@ function QuestionEditor({ q, i, onChange, onDelete, fix, onUndoFix }) {
                 <label className="text-xs font-sans text-[#8299A8]">知識點<input className={input} value={q.point} onChange={e => onChange({ point: e.target.value })} /></label>
                 <label className="text-xs font-sans text-[#8299A8]">解析<input className={input} value={q.explain} onChange={e => onChange({ explain: e.target.value })} /></label>
             </div>
+            {q.syllabus?.code && (
+                <div className="text-xs font-sans text-[#8299A8]" title="108 課綱學習內容（教育部代碼）">
+                    課綱 <b>{q.syllabus.code}</b>　{q.syllabus.text}
+                </div>
+            )}
         </div>
     );
 }

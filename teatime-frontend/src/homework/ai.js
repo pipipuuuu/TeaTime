@@ -6,6 +6,7 @@
 // ======================================================================
 // System 1／System 2 的模式設定還是讀星星助教的 config.js。
 import { safeFetch } from '../errors.js';
+import { callTool } from '../mcp/client.js';
 import { getAiFirst } from '../aiFirst.js';
 import { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, answerText, missingFocus, coversItem } from './prompts.js';
 
@@ -90,13 +91,38 @@ async function fillMissing(questions, miss, ask) {
     return out;
 }
 
+// 108 課綱學習內容（教育部的代碼，例如 N-7-3）：和智能出題一樣，每題標出考哪一條。
+// 清單由 Question Bank MCP 依科目和教材挑出（syllabus_candidates，不用 AI）；AI 只能從清單裡選，程式再核對一次，不是清單裡的就不標
+const SYL_SCHEMA = { ...QUESTIONS_SCHEMA, properties: { ...QUESTIONS_SCHEMA.properties, questions: { ...QUESTIONS_SCHEMA.properties.questions,
+    items: { ...QUESTIONS_SCHEMA.properties.questions.items,
+        required: [...QUESTIONS_SCHEMA.properties.questions.items.required, 'syllabus'],
+        properties: { ...QUESTIONS_SCHEMA.properties.questions.items.properties, syllabus: { type: 'string' } } } } } };
+async function syllabusFor(subject, material) {
+    try {
+        const r = await callTool('questions', 'syllabus_candidates', { subject: subject || '', text: String(material || '').slice(0, 6000), limit: 30 });
+        return r?.supported ? arr(r.entries) : [];
+    } catch { return []; } // 查不到課綱清單也照樣出題，只是不標代碼
+}
+const sylNote = (list) => !list.length ? '' :
+    `\n【108 課綱學習內容清單】每一題的 syllabus 填這題考的是清單裡哪一條的代碼（一字不差，例如 ${list[0].code}），只能用清單裡的代碼，不可以自己編；對不上就填空字串。\n`
+    + list.map(e => `${e.code}：${e.text}`).join('\n') + '\n';
+/** AI 填的代碼要在清單裡才算數（全形 Ⅳ 和半形 IV 都接受） */
+const attachSyllabus = (questions, rawQs, list) => {
+    const byCode = new Map(list.map(e => [e.code, e]));
+    return questions.map((q, i) => {
+        const e = byCode.get(str(rawQs[i]?.syllabus).replace(/IV/g, 'Ⅳ').replace(/\s/g, ''));
+        return e ? { ...q, syllabus: { code: e.code, text: e.text } } : q;
+    });
+};
+
 /** 依教材和教學重點出 5 題；教學重點在教材裡找不到時丟 MismatchError（不出題）。avoid：以前出過的題目 */
 export async function generateQuestions({ subject, focus, material, avoid, feedback }, onRetry) {
     const thin = thinMaterialReason(material);
     if (thin) throw new Error(`${thin}，沒辦法出題。請換一份有課文內容的教材（例如那一章的重點整理），再到「管理學生 → 課後作業」重新出題。`);
-    const content = `科目：${subject}\n${englishNote(subject)}老師說明的今天教學重點：${focus}\n${avoidNote(avoid)}${feedbackNote(feedback)}今天的教材：\n<material>\n${material}\n</material>`;
+    const syl = await syllabusFor(subject, material);
+    const content = `科目：${subject}\n${englishNote(subject)}老師說明的今天教學重點：${focus}\n${avoidNote(avoid)}${feedbackNote(feedback)}今天的教材：\n<material>\n${material}\n</material>${sylNote(syl)}`;
     const ask = async (extra = '') => {
-        const raw = await askWorker({ system: QUESTIONS_SYSTEM, schema: QUESTIONS_SCHEMA, onRetry, content: content + extra });
+        const raw = await askWorker({ system: QUESTIONS_SYSTEM, schema: syl.length ? SYL_SCHEMA : QUESTIONS_SCHEMA, onRetry, content: content + extra });
         if (raw?.mismatch === true || raw?.mismatch === 'true') throw new MismatchError(str(raw.mismatchReason) || '今天的教學重點在教材裡找不到對應的內容');
         const res = normalizeQuestions(raw);
         if (!res.questions.length) {
@@ -104,7 +130,9 @@ export async function generateQuestions({ subject, focus, material, avoid, feedb
             if (str(raw?.mismatchReason)) throw new MismatchError(str(raw.mismatchReason));
             throw new Error('AI 沒有產生任何題目。可能是教材裡和教學重點有關的內容太少，請確認教材後再出一次');
         }
-        return res;
+        // normalizeQuestions 會去掉沒有題目的項目，這裡用同樣的條件對齊，代碼才不會標到別題
+        const rawQs = arr(raw?.questions).filter(q => str(q?.q));
+        return syl.length ? { ...res, questions: attachSyllabus(res.questions, rawQs, syl) } : res;
     };
     let res = await ask();
     // 【System 2】程式檢查教學重點的每一項都有考到（老師寫「文法、單字」，AI 常常只出單字）。

@@ -602,6 +602,20 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
                    style_examples=len(examples), checked_by="program")}
 
 
+@guard.tool(mcp, roles=TEACHER, read_only=True, idempotent=True)
+def syllabus_candidates(subject: str, ctx: Context, grade: str = "", text: str = "", limit: int = 40) -> dict:
+    """這份教材可能對到的 108 課綱學習內容條目（教育部的代碼，例如 N-7-3），不呼叫 AI：
+    先依科目、年級取官方清單，再用文字重疊挑出和教材最相關的 limit 條。
+    下課自動出題、發布作業出題時，把這份清單給 AI，請它替每一題標出考哪一條（只能用清單裡的代碼）。
+    回傳 supported（這科有沒有課綱清單）、entries（[{code, text}]）。"""
+    with guard.check(ctx):
+        items = syl.entries(subject, grade)
+        if not items:
+            return {"supported": False, "entries": []}
+        picked = syl.prefilter(items, (text or "")[:6000], k=max(5, min(limit, 80)))[:max(5, min(limit, 80))]
+    return {"supported": True, "entries": [{"code": e["code"], "text": e["text"]} for e in picked]}
+
+
 MAX_READ_PAGES = 12
 
 
