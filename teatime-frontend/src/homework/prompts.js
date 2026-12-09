@@ -46,6 +46,9 @@ const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上
 5 題都要考今天的教學重點，可以從不同角度出題（例如定義、比較、原因、例子），題目與選項不要重複，不要出教材沒教到的內容。
 教學重點列了好幾項時（例如「文法、單字」），每一項都至少要出一題，題數盡量平均分配，不能只出其中一項；point 的開頭寫這題考的是哪一項，例如「文法：be 動詞」「單字：grandfather」。
 選擇題的 4 個選項都一定要寫出內容，不能留空。
+選擇題的 4 個選項要同一種語言、同一種形式（例如都是中文意思，或都是英文單字），不能三個英文、一個中文，學生看語言就猜得到。
+題目裡不能出現正確答案的字：例如考 in front of，題目就不能寫「something in front of something else」，要改用情境句，例如 The cat is ___ the box.（貓在箱子前面）。
+考文法要考文法規則或句型（例如選正確的介系詞、be 動詞、時態）；考單字要考單字的意思、拼法或用法。課文內容理解（例如「對話裡第一步做什麼」）不算文法也不算單字，教學重點沒寫課文或閱讀就不要出。
 數學科以計算題為主，題目裡的數字和答案要自己算過一次；規則要照教材的說法，不要自己改寫定義，也不要出「某種方法的優點是什麼」這種教材沒寫的問題。
 選擇題的正確答案位置要分散在 0 到 3，不要集中在同一個選項。除了英文科的題目和選項，全部使用繁體中文，不要出現簡體字。`;
 
@@ -129,6 +132,18 @@ function checkQuestions(qs, SYS2, focus = "") {
       else if (new Set(q.options.map(o => o.toLowerCase())).size < 4) warns.push(`${n}有重複的選項。`);
     } else if (!q.accept.length) blocks.push(`${n}（填充題）還沒填可接受的答案。`);
     if (SIMPLIFIED.test(q.q + q.options.join("") + q.explain)) warns.push(`${n}可能有簡體字，請檢查。`);
+    // 和 Question Bank MCP 的 check_question 同樣的規則（老師自己改過的題目也要看得到）
+    if (q.type === "choice" && q.options.length === 4) {
+      const zh = o => /[一-鿿]/.test(o) && !/[A-Za-z]{2,}/.test(o), en = o => /[A-Za-z]{2,}/.test(o) && !/[一-鿿]/.test(o);
+      if (q.options.some(zh) && q.options.some(en)) warns.push(`${n}的選項有中文也有英文，學生看語言就猜得到答案。`);
+      const flat = t => String(t).toLowerCase().replace(/\s/g, ""), stem = flat(q.q), right = flat(q.options[q.answer] || "");
+      if (right.length >= 3 && !/^[-+]?\d+(\.\d+)?$/.test(right) && stem.includes(right)
+          && !q.options.some((o, k) => k !== q.answer && flat(o).length >= 2 && stem.includes(flat(o))))
+        warns.push(`${n}的題目裡就寫了正確答案「${q.options[q.answer]}」。`);
+    }
+    const [head, topic] = String(q.point || "").split("：");
+    if (topic && /^(文法|單字)$/.test(head.trim()) && /理解|閱讀|課文|內容|對話|故事|文章|情節/.test(topic))
+      warns.push(`${n}的知識點寫「${q.point}」，但考的是課文內容，不是${head.trim()}。`);
   });
   // 題目裡的數字（帶正負號）。兩題都是算式時只比數字：計算題格式都一樣（「計算 (…)+(…) 的值」），
   // 用字幾乎相同，只比用字會把每一題都當成重複（和後端 validation_service.similar_stem 同一條規則）

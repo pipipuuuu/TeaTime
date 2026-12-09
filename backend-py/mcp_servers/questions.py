@@ -47,6 +47,7 @@ from services.errors import user_message
 
 # ---- 檢查規則用到的正規表示式 ----
 LETTERS = "ABCDE"
+OFF_TOPIC = re.compile(r"理解|閱讀|課文|內容|對話|故事|文章|情節")
 NEGATION = re.compile(r"不是|並非|並不|錯誤|不正確|不對|有誤|無關|不屬於|不符|而非|排除|迷思")
 OPTION_PREFIX = re.compile(r"^\s*[\(（]?\s*[A-Ea-e]\s*[\)）.．、:：]?\s*")
 QUOTED = re.compile(r"[「『〈《“\"]([^」』〉》”\"]{2,20})[」』〉》”\"]")
@@ -210,7 +211,8 @@ def _has_context(stem: str) -> bool:
 
 
 def check_question(stem: str, options: List[str], answer: Union[str, List[str]], explanation: str = "",
-                   q_type: str = "single", scope_text: str = "", accept: Optional[List[str]] = None) -> dict:
+                   q_type: str = "single", scope_text: str = "", accept: Optional[List[str]] = None,
+                   point: str = "") -> dict:
     """程式檢查一題。回傳 checks（每條規則的結果）和 valid（沒有 error 就算通過）。
     q_type：single／multiple 是選擇題（answer 填字母）；fill 是填充題（可接受的答案放 accept）。"""
     checks = []
@@ -224,6 +226,12 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
     add("題目能單獨作答", not (figure or dangling),
         detail="要看圖（或沒附上的表）才能作答，但考卷不能附圖" if figure else "沒有交代作答需要的情境或條件（例如只寫「此…」「該…」）"
         if dangling else "")
+
+    # 知識點寫「文法」或「單字」，考的卻是課文內容（例如「文法：對話理解」）＝出題沒照教學重點
+    head, _, topic = str(point or "").partition("：")
+    if topic and head.strip() in ("文法", "單字") and OFF_TOPIC.search(topic):
+        add("題目考的是知識點寫的項目", False,
+            detail=f"知識點寫「{point}」，但{topic}是課文內容，不是{head.strip()}")
 
     value = arithmetic_value(stem)
     if q_type == "fill":
@@ -246,6 +254,21 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
         add("單選題只有一個答案", len(letters) == 1, detail=f"標了 {len(letters)} 個答案" if len(letters) != 1 else "")
 
     marked = {valid_letters.index(l) for l in letters if l in valid_letters}
+
+    # 選項要同一種語言：三個英文、一個中文，學生不用懂也猜得到
+    langs = {"zh" if re.search(r"[\u4e00-\u9fff]", o) and not re.search(r"[A-Za-z]{2,}", o)
+             else "en" if re.search(r"[A-Za-z]{2,}", o) and not re.search(r"[\u4e00-\u9fff]", o) else "" for o in options}
+    add("選項是同一種語言", not {"zh", "en"} <= langs, detail="" if not {"zh", "en"} <= langs
+        else "有的選項是中文、有的是英文，學生看語言就猜得到答案")
+
+    # 題目直接寫出了正確選項（例如問 in front of 的介系詞，題目就寫 in front of）
+    stem_low = _flat(stem).lower()
+    given_away = [LETTERS[i] for i in marked if i < len(options) and len(_flat(_core(options[i]))) >= 3
+                  and not NUMBER.match(_core(options[i])) and _flat(_core(options[i])).lower() in stem_low]
+    others_in_stem = [o for k, o in enumerate(options) if k not in marked and len(_flat(_core(o))) >= 2
+                      and _flat(_core(o)).lower() in stem_low]
+    add("題目沒有直接寫出答案", not (given_away and not others_in_stem),
+        detail=f"題目裡就寫了正確選項 {'、'.join(given_away)} 的內容" if given_away and not others_in_stem else "")
 
     kinds = {_yes_no_grammatical(o) for o in options} - {None}
     if kinds == {"yes", "no"} and not _has_context(stem):
@@ -651,10 +674,14 @@ AUDITOR_SYSTEM = ("你是台灣國中{subject}老師，負責審查同事出的�
                   "請只根據題目本身，獨立、仔細地解出每一題：先在 work 寫出簡短的計算或判斷過程，"
                   "再在 answer 寫出答案（選擇題只寫正確選項的字母 A/B/C/D；填充題寫最終答案）。"
                   "另外替每一題審題：題目真的有錯才在 issue 寫出問題（例如不只一個選項正確、兩個選項意思相同、"
-                  "沒有正確選項、條件不足或互相矛盾），沒有問題就寫空字串。只挑真正的錯誤，不要挑寫作風格或難易度。")
+                  "沒有正確選項、條件不足或互相矛盾），沒有問題就寫空字串。只挑真正的錯誤，不要挑寫作風格或難易度。"
+                  "題目有附「考點」時，再判斷這題是不是真的在考那個考點：考點是文法，題目就要考文法規則或句型"
+                  "（例如選正確的介系詞、be 動詞、時態），不能只問課文內容；考點是單字，就要考單字的意思、拼法或用法。"
+                  "對不上就在 off_point 用一句話寫原因，對得上就寫空字串。")
 AUDITOR_SCHEMA = {"type": "object", "required": ["results"], "properties": {"results": {"type": "array", "items": {
     "type": "object", "required": ["work", "answer", "issue"],
-    "properties": {"work": {"type": "string"}, "answer": {"type": "string"}, "issue": {"type": "string"}}}}}}
+    "properties": {"work": {"type": "string"}, "answer": {"type": "string"}, "issue": {"type": "string"},
+                   "off_point": {"type": "string"}}}}}}
 
 
 def audit_with_agent(subject: str, items: List[dict]) -> tuple:
@@ -665,7 +692,8 @@ def audit_with_agent(subject: str, items: List[dict]) -> tuple:
     from services.ai_service import AIService, friendly_ai_error
     lines = []
     for k, it in enumerate(items, 1):
-        lines.append(f"第 {k} 題：{it['stem']}" + ("\n" + "\n".join(it["options"]) if it["options"] else "（填充題）"))
+        lines.append(f"第 {k} 題：{it['stem']}" + ("\n" + "\n".join(it["options"]) if it["options"] else "（填充題）")
+                     + (f"\n考點：{it['point']}" if it.get("point") else ""))
     user = f"請解出並審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n" + "\n\n".join(lines)
     ai = AIService()
     try:
@@ -715,8 +743,9 @@ def review_questions(questions: List[dict], ctx: Context, subject: str = "", mat
             letter = LETTERS[idx] if isinstance(idx, int) and 0 <= idx < len(opts) else ""
             stem = str(q.get("q") or "")
             v = check_question(stem, opts, letter, str(q.get("explain") or ""), "fill" if fill else "single", scope,
-                               accept=q.get("accept") or [])
+                               accept=q.get("accept") or [], point=str(q.get("point") or ""))
             items.append({"stem": stem, "options": [] if fill else opts, "letter": letter, "fill": fill,
+                          "point": str(q.get("point") or ""),
                           "accept": [str(a) for a in (q.get("accept") or [])], "validation": v})
         mark_duplicates(items)
 
@@ -741,6 +770,9 @@ def review_questions(questions: List[dict], ctx: Context, subject: str = "", mat
                     ok, shown = (not got or got == it["letter"]), it["letter"]
                 checks.append({"rule": "驗證代理獨立解題一致", "pass": ok, "level": "ok" if ok else "error",
                                "detail": "" if ok else f"驗證代理獨立解出 {got}，和標示的答案 {shown} 不一致"})
+            if r.get("off_point") and not ExamService._no_issue(r.get("off_point")):
+                checks.append({"rule": "題目考的是知識點寫的項目", "pass": False, "level": "error",
+                               "detail": f"驗證代理：{str(r.get('off_point')).strip()[:120]}"})
             if not ExamService._no_issue(r.get("issue")):
                 checks.append({"rule": "驗證代理審題", "pass": False, "level": "warning",
                                "detail": str(r.get("issue")).strip()[:120]})
