@@ -42,9 +42,13 @@ function statsText(secs) {
     return parts.join('，') + '。' + tail;
 }
 
-// 題庫題本：依單元分組，讓老師勾這堂課要用的大題
-function BankPicker({ bank, onPick, onCancel }) {
-    const [picked, setPicked] = useState(() => new Set());
+// 勾了哪些大題（bank.picked）→ 照原本順序的大題
+const bankChosen = (bank) => [...(bank?.picked || [])].sort((a, b) => a - b).map(i => bank.found[i]);
+
+// 題庫題本：依單元分組，讓老師勾這堂課要用的大題。
+// 勾的狀態存在 bank.picked（上一層），老師勾完直接按「儲存備課」也會自動放進答案卡，不會白勾
+function BankPicker({ bank, onChange, onPick, onCancel }) {
+    const picked = bank.picked || new Set();
     const groups = useMemo(() => {
         const g = [];
         bank.found.forEach((sec, i) => {
@@ -55,8 +59,8 @@ function BankPicker({ bank, onPick, onCancel }) {
         });
         return g;
     }, [bank.found]);
-    const toggle = (idx, on) => setPicked(prev => { const next = new Set(prev); idx.forEach(i => (on ? next.add(i) : next.delete(i))); return next; });
-    const chosen = [...picked].sort((a, b) => a - b).map(i => bank.found[i]);
+    const toggle = (idx, on) => { const next = new Set(picked); idx.forEach(i => (on ? next.add(i) : next.delete(i))); onChange(next); };
+    const chosen = bankChosen(bank);
     const total = countItems(chosen);
     const pagesOf = (idx) => {
         const a = Math.min(...idx.map(i => bank.found[i].pages?.[0] || 0)), b = Math.max(...idx.map(i => bank.found[i].pages?.[1] || 0));
@@ -66,7 +70,7 @@ function BankPicker({ bank, onPick, onCancel }) {
         <div className="rounded-lg border border-[#8299A8]/50 bg-white p-3 space-y-2">
             <div className="text-sm font-sans text-[#5D5963]">
                 「{bank.filename}」像是題庫題本：找到 <b>{groups.length}</b> 個單元、{bank.found.length} 個大題、{countItems(bank.found)} 題。
-                勾這堂課要用的，再按「放進答案卡」。
+                勾這堂課要用的大題（勾完可以先按「放進答案卡」檢查答案，或直接按下面的「儲存備課」）。
             </div>
             <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
                 {groups.map(g => {
@@ -291,7 +295,7 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
             }
             // 題庫題本：幾百題、好幾個單元，先讓老師勾要用的（整份放進去會超過一堂課 300 題的上限，也太多了）
             if (isBankLike(found)) {
-                setBank({ filename: m.filename, srcId, found });
+                setBank({ filename: m.filename, srcId, found, picked: new Set() });
                 return;
             }
             setSections(found);
@@ -327,11 +331,24 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
     };
 
     const save = async () => {
-        setSaving(true); setErr(null);
+        setErr(null);
+        // 題庫題本勾了單元、還沒按「放進答案卡」：勾的就是這堂課要用的，直接放進去（以前會被丟掉，進教室才發現沒備課）
+        let secs = sections, pos = posId;
+        if (bank) {
+            const chosen = bankChosen(bank);
+            if (chosen.length) {
+                if (countItems(chosen) > MAX_ITEMS) { setErr(new Error(`勾了 ${countItems(chosen)} 題，一堂課最多 ${MAX_ITEMS} 題：請少勾一些大題再儲存。`)); return; }
+                secs = JSON.parse(JSON.stringify(chosen)); pos = bank.srcId;
+            } else if (!sections.length) {
+                setErr(new Error('題庫題本還沒勾大題：勾這堂課要用的大題再儲存；這堂課不做隨堂練習的話，按題本下面的「不用了」。'));
+                return;
+            }
+        }
+        setSaving(true);
         try {
             const r = await callTool('calendar', 'save_class_prep', {
                 class_id: cls.id,
-                prep: { title, points: points.filter(p => p.text.trim()), examMaterialId: examId, keyMaterialId: keyId, posMaterialId: posId, sections: sections.filter(s => s.items.length), options },
+                prep: { title, points: points.filter(p => p.text.trim()), examMaterialId: examId, keyMaterialId: keyId, posMaterialId: pos, sections: secs.filter(s => s.items.length), options },
             });
             onSaved?.(r.prep);
             onClose();
@@ -382,7 +399,7 @@ export default function ClassPrepDialog({ cls, onClose, onSaved }) {
                             <div className="text-xs font-sans text-[#B3B0A6]">教材庫還沒有{subj || '這一科'}的考卷：按「上傳」，或到「個人題庫」把出好的題目按「存成考卷」。</div>
                         )}
                         {detectMsg && <div className={`text-sm font-sans ${detectMsg.bad ? 'text-[#BA8781]' : 'text-[#5D5963]'}`}>{detectMsg.text}</div>}
-                        {bank && <BankPicker bank={bank} onPick={pickFromBank} onCancel={() => setBank(null)} />}
+                        {bank && <BankPicker bank={bank} onChange={(picked) => setBank(b => ({ ...b, picked }))} onPick={pickFromBank} onCancel={() => setBank(null)} />}
                         </section>
 
                         {/* 答案卡（隨堂練習用）：選了考卷才出現 */}
