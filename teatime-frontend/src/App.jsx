@@ -15,7 +15,6 @@ import { loadReminderSettings, saveReminderSettings, useClassReminders } from '.
 import Sidebar from '../components/Sidebar';
 import UploadView from '../components/UploadView';
 import DashboardView from '../components/DashboardView';
-import TemplateEditorView from '../components/TemplateEditorView';
 import MaterialsView from '../components/MaterialsView';
 import EditorView from './views/EditorView';
 import LoginView from './views/LoginView';
@@ -236,7 +235,8 @@ function App() {
                         <EditorView initialExamIds={editorExamIds} />
                     )}
                     {currentView === 'template' && (
-                        <TemplateEditorView />
+                        // 以前的「版型設定」頁已經併進考卷排版（AI 助理或舊連結還可能叫到這一頁）
+                        <EditorView initialTab="layout" />
                     )}
                 </main>
             </div>

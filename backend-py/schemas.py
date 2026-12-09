@@ -168,6 +168,9 @@ class ExportSettings(BaseModel):
     footerNote: str = ""
     showPageNumber: bool = False
     pageNumberAlign: str = "center"
+    twoColumnLayout: bool = False           # 題目分左右兩欄（頁首還是橫跨整頁）
+    answerKeyPosition: str = "inline"       # 教師版答案：inline 每題下面／end 最後附答案表
+    pointsPerType: dict = {}                # 每種題型一題幾分（大題標題用）
 
 
 class ExportQuestion(BaseModel):

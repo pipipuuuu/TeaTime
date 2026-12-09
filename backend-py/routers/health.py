@@ -162,7 +162,12 @@ def _line() -> dict:
 def _typst() -> dict:
     cmd = _env("TYPST_COMMAND") or "typst"
     if shutil.which(cmd):
-        return _item("PDF 匯出（Typst）", OK, f"找到 {cmd}")
+        from routers.typst import cjk_fonts_found
+        fonts = cjk_fonts_found()
+        if not fonts:
+            return _item("PDF 匯出（Typst）", WARN, f"找到 {cmd}，但找不到中文字型：匯出的 PDF 中文會變成方框",
+                         "容器要裝 fonts-noto-cjk（見 backend-py/Dockerfile）；字型放在別的資料夾就設 TYPST_FONT_PATHS")
+        return _item("PDF 匯出（Typst）", OK, f"找到 {cmd}，中文字型：{'、'.join(fonts)}")
     return _item("PDF 匯出（Typst）", WARN, "沒有安裝 Typst：試卷不能匯出 PDF（Word 還是可以）")
 
 

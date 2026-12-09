@@ -10,10 +10,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONIOENCODING=utf-8
 
-# 出題編輯器匯出 PDF 用 typst；中文字型用 Noto CJK
+# 出題編輯器匯出 PDF 用 typst；中文字型用 Noto CJK（明體、黑體）和文鼎 UKai／UMing（楷書、明體，考卷常用）
+#   routers/typst.py 會用 --font-path 把 /usr/share/fonts 告訴 typst（容器沒有 fontconfig，typst 自己找不到）
 ARG TYPST_VERSION=0.13.1
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl xz-utils fonts-noto-cjk \
+ && apt-get install -y --no-install-recommends ca-certificates curl xz-utils fonts-noto-cjk fonts-arphic-ukai fonts-arphic-uming \
  && curl -fsSL "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-unknown-linux-musl.tar.xz" \
     | tar -xJ -C /tmp \
  && mv /tmp/typst-x86_64-unknown-linux-musl/typst /usr/local/bin/typst \
