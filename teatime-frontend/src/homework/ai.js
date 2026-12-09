@@ -8,7 +8,7 @@
 import { safeFetch } from '../errors.js';
 import { callTool } from '../mcp/client.js';
 import { getAiFirst } from '../aiFirst.js';
-import { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, answerText, missingFocus, coversItem } from './prompts.js';
+import { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, answerText, missingFocus, coversItem, focusItems, focusOwner } from './prompts.js';
 
 let cfgPromise = null;
 
@@ -72,20 +72,28 @@ const englishNote = (subject) => /英/.test(subject || '') ? '這是英文科：
 // 上一輪被審查退回的題目和原因（協調器重出時才有）：請出題代理不要再犯
 const feedbackNote = (fb) => (arr(fb).length ? `\n上一次出的這些題目被審查退回了，這次不要再出一樣的，也不要犯同樣的錯：\n${arr(fb).map(t => `- ${t}`).join('\n')}\n` : '');
 
+// 教學重點拆得出好幾項時，明白列給 AI：每一項至少一題專門考它（一題只算一項）
+const itemsNote = (focus) => {
+    const items = focusItems(focus);
+    return items.length >= 2 ? `教學重點有 ${items.length} 項：「${items.join('」「')}」。每一項都至少要有一題專門考它（一題只算一項），point 的開頭照抄是哪一項；剩下的題目平均分給各項，5 題的考法不要一樣。\n` : '';
+};
+
 // 以前出給這位學生的題目（最多 30 題）：請 AI 不要再出一樣的
 const avoidNote = (avoid) => (arr(avoid).length ? `\n以前已經出給這位學生的題目（這次不要出一樣或幾乎一樣的）：\n${arr(avoid).slice(0, 30).map(t => `- ${t}`).join('\n')}\n` : '');
 
-/** 只請 AI 出缺的教學重點（每一項一題），換掉「題數最多的那一項」的最後一題，總題數不變 */
-async function fillMissing(questions, miss, ask) {
+/** 只請 AI 出缺的教學重點（每一項一題），換掉「不是哪一項唯一一題」的題目（題數最多的那一項優先），總題數不變 */
+async function fillMissing(questions, miss, ask, focus) {
     const extra = await ask(`\n\n（系統檢查：上面的題目沒有考到教學重點裡的「${miss.join('」「')}」。這次只要出 ${miss.length} 題，每一項各一題，只考「${miss.join('」「')}」，point 的開頭寫這題考的是哪一項。）`);
     const out = [...questions];
     for (const item of miss) {
         const add = extra.questions.find(q => coversItem(q, item));
         if (!add) continue;
-        // 依知識點的開頭（「文法：…」的「文法」）分組，找題數最多、而且不只一題的那組，換掉它的最後一題
+        // 可以換掉的：沒有被分給任何一項的題目（拿掉它，其他項目還是都有題目考）。
+        // 依知識點的開頭（「單字：…」的「單字」）分組，從題數最多的那組換最後一題
+        const owner = focusOwner(out, focusItems(focus));
         const groups = new Map();
-        out.forEach((q, i) => { const k = String(q.point || '').split(/[：:]/)[0]; groups.set(k, [...(groups.get(k) || []), i]); });
-        const biggest = [...groups.values()].filter(ix => ix.length > 1).sort((x, y) => y.length - x.length)[0];
+        out.forEach((q, i) => { if (owner[i] >= 0) return; const k = String(q.point || '').split(/[：:]/)[0]; groups.set(k, [...(groups.get(k) || []), i]); });
+        const biggest = [...groups.values()].sort((x, y) => y.length - x.length)[0];
         if (biggest) out[biggest[biggest.length - 1]] = add; else out.push(add);
     }
     return out;
@@ -124,7 +132,7 @@ export async function generateQuestions({ subject, focus, material, avoid, feedb
     const thin = thinMaterialReason(material);
     if (thin) throw new Error(`${thin}，沒辦法出題。請換一份有課文內容的教材（例如那一章的重點整理），再到「管理學生 → 課後作業」重新出題。`);
     const syl = await syllabusFor(subject, material);
-    const content = `科目：${subject}\n${englishNote(subject)}老師說明的今天教學重點：${focus}\n${avoidNote(avoid)}${feedbackNote(feedback)}今天的教材：\n<material>\n${material}\n</material>${sylNote(syl)}`;
+    const content = `科目：${subject}\n${englishNote(subject)}老師說明的今天教學重點：${focus}\n${itemsNote(focus)}${avoidNote(avoid)}${feedbackNote(feedback)}今天的教材：\n<material>\n${material}\n</material>${sylNote(syl)}`;
     const ask = async (extra = '') => {
         const raw = await askWorker({ system: QUESTIONS_SYSTEM, schema: syl.length ? SYL_SCHEMA : GEN_SCHEMA, onRetry, content: content + extra });
         if (raw?.mismatch === true || raw?.mismatch === 'true') throw new MismatchError(str(raw.mismatchReason) || '今天的教學重點在教材裡找不到對應的內容');
@@ -147,7 +155,7 @@ export async function generateQuestions({ subject, focus, material, avoid, feedb
         const miss = missingFocus(res.questions, focus);
         if (miss.length) {
             onRetry?.('coverage');
-            try { res = { ...res, questions: await fillMissing(res.questions, miss, ask) }; }
+            try { res = { ...res, questions: await fillMissing(res.questions, miss, ask, focus) }; }
             catch { /* 補題失敗就用原本的題目，畫面上的系統檢查會提醒老師 */ }
         }
     }

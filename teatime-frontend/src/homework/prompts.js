@@ -47,7 +47,8 @@ const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上
   - point：這題考的知識點，簡短。
   - source：這題出自教材的哪裡。從教材裡一字不差地抄一句出題依據的原文（中文 30 字以內，或一句英文），不要改寫、不要自己編；教材有【第 N 頁】標記也不用寫頁碼，系統會自己找。
 5 題都要考今天的教學重點，可以從不同角度出題（例如定義、比較、原因、例子），題目與選項不要重複，不要出教材沒教到的內容。
-教學重點列了好幾項時（例如「文法、單字」），每一項都至少要出一題，題數盡量平均分配，不能只出其中一項；point 的開頭寫這題考的是哪一項，例如「文法：be 動詞」「單字：grandfather」。
+教學重點列了好幾項時（例如「單字、文法、-grand 的用法」），每一項都至少要有一題專門考它，而且一題只能算其中一項（例如考 grandfather 意思的題目，只能算「-grand 的用法」或「單字」其中一項，不能兩項都算）；其他題目再平均分給各項，不能全部集中在同一項。point 的開頭照抄這題考的是教學重點的哪一項，例如「文法：be 動詞」「單字：cousin」「-grand的用法：grandmother」。教學重點只寫了一兩項時，題目才可以集中在那幾項。
+5 題的考法要不一樣：同一種問法（例如都問「What does … mean?」，只換了考的詞）最多 2 題，其他題換別的考法，例如選意思、拼字、克漏字填空、選出正確的句子、句型改寫、挑出錯的地方、計算、應用題。
 選擇題的 4 個選項都一定要寫出內容，不能留空。
 選擇題的 4 個選項要同一種語言、同一種形式（例如都是中文意思，或都是英文單字），不能三個英文、一個中文，學生看語言就猜得到。
 題目裡不能出現正確答案的字或句子（不能把答案寫在題目裡再問學生），要改用教材裡的情境或例句，把要考的地方挖空。
@@ -105,14 +106,53 @@ function focusItems(focus) {
   if (parts.length < 2 || parts.some(p => p.length > 12)) return [];
   return [...new Set(parts)];
 }
-/** 這一題有沒有考到教學重點的這一項（看知識點和題目）。「一元一次方程式的移項」這種，知識點寫「移項」也算 */
-function coversItem(q, item) {
-  const names = FOCUS_ALIAS[item] || [item, item.split("的").pop()];
-  return names.some(n => `${q.point || ""} ${q.q || ""}`.toLowerCase().includes(n.toLowerCase()));
+// 「…的用法」「…的意思」這種，後面那段太籠統，改看前面那段（「-grand的用法」看 grand）
+const GENERIC_TAIL = /^(用法|意思|規則|概念|應用|練習|定義|觀念|寫法|說法|題型|部分)$/;
+/** 教學重點這一項，題目的知識點或題目裡出現哪些字就算有考到 */
+function itemNames(item) {
+  const alias = Object.keys(FOCUS_ALIAS).find(k => item === k || item.includes(k)); // 「三個文法」也算文法
+  if (alias) return [item, ...FOCUS_ALIAS[alias]];
+  const names = [item];
+  const parts = item.split("的"), tail = parts.length > 1 ? parts.pop() : "";
+  if (tail) names.push(GENERIC_TAIL.test(tail) ? parts.join("的") : tail);   // 「一元一次方程式的移項」看「移項」
+  const core = item.replace(/[^A-Za-z0-9]/g, "");
+  if (core.length >= 2) names.push(core);                                    // 「-grand的用法」也看 grand
+  return [...new Set(names.map(n => n.trim()).filter(n => n.length >= 2))];
 }
-/** 教學重點裡哪幾項沒有任何一題考到 */
+/** 這一題有沒有考到教學重點的這一項（看知識點和題目） */
+function coversItem(q, item) {
+  const text = `${q.point || ""} ${q.q || ""}`.toLowerCase();
+  return itemNames(item).some(n => text.includes(n.toLowerCase()));
+}
+/**
+ * 每一題分給教學重點的哪一項（一題只能算一項）：回傳每題的項目編號，沒分到的是 -1。
+ * 用二分圖配對，盡量讓每一項都分到一題（5 題都考 grandfather，「單字」和「-grand的用法」也只能各算一題，「文法」就是沒考到）
+ */
+function focusOwner(qs, items) {
+  const owner = arr(qs).map(() => -1);
+  const assign = (it, seen) => {
+    for (let k = 0; k < owner.length; k++) {
+      if (seen.has(k) || !coversItem(qs[k], items[it])) continue;
+      seen.add(k);
+      if (owner[k] < 0 || assign(owner[k], seen)) { owner[k] = it; return true; }
+    }
+    return false;
+  };
+  items.forEach((_, it) => assign(it, new Set()));
+  return owner;
+}
+/** 教學重點裡哪幾項沒有一題專門考它 */
 function missingFocus(qs, focus) {
-  return focusItems(focus).filter(item => !arr(qs).some(q => coversItem(q, item)));
+  const items = focusItems(focus), owner = focusOwner(qs, items);
+  return items.filter((_, it) => !owner.includes(it));
+}
+// ---- 5 題的考法不能都一樣（都問 What does … mean?，只換了詞）----
+// 把題目裡引號內的詞、底線、數字拿掉，剩下的句型一樣就算同一種考法
+const formOf = q => String(q.q || "").toLowerCase().replace(/[「『“"'‘][^」』”"'’]*[」』”"'’]/g, " ").replace(/_+|＿+/g, " ").replace(/\d+/g, " ");
+function sameForm(a, b) {
+  const wa = new Set(formOf(a).match(/[a-z]+|[一-鿿]/g) || []), wb = new Set(formOf(b).match(/[a-z]+|[一-鿿]/g) || []);
+  if (wa.size < 3 || wb.size < 3) return false;
+  return [...wa].filter(w => wb.has(w)).length / Math.max(wa.size, wb.size) >= 0.8;
 }
 
 // AI（尤其 Llama）偶爾在中文裡混進越南文、俄文、泰文、韓文、日文假名（例如「這兩篇短文 đều 是…」）。
@@ -166,6 +206,13 @@ function checkQuestions(qs, SYS2, focus = "") {
     if (topic && /^(文法|單字)$/.test(head.trim()) && /理解|閱讀|課文|內容|對話|故事|文章|情節/.test(topic))
       warns.push(`${n}的知識點寫「${q.point}」，但考的是課文內容，不是${head.trim()}。`);
   });
+  // 同一種考法超過 2 題：第 3 題起提醒（換別的考法）。數學計算題格式本來就一樣，不算
+  const isMath = q => (String(q.q).match(/\d/g) || []).length >= 2;
+  qs.forEach((q, i) => {
+    if (isMath(q)) return;
+    const before = qs.slice(0, i).map((x, k) => k).filter(k => !isMath(qs[k]) && sameForm(qs[k], q));
+    if (before.length >= 2) warns.push(`第 ${i + 1} 題和第 ${before.map(k => k + 1).join("、")} 題是同一種考法（只換了考的詞），請換一種考法（例如克漏字、選出正確的句子、句型改寫）。`);
+  });
   // 題目裡的數字（帶正負號）。兩題都是算式時只比數字：計算題格式都一樣（「計算 (…)+(…) 的值」），
   // 用字幾乎相同，只比用字會把每一題都當成重複（和後端 validation_service.similar_stem 同一條規則）
   const nums = t => (String(t).replace(/[－−]/g, "-").replace(/\s/g, "").match(/(?:(?<=\()-)?\d+(?:\.\d+)?/g) || []).sort().join(",");
@@ -184,4 +231,4 @@ const answerText = q => q.type === "choice"
   ? (q.answer >= 0 && q.answer < q.options.length ? `${"ABCD"[q.answer]}. ${stripOptionLabel(q.options[q.answer], q.answer)}` : "（還沒選答案）")
   : (q.accept.length ? q.accept.join(" 或 ") : "（還沒填答案）");
 
-export { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, checkQuestions, answerText, SIMPLIFIED, stripOptionLabel, cleanQuestion, focusItems, missingFocus, coversItem, teachingFocus, foreignWords };
+export { str, arr, QUESTIONS_SCHEMA, QUESTIONS_SYSTEM, PLANS_SCHEMA, PLANS_SYSTEM, normalizeQuestions, checkQuestions, answerText, SIMPLIFIED, stripOptionLabel, cleanQuestion, focusItems, missingFocus, coversItem, focusOwner, teachingFocus, foreignWords };

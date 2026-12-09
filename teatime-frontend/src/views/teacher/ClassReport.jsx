@@ -2,8 +2,9 @@
 // 檔案：teatime-frontend/src/views/teacher/ClassReport.jsx
 // 這是什麼：視訊課「下課了」畫面＋課堂回報。老師點幾個選項（專心程度、理解程度、上次作業），
 //          預定／實際進度從備課的教學重點和上課打勾自動帶入，就產生一則格式固定的家長訊息，老師可以再改。
-//          「存到學習紀錄」只存紀錄；「傳給家長」用 LINE 直接傳（要核准），不用等星星助教或 AI 草擬。
+//          「傳給家長」用 LINE 直接傳（要核准，也會存到學習紀錄），不用等星星助教或 AI 草擬。
 //          還不想傳：「存成家長報告草稿」存到學習紀錄，也存一份草稿（標日期），之後在家長通知按「使用」再改、再傳。
+//          「上次作業」依這位學生最近一份已開放的課後作業自動帶入（有沒有交卷、有沒有複習完），老師可以再點別的。
 // 用到的 MCP 工具：records/save_class_report、notify/list_parents、notify/send_class_report（要核准）
 // 家長那邊這種訊息標「課堂回報」，和一般訊息、繳費提醒分開。
 // ======================================================================
@@ -13,6 +14,16 @@ import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { ApprovalDialog, Btn, ErrorBox, ToolBadge } from './ui.jsx';
 import { saveParentDraft, draftDate } from '../../notify/parentDrafts.js';
+import { useAssignments, submissionOf } from '../../homework/store.js';
+
+/** 最近一份已開放的課後作業（同一科優先）寫了沒：回傳 { value（LEVELS 的選項）, title } */
+function lastHomework(list, subject) {
+    const open = list.filter(a => a.start <= Date.now());
+    const a = open.find(x => !subject || x.subject === subject) || open[0];
+    if (!a) return { value: '這次沒有作業', title: '' };
+    const sub = submissionOf(a.id);
+    return { value: sub?.done ? '有完成' : sub ? '部分完成' : '沒有寫', title: a.title };
+}
 
 // 給老師點的選項（格式統一，家長每次看到的都一樣）
 const LEVELS = [
@@ -41,11 +52,15 @@ function reportMessage(r, { parentName, studentName, subject, minutes, left }) {
 export default function ClassReport({ summary, studentId, studentName, subject, onExit }) {
     const parents = useTool('notify', 'list_parents', {});
     const parent = parents.data?.parents?.find(p => p.studentId === studentId);
-    const [r, setR] = useState(() => ({
-        focus: '', understanding: '', homework: '',
+    // 上次作業：老師還沒點（null）就用作業紀錄自動帶入
+    const hw = useAssignments(studentId);
+    const autoHw = hw.loading ? { value: '', title: '' } : lastHomework(hw.list, subject);
+    const [r0, setR] = useState(() => ({
+        focus: '', understanding: '', homework: null,
         planned: (summary.planned || []).join('；'), actual: (summary.done || []).join('；'),
         note: summary.note || '', next: '',
     }));
+    const r = { ...r0, homework: r0.homework ?? autoHw.value };
     // 預定／實際進度老師都沒改過：用打勾的結果算出還沒教到的重點
     const untouched = r.planned === (summary.planned || []).join('；') && r.actual === (summary.done || []).join('；');
     const left = untouched && summary.planned?.length ? summary.planned.filter(p => !(summary.done || []).includes(p)) : null;
@@ -60,11 +75,6 @@ export default function ClassReport({ summary, studentId, studentName, subject, 
 
     const save = async () => {
         await callTool('records', 'save_class_report', { session_id: summary.session.id, report: { ...r, message } });
-    };
-    const onSave = async () => {
-        setState(s => ({ ...s, busy: true, error: null }));
-        try { await save(); setState(s => ({ ...s, busy: false, saved: true })); }
-        catch (e) { setState(s => ({ ...s, busy: false, error: e })); }
     };
     // 先不傳：存到學習紀錄，再把訊息存成家長報告草稿（同一堂課再存一次會覆蓋，不會多一份）
     const onDraft = async () => {
@@ -85,7 +95,7 @@ export default function ClassReport({ summary, studentId, studentName, subject, 
         } catch (e) { setState(s => ({ ...s, busy: false, error: e })); }
     };
     // 存過之後又改了表格：按鈕回到可以再存
-    useEffect(() => { setState(s => (s.saved && !s.sent ? { ...s, saved: false, drafted: null } : s)); }, [r, msg]);
+    useEffect(() => { setState(s => (s.saved && !s.sent ? { ...s, saved: false, drafted: null } : s)); }, [r0, msg]);
 
     const draftOk = !!summary.draftFocus;
     return (
@@ -106,6 +116,9 @@ export default function ClassReport({ summary, studentId, studentName, subject, 
                     {LEVELS.map(([k, label, opts]) => (
                         <div key={k} className="flex flex-wrap items-center gap-1.5">
                             <span className="w-16 text-xs font-sans text-[#8299A8]">{label}</span>
+                            {k === 'homework' && r0.homework === null && autoHw.title && (
+                                <span className="text-[11px] font-sans text-[#B3B0A6] order-last">依作業紀錄「{autoHw.title}」自動帶入</span>
+                            )}
                             {opts.map(o => (
                                 <button key={o} type="button" onClick={() => set(k, r[k] === o ? '' : o)}
                                         className={`px-2.5 py-1 rounded-full text-xs font-sans border transition-colors ${r[k] === o ? 'bg-[#8299A8] border-[#8299A8] text-white' : 'border-[#D5D2CA] text-[#5D5963] bg-white hover:bg-[#F4F4F1]'}`}>{o}</button>
@@ -156,7 +169,6 @@ export default function ClassReport({ summary, studentId, studentName, subject, 
                     <ToolBadge server="notify" tool="send_class_report" />
                     <span className="flex-1" />
                     <Btn variant="ghost" onClick={onExit}>{state.saved ? '回到管理學生' : '先不填，回到管理學生'}</Btn>
-                    {!state.sent && <Btn variant="ghost" onClick={onSave} disabled={state.busy || state.saved}>存到學習紀錄</Btn>}
                     {!state.sent && <Btn variant="ghost" onClick={onDraft} disabled={state.busy || !!state.drafted || !message.trim()}>先不傳，存成家長報告草稿</Btn>}
                     {!state.sent && (
                         <Btn disabled={state.busy || !parent?.lineLinked || !message.trim()} onClick={() => setApproval({
