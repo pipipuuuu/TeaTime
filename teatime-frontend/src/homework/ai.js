@@ -93,10 +93,14 @@ async function fillMissing(questions, miss, ask) {
 
 // 108 課綱學習內容（教育部的代碼，例如 N-7-3）：和智能出題一樣，每題標出考哪一條。
 // 清單由 Question Bank MCP 依科目和教材挑出（syllabus_candidates，不用 AI）；AI 只能從清單裡選，程式再核對一次，不是清單裡的就不標
-const SYL_SCHEMA = { ...QUESTIONS_SCHEMA, properties: { ...QUESTIONS_SCHEMA.properties, questions: { ...QUESTIONS_SCHEMA.properties.questions,
-    items: { ...QUESTIONS_SCHEMA.properties.questions.items,
-        required: [...QUESTIONS_SCHEMA.properties.questions.items.required, 'syllabus'],
-        properties: { ...QUESTIONS_SCHEMA.properties.questions.items.properties, syllabus: { type: 'string' } } } } } };
+// 每一題多一個 source（教材原句，source.js 會在教材裡核對、算出第幾頁）；有課綱清單時再多一個 syllabus
+const ITEM = QUESTIONS_SCHEMA.properties.questions.items;
+const withItemProps = (extra) => ({ ...QUESTIONS_SCHEMA, properties: { ...QUESTIONS_SCHEMA.properties, questions: { ...QUESTIONS_SCHEMA.properties.questions,
+    items: { ...ITEM, required: [...ITEM.required, ...Object.keys(extra)], properties: { ...ITEM.properties, ...extra } } } } });
+const GEN_SCHEMA = withItemProps({ source: { type: 'string' } });
+const SYL_SCHEMA = withItemProps({ source: { type: 'string' }, syllabus: { type: 'string' } });
+/** AI 抄的教材原句先記著（畫面顯示前由 source.js 核對） */
+const attachSource = (questions, rawQs) => questions.map((q, i) => (str(rawQs[i]?.source) ? { ...q, source: { quote: str(rawQs[i].source) } } : q));
 async function syllabusFor(subject, material) {
     try {
         const r = await callTool('questions', 'syllabus_candidates', { subject: subject || '', text: String(material || '').slice(0, 6000), limit: 30 });
@@ -122,7 +126,7 @@ export async function generateQuestions({ subject, focus, material, avoid, feedb
     const syl = await syllabusFor(subject, material);
     const content = `科目：${subject}\n${englishNote(subject)}老師說明的今天教學重點：${focus}\n${avoidNote(avoid)}${feedbackNote(feedback)}今天的教材：\n<material>\n${material}\n</material>${sylNote(syl)}`;
     const ask = async (extra = '') => {
-        const raw = await askWorker({ system: QUESTIONS_SYSTEM, schema: syl.length ? SYL_SCHEMA : QUESTIONS_SCHEMA, onRetry, content: content + extra });
+        const raw = await askWorker({ system: QUESTIONS_SYSTEM, schema: syl.length ? SYL_SCHEMA : GEN_SCHEMA, onRetry, content: content + extra });
         if (raw?.mismatch === true || raw?.mismatch === 'true') throw new MismatchError(str(raw.mismatchReason) || '今天的教學重點在教材裡找不到對應的內容');
         const res = normalizeQuestions(raw);
         if (!res.questions.length) {
@@ -132,7 +136,8 @@ export async function generateQuestions({ subject, focus, material, avoid, feedb
         }
         // normalizeQuestions 會去掉沒有題目的項目，這裡用同樣的條件對齊，代碼才不會標到別題
         const rawQs = arr(raw?.questions).filter(q => str(q?.q));
-        return syl.length ? { ...res, questions: attachSyllabus(res.questions, rawQs, syl) } : res;
+        const qs = attachSource(res.questions, rawQs);
+        return { ...res, questions: syl.length ? attachSyllabus(qs, rawQs, syl) : qs };
     };
     let res = await ask();
     // 【System 2】程式檢查教學重點的每一項都有考到（老師寫「文法、單字」，AI 常常只出單字）。
@@ -147,6 +152,22 @@ export async function generateQuestions({ subject, focus, material, avoid, feedb
         }
     }
     return { title: res.title || `${subject} 課後練習`, questions: res.questions };
+}
+
+/**
+ * 【System 2】系統檢查出問題的題目，直接請出題代理照問題清單改好（不是整題退回重出）。
+ * items：[{ q（原本的題目）, issues（系統檢查列出的問題）}]，回傳改好的題目（順序、題數和 items 一樣；AI 少回的那題是 null）
+ */
+export async function repairQuestions({ subject, focus, material, items }) {
+    const content = `科目：${subject}\n${englishNote(subject)}老師說明的今天教學重點：${focus}\n今天的教材：\n<material>\n${material}\n</material>\n\n`
+        + `（這次不是重新出題：下面 ${items.length} 題被系統檢查出問題，請逐題改好。問題清單的每一點都要解決；`
+        + `可以改題目、選項、答案、解析，必要時整題換掉，但要考同一個知識點。依原本的順序回傳 ${items.length} 題，mismatch 填 false，mismatchReason 和 title 給空字串。）\n\n`
+        + items.map((it, k) => `第 ${k + 1} 題（原本的題目）：${JSON.stringify({ type: it.q.type, q: it.q.q, options: it.q.options, answer: it.q.answer, accept: it.q.accept, explain: it.q.explain, point: it.q.point })}\n系統檢查的問題：\n${it.issues.map(t => `- ${t}`).join('\n')}`).join('\n\n');
+    const raw = await askWorker({ system: QUESTIONS_SYSTEM, schema: GEN_SCHEMA, content });
+    const rawQs = arr(raw?.questions).filter(q => str(q?.q));
+    const fixed = attachSource(normalizeQuestions(raw).questions, rawQs);
+    // 課綱代碼沿用原本的題目（考的是同一個知識點）
+    return items.map((it, k) => (fixed[k] ? { ...fixed[k], ...(it.q.syllabus ? { syllabus: it.q.syllabus } : {}), ...(fixed[k].source ? {} : it.q.source ? { source: it.q.source } : {}) } : null));
 }
 
 /** 每一題學生寫錯時，星星助教要怎麼教 */

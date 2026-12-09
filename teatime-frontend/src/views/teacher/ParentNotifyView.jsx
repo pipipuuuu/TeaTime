@@ -1,14 +1,16 @@
 // ======================================================================
 // 檔案：teatime-frontend/src/views/teacher/ParentNotifyView.jsx
 // 這是什麼：「家長通知」頁。左邊家長列表，右邊和某位家長的訊息紀錄；可以請 AI 草擬報告，老師改過、按核准才送出。
-// 用到的 MCP 工具：notify/list_parents、list_messages、draft_parent_report、send_line_message（要核准）
+//          下課時先存起來的家長報告草稿（標日期）也在這裡：按「使用」放進打字框，改好再送出。
+// 用到的 MCP 工具：notify/list_parents、list_messages、draft_parent_report、send_line_message、send_class_report（要核准）
 // 對應課程（PPT）：【第 6 週 P9 使用者同意】【第 9 週 P33 資料最小化】
 // ======================================================================
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Send, Bell, Search, ArrowLeft, ChevronRight, Link2Off, Sparkles, MessageCircle } from 'lucide-react';
+import { Send, Bell, Search, ArrowLeft, ChevronRight, Link2Off, Sparkles, MessageCircle, FileText, Trash2, Save, X } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ApprovalDialog } from './ui.jsx';
+import { useParentDrafts, saveParentDraft, deleteParentDraft, draftDate } from '../../notify/parentDrafts.js';
 
 // 家長通知：AI 草擬、老師核准後才透過 LINE 送出（human-in-the-loop）。
 // 繳費只做「提醒」，不經手任何金流。
@@ -101,6 +103,16 @@ function Conversation({ studentId, autoDraft }) {
     const [error, setError] = useState(null);
     const [approval, setApproval] = useState(null);
     const bottom = useRef(null);
+    const box = useRef(null);
+    const drafts = useParentDrafts(studentId);
+    const [using, setUsing] = useState(null); // 正在用的草稿：送出成功後刪掉它
+    const pickDraft = (d) => { setText(d.text); setUsing(d); setTimeout(() => box.current?.focus(), 0); };
+    const saveAsDraft = () => {
+        // 正在改某一份草稿：存回那一份（日期更新成今天）；不然存一份新的
+        const d = saveParentDraft({ id: using?.id, studentId, text, kind: using?.kind || 'text', sessionId: using?.sessionId || null });
+        setUsing(null); setText('');
+        return d;
+    };
 
     const p = parents.data?.parents.find(x => x.studentId === studentId);
     const messages = history.data?.messages || [];
@@ -121,7 +133,11 @@ function Conversation({ studentId, autoDraft }) {
         setApproval(null); setError(null);
         try {
             await callTool(req.server, req.tool, req.args, { approved: true });
-            if (req.tool === 'send_line_message') setText('');
+            if (req.tool === 'send_line_message' || req.tool === 'send_class_report') {
+                setText('');
+                if (req.draftId) deleteParentDraft(req.draftId); // 草稿傳出去了就不用留
+                setUsing(null);
+            }
             history.reload(); parents.reload();
         } catch (e) { setError(e); }
     };
@@ -161,6 +177,25 @@ function Conversation({ studentId, autoDraft }) {
 
             <div className="p-4 border-t border-[#E8E6E1] space-y-2">
                 <ErrorBox error={error} />
+                {drafts.length > 0 && (
+                    <div className="rounded-lg border border-[#E8E6E1] bg-[#F4F4F1]/60 p-2.5 space-y-1.5">
+                        <div className="flex items-center gap-1 text-xs font-sans font-medium text-[#5D5963]"><FileText className="w-3.5 h-3.5 text-[#8299A8]" />草稿（{drafts.length}）</div>
+                        {drafts.map(d => (
+                            <div key={d.id} className={`flex items-start gap-2 rounded-md px-2 py-1.5 text-xs font-sans ${using?.id === d.id ? 'bg-[#8299A8]/15' : 'bg-white'}`}>
+                                <span className="flex-shrink-0 font-medium text-[#8299A8] w-14">{draftDate(d.createdAt)}</span>
+                                <span className="flex-1 min-w-0 text-[#5D5963] line-clamp-2 whitespace-pre-wrap">
+                                    {d.kind === 'class_report' && <span className="mr-1 rounded bg-[#9CB39E]/20 px-1 text-[11px] text-[#5E7A61]">課堂回報</span>}
+                                    {d.text}
+                                </span>
+                                {using?.id === d.id
+                                    ? <span className="flex-shrink-0 text-[#8299A8]">使用中</span>
+                                    : <button onClick={() => pickDraft(d)} disabled={drafting} className="flex-shrink-0 rounded border border-[#8299A8] px-2 py-0.5 text-[#8299A8] hover:bg-[#8299A8] hover:text-white">使用</button>}
+                                <button onClick={() => { deleteParentDraft(d.id); if (using?.id === d.id) setUsing(null); }} aria-label={`刪除 ${draftDate(d.createdAt)} 的草稿`}
+                                        className="flex-shrink-0 p-0.5 text-[#B3B0A6] hover:text-[#BA8781]"><Trash2 className="w-3.5 h-3.5" /></button>
+                            </div>
+                        ))}
+                    </div>
+                )}
                 <div className="flex flex-wrap gap-2">
                     <Btn variant="ghost" className="!py-1.5 text-xs" disabled={drafting} onClick={() => draft('week')}><Sparkles className="w-3.5 h-3.5" />AI 草擬本週報告</Btn>
                     <Btn variant="ghost" className="!py-1.5 text-xs" disabled={drafting} onClick={() => draft('month')}><Sparkles className="w-3.5 h-3.5" />AI 草擬本月報告</Btn>
@@ -172,15 +207,27 @@ function Conversation({ studentId, autoDraft }) {
                         })}><Bell className="w-3.5 h-3.5" />傳繳費提醒</Btn>
                     )}
                 </div>
-                <textarea value={text} onChange={e => setText(e.target.value)} rows={4} disabled={drafting}
+                {using && (
+                    <div className="flex items-center gap-1.5 text-xs font-sans text-[#8299A8]">
+                        正在使用 {draftDate(using.createdAt)} 的草稿，可以直接修改，確認好再按送出。
+                        <button onClick={() => { setUsing(null); setText(''); }} className="inline-flex items-center gap-0.5 hover:underline"><X className="w-3 h-3" />不用了</button>
+                    </div>
+                )}
+                <textarea ref={box} value={text} onChange={e => setText(e.target.value)} rows={using ? 7 : 4} disabled={drafting}
                           placeholder={drafting ? 'AI 草擬中…' : `輸入要傳給${p.parentName}的訊息，或按上面的按鈕讓 AI 先草擬`}
                           className="w-full border border-[#B3B0A6] rounded-lg p-3 text-sm font-sans focus:outline-none focus:border-[#8299A8]" />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-sans text-[#B3B0A6]">只包含這位學生自己的成績，不會出現其他學生或全班排名（資料最小化，第 9 週）。</span>
-                    <Btn disabled={!p.lineLinked || !text.trim()} onClick={() => setApproval({
-                        server: 'notify', tool: 'send_line_message', args: { student_id: studentId, text },
-                        summary: `用 LINE 把這則訊息傳給 ${p.parentName}。送出後無法收回。`, preview: text,
-                    })}><Send className="w-4 h-4" />送出</Btn>
+                    <div className="flex flex-wrap gap-2">
+                        <Btn variant="ghost" disabled={!text.trim() || drafting} onClick={saveAsDraft}><Save className="w-4 h-4" />{using ? '存回草稿' : '存成草稿'}</Btn>
+                        <Btn disabled={!p.lineLinked || !text.trim()} onClick={() => setApproval(using?.kind === 'class_report' && using.sessionId ? {
+                            server: 'notify', tool: 'send_class_report', args: { student_id: studentId, text, session_id: using.sessionId }, draftId: using.id,
+                            summary: `用 LINE 把 ${draftDate(using.createdAt)} 的課堂回報傳給 ${p.parentName}。送出後無法收回。`, preview: text,
+                        } : {
+                            server: 'notify', tool: 'send_line_message', args: { student_id: studentId, text }, draftId: using?.id,
+                            summary: `用 LINE 把這則訊息傳給 ${p.parentName}。送出後無法收回。`, preview: text,
+                        })}><Send className="w-4 h-4" />送出</Btn>
+                    </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-1">
                     <ToolBadge server="notify" tool="list_messages" />

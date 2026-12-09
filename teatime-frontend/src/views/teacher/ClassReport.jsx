@@ -3,6 +3,7 @@
 // 這是什麼：視訊課「下課了」畫面＋課堂回報。老師點幾個選項（專心程度、理解程度、上次作業），
 //          預定／實際進度從備課的教學重點和上課打勾自動帶入，就產生一則格式固定的家長訊息，老師可以再改。
 //          「存到學習紀錄」只存紀錄；「傳給家長」用 LINE 直接傳（要核准），不用等星星助教或 AI 草擬。
+//          還不想傳：「存成家長報告草稿」存到學習紀錄，也存一份草稿（標日期），之後在家長通知按「使用」再改、再傳。
 // 用到的 MCP 工具：records/save_class_report、notify/list_parents、notify/send_class_report（要核准）
 // 家長那邊這種訊息標「課堂回報」，和一般訊息、繳費提醒分開。
 // ======================================================================
@@ -11,6 +12,7 @@ import { CheckCircle2, ClipboardList, Link2Off, RotateCcw, Send } from 'lucide-r
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { ApprovalDialog, Btn, ErrorBox, ToolBadge } from './ui.jsx';
+import { saveParentDraft, draftDate } from '../../notify/parentDrafts.js';
 
 // 給老師點的選項（格式統一，家長每次看到的都一樣）
 const LEVELS = [
@@ -52,7 +54,7 @@ export default function ClassReport({ summary, studentId, studentName, subject, 
     // 老師自己改過訊息就不再自動覆蓋；按「依表格重新產生」才換回來
     const [msg, setMsg] = useState(null);
     const message = msg ?? auto;
-    const [state, setState] = useState({ busy: false, saved: false, sent: false, error: null });
+    const [state, setState] = useState({ busy: false, saved: false, sent: false, drafted: null, error: null });
     const [approval, setApproval] = useState(null);
     const set = (k, v) => setR(x => ({ ...x, [k]: v }));
 
@@ -64,6 +66,15 @@ export default function ClassReport({ summary, studentId, studentName, subject, 
         try { await save(); setState(s => ({ ...s, busy: false, saved: true })); }
         catch (e) { setState(s => ({ ...s, busy: false, error: e })); }
     };
+    // 先不傳：存到學習紀錄，再把訊息存成家長報告草稿（同一堂課再存一次會覆蓋，不會多一份）
+    const onDraft = async () => {
+        setState(s => ({ ...s, busy: true, error: null }));
+        try {
+            await save();
+            const d = saveParentDraft({ id: `pd-${summary.session.id}`, studentId, text: message, kind: 'class_report', sessionId: summary.session.id });
+            setState(s => ({ ...s, busy: false, saved: true, drafted: d.createdAt }));
+        } catch (e) { setState(s => ({ ...s, busy: false, error: e })); }
+    };
     const onSend = async () => {
         setApproval(null);
         setState(s => ({ ...s, busy: true, error: null }));
@@ -74,7 +85,7 @@ export default function ClassReport({ summary, studentId, studentName, subject, 
         } catch (e) { setState(s => ({ ...s, busy: false, error: e })); }
     };
     // 存過之後又改了表格：按鈕回到可以再存
-    useEffect(() => { setState(s => (s.saved && !s.sent ? { ...s, saved: false } : s)); }, [r, msg]);
+    useEffect(() => { setState(s => (s.saved && !s.sent ? { ...s, saved: false, drafted: null } : s)); }, [r, msg]);
 
     const draftOk = !!summary.draftFocus;
     return (
@@ -136,6 +147,8 @@ export default function ClassReport({ summary, studentId, studentName, subject, 
                 <ErrorBox error={state.error} />
                 {state.sent ? (
                     <div className="flex items-center gap-1.5 text-sm font-sans text-[#6E8B71]"><CheckCircle2 className="w-4 h-4" />已存到學習紀錄，也傳給{parent?.parentName || '家長'}了。</div>
+                ) : state.drafted ? (
+                    <div className="flex items-center gap-1.5 text-sm font-sans text-[#6E8B71]"><CheckCircle2 className="w-4 h-4" />已存到學習紀錄，也存成 {draftDate(state.drafted)} 的家長報告草稿。要傳時到「家長通知 → {parent?.parentName || '家長'}」按「使用」。</div>
                 ) : state.saved && (
                     <div className="flex items-center gap-1.5 text-sm font-sans text-[#6E8B71]"><CheckCircle2 className="w-4 h-4" />已存到學習紀錄。</div>
                 )}
@@ -144,6 +157,7 @@ export default function ClassReport({ summary, studentId, studentName, subject, 
                     <span className="flex-1" />
                     <Btn variant="ghost" onClick={onExit}>{state.saved ? '回到管理學生' : '先不填，回到管理學生'}</Btn>
                     {!state.sent && <Btn variant="ghost" onClick={onSave} disabled={state.busy || state.saved}>存到學習紀錄</Btn>}
+                    {!state.sent && <Btn variant="ghost" onClick={onDraft} disabled={state.busy || !!state.drafted || !message.trim()}>先不傳，存成家長報告草稿</Btn>}
                     {!state.sent && (
                         <Btn disabled={state.busy || !parent?.lineLinked || !message.trim()} onClick={() => setApproval({
                             server: 'notify', tool: 'send_class_report', args: { student_id: studentId, text: message, session_id: summary.session.id },

@@ -10,9 +10,12 @@
 // 對應課程（PPT）：【第 11 週 P41 協調者】【第 11 週 P44 專業團隊：出題和審查分開】【期末 System 2 驗證流程】
 // ======================================================================
 import { callTool, refreshServer } from '../mcp/client.js';
-import { generateQuestions } from './ai.js';
+import { generateQuestions, repairQuestions } from './ai.js';
+import { checkQuestions } from './prompts.js';
 
 export const MAX_ROUNDS = 2;
+// 退回重出之後還有問題（錯誤或提醒）的題目：照問題清單直接改，最多改幾輪
+export const REPAIR_ROUNDS = 2;
 
 /** 請 Question Bank MCP 審查一份題目（程式規則＋驗證代理）。回傳 { results:[{index, valid, checks}], passed, failed } */
 export async function reviewQuestions({ subject, materialId, questions, useAgent = true, noFix = [] }) {
@@ -55,8 +58,20 @@ const snapshot = (round, questions, review) => ({
     }),
 });
 
+/** 每一題的問題清單：前端程式檢查（checkQuestions）＋ MCP 審查的錯誤和提醒。「第 2 題和第 4 題幾乎一樣」算在後面那題 */
+export function issuesOf(questions, review, focus) {
+    const out = questions.map(() => []);
+    const base = checkQuestions(questions, true, focus);
+    for (const t of [...base.blocks, ...base.warns]) {
+        const m = String(t).match(/^第\s*(\d+)\s*題(?:和第\s*(\d+)\s*題)?/);
+        if (m) out[Number(m[2] || m[1]) - 1]?.push(t);
+    }
+    (review?.results || []).forEach(r => out[r.index]?.push(...errorsOf(r), ...warningsOf(r)));
+    return out.map(list => [...new Set(list)]);
+}
+
 /**
- * 出題 → 審查 → 退回重出。onStep(訊息) 用來在畫面上顯示目前在哪一步。
+ * 出題 → 審查 → 退回重出 → 還有問題的直接改。onStep(訊息) 用來在畫面上顯示目前在哪一步。
  * 程式有把握的錯（計算題答案、解析）MCP 會直接修好，不用退回；修不了的才退回出題代理重出。
  * 回傳 { title, questions, review（最後一次審查結果）, fixes（每題自動修正了什麼）, log（每一輪的紀錄） }
  */
@@ -93,6 +108,40 @@ export async function coordinateQuestions({ subject, focus, material, materialId
         const rf = applyFixes(questions, review);
         questions = rf.questions; fixes = fixes.map((f, i) => mergeFix(f, rf.fixes[i]));
         log.push(snapshot(round, questions, review));
+    }
+
+    // 系統已經知道哪裡不對，就不要丟給老師自己改：把每題的問題清單交給出題代理改，改完再驗證。
+    // 改完問題變少才換上（標綠色「已自動修正」，老師可以還原）；改不掉的才留在黃色框給老師看
+    for (let round = 1; round <= REPAIR_ROUNDS; round++) {
+        const issues = issuesOf(questions, review, focus);
+        const bad = issues.map((list, i) => (list.length ? i : -1)).filter(i => i >= 0);
+        if (!bad.length) break;
+        onStep?.(`系統檢查找到 ${bad.length} 題有問題，請出題代理直接改…`);
+        let repaired;
+        try { repaired = await repairQuestions({ subject, focus, material, items: bad.map(i => ({ q: questions[i], issues: issues[i] })) }); }
+        catch { break; } // 改失敗就停在這裡，問題照樣列給老師看
+        const cand = [...questions];
+        bad.forEach((i, k) => { if (repaired[k]) cand[i] = repaired[k]; });
+        onStep?.('驗證改過的題目…');
+        let rv = await reviewQuestions({ subject, materialId, questions: cand });
+        let cf = applyFixes(cand, rv);
+        const after = issuesOf(cf.questions, rv, focus);
+        // 問題沒有變少（或驗證沒過）的題目換回原本的
+        const better = bad.filter(i => repaired[bad.indexOf(i)] && rv.results[i]?.valid !== false && after[i].length < issues[i].length);
+        const worse = bad.filter(i => !better.includes(i) && cand[i] !== questions[i]);
+        if (!better.length) break;
+        let next = cf.questions;
+        if (worse.length) {
+            next = cf.questions.map((q, i) => (worse.includes(i) ? questions[i] : q));
+            rv = await reviewQuestions({ subject, materialId, questions: next });
+            cf = applyFixes(next, rv); next = cf.questions;
+        }
+        fixes = fixes.map((f, i) => {
+            const auto = better.includes(i) ? { changes: [`依系統檢查自動改寫（原本的問題：${issues[i].map(t => String(t).replace(/^第\s*\d+\s*題[：:]?/, '')).join('；')}）`], before: questions[i] } : null;
+            return mergeFix(mergeFix(f, auto), cf.fixes[i]);
+        });
+        questions = next; review = rv;
+        log.push(snapshot(`repair${round}`, questions, review));
     }
     return { title: first.title, questions, review, fixes, log };
 }

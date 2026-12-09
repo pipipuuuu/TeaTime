@@ -20,6 +20,7 @@ import { friendlyError } from '../../errors.js';
 import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
 import { guessSubjectFromName } from '../../subjects.js';
 import HomeworkReport from './HomeworkReport.jsx';
+import { sourceOf } from '../../homework/source.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const toLocalInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -416,6 +417,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                 ) : (
                     <div className="space-y-3">
                         {qs.map((q, i) => <QuestionEditor key={i} q={q} i={i} onChange={p => setQ(i, p)}
+                            src={sourceOf(q, mat?.text, pages)}
                             fix={fixes[i]?.sig === sig(q) ? fixes[i] : null} onUndoFix={() => undoFix(i)}
                             onDelete={() => { setQs(qs.filter((_, k) => k !== i)); setFixes(fixes.filter((_, k) => k !== i)); setPlans([]); }} />)}
                         <div className="flex flex-wrap gap-2">
@@ -483,7 +485,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
 }
 
 // 一題的編輯器：題目、選項、答案、解析
-function QuestionEditor({ q, i, onChange, onDelete, fix, onUndoFix }) {
+function QuestionEditor({ q, i, onChange, onDelete, fix, onUndoFix, src }) {
     const setOpt = (j, v) => onChange({ options: q.options.map((o, k) => (k === j ? v : o)) });
     return (
         <div className="rounded-lg border border-[#E8E6E1] p-3 space-y-2">
@@ -535,6 +537,11 @@ function QuestionEditor({ q, i, onChange, onDelete, fix, onUndoFix }) {
                     課綱 <b>{q.syllabus.code}</b>　{q.syllabus.text}
                 </div>
             )}
+            {/* 出處：AI 抄的教材原句，程式在教材裡找到才顯示；找不到就用正確答案找出現的那一行（標「推測」） */}
+            <div className="text-xs font-sans text-[#8299A8]" title={src?.guessed ? 'AI 沒有寫出處，這是用正確答案在教材裡找到的位置' : '這題出題依據的教材原句'}>
+                出處 {src ? <><b>{src.page ? `教材第 ${src.page} 頁` : '教材'}</b>{src.guessed && '（推測）'}<span className="ml-2">「{src.quote}」</span></>
+                    : <span className="text-[#B3B0A6]">在教材裡找不到這題的依據，請確認是不是教材的內容</span>}
+            </div>
         </div>
     );
 }
@@ -620,7 +627,8 @@ export function HomeworkEdit({ student, assignment, onSaved, onCancel }) {
 
             <Section n={2} title="題目" done={qs.length > 0 && !checks.blocks.length} hint={`共 ${qs.length} 題`}>
                 <div className="space-y-3">
-                    {qs.map((q, i) => <QuestionEditor key={i} q={q} i={i} onChange={p => setQ(i, p)} onDelete={() => removeQ(i)} />)}
+                    {qs.map((q, i) => <QuestionEditor key={i} q={q} i={i} onChange={p => setQ(i, p)} onDelete={() => removeQ(i)}
+                        src={sourceOf(q, assignment.material, null)} />)}
                     {[...checks.blocks, ...checks.warns].length > 0 && (
                         <CheckList blocks={checks.blocks} warns={checks.warns} />
                     )}
