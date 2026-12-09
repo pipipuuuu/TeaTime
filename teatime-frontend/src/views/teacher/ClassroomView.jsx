@@ -7,10 +7,12 @@
 //   library/search_materials、get_material（從教材庫打開教材）
 //   calendar/get_class_prep、save_class_practice_result（隨堂練習：備課的答案卡、把結果存進學習紀錄）
 // 視訊本身用 WebRTC，不是 MCP（MCP 適合「工具和資料」，不適合即時影音串流）。
-// 按「確定下課」後，會用這堂課的教材＋備忘錄寫的教學重點，在背景產生課後複習草稿（homework/drafts.js），老師審過才發布。
+// 教學重點：備課時寫好一條一條，上課時在右邊打勾（calendar/save_class_points），不用邊上課邊打字。
+// 按「確定下課」後，會用這堂課的教材＋打勾的教學重點，在背景產生課後複習草稿（homework/drafts.js），老師審過才發布；
+// 下課畫面可以填課堂回報（ClassReport.jsx），存進學習紀錄、也可以直接傳給家長。
 // ======================================================================
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MonitorUp, BookOpen, Loader2, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Lasso, Trash2, Undo2, Redo2, FolderOpen, PanelRightClose, PanelRightOpen, ClipboardCheck, KeyRound, X } from 'lucide-react';
+import { MonitorUp, BookOpen, ListChecks, Plus, Check, Loader2, Camera, CameraOff, PhoneOff, User, ArrowLeft, Cloud, Mic, MicOff, Pencil, Lasso, Trash2, Undo2, Redo2, FolderOpen, PanelRightClose, PanelRightOpen, ClipboardCheck, KeyRound, X } from 'lucide-react';
 import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { MaterialService } from '../../../services/api.js';
@@ -23,6 +25,8 @@ import PageStage from '../../classroom/PageStage.jsx';
 import PracticePanel from '../../classroom/PracticePanel.jsx';
 import ClassPrepDialog from './ClassPrepDialog.jsx';
 import { friendlyError } from '../../errors.js';
+import { coreSubject } from '../../subjects.js';
+import ClassReport from './ClassReport.jsx';
 import { openSignal, iceServers } from '../../classroom/signal.js';
 
 // 上課視訊頁。
@@ -60,11 +64,34 @@ function startSession(classId, studentId) {
 }
 
 // ---- 主畫面：教材／分享畫面＋畫筆＋視訊＋下課備忘錄 ----
-export default function ClassroomView({ studentId, classId, materialId, noMaterial = false, onExit }) {
+export default function ClassroomView({ studentId, classId, materialId, noMaterial = false, subject = '', onExit }) {
     const profile = useTool('records', 'get_student_profile', { student_id: studentId });
     const mats = useTool('library', 'search_materials', { query: '*' });
     const prepTool = useTool('calendar', 'get_class_prep', classId ? { class_id: classId } : null);
     const prep = prepTool.data?.prep || null;
+    // 這堂課的科目：上國文課就只列國文的教材（排課的科目；臨時上課用學生的第一個科目）
+    const subj = coreSubject(subject || profile.data?.student?.subjects?.[0] || '');
+    const sameSubject = (m) => !subj || !m.subject || coreSubject(m.subject) === subj;
+
+    // ---- 教學重點：備課寫的清單，上課講了就打勾 ----
+    // 老師還沒動過時用備課存的那份；打勾、加重點之後用這裡的
+    const [edited, setPoints] = useState(null);
+    const points = edited ?? (prepTool.data ? prep?.points || [] : null);
+    const [pointDraft, setPointDraft] = useState('');
+    const [pointErr, setPointErr] = useState(null);
+    const savePoints = (next) => {
+        setPoints(next);
+        if (!classId) return;
+        callTool('calendar', 'save_class_points', { class_id: classId, points: next })
+            .then(() => setPointErr(null)).catch(e => setPointErr(friendlyError(e, '打勾沒存到，下課前會再存一次')));
+    };
+    const togglePoint = (i) => savePoints(points.map((p, j) => (j === i ? { ...p, done: !p.done } : p)));
+    const addPoint = () => {
+        const t = pointDraft.trim();
+        if (!t) return;
+        savePoints([...(points || []), { text: t, done: true }]); // 上課臨時加的就是剛講的，直接打勾
+        setPointDraft('');
+    };
 
     const [session, setSession] = useState(null);
     const [error, setError] = useState(null);
@@ -455,8 +482,10 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
         // 課表指定的教材還在教材庫裡就用它，不然用第一份（課程還沒指定教材時 materialId 是空的）
         const list = mats.data?.materials;
         if (noMaterial && !materialId) return; // 排課時選了「不用教材」：不要自動打開第一份教材
-        if (!matId && list?.length) setMatId((list.find(m => m.id === materialId) || list[0]).id);
-    }, [mats.data, matId, materialId, noMaterial]);
+        if (matId || !list?.length) return;
+        const pick = list.find(m => m.id === materialId) || list.find(m => m.subject && sameSubject(m)) || (!subj && list[0]);
+        if (pick) setMatId(pick.id);
+    }, [mats.data, matId, materialId, noMaterial]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // 讀教材。Google 雲端的教材後端讀不到內容，由瀏覽器用老師的授權從雲端讀；
     // 還沒授權時不能自己跳授權視窗（瀏覽器會擋），先停在 needDrive 等老師按按鈕（clicked=true）
@@ -646,18 +675,22 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
             // 先算有上到的頁面（掛斷、關掉教材前；沒有翻頁紀錄就用整份出題）
             const pages = await coveredPages().catch(() => null);
             await practiceApi.current?.save().catch(() => {}); // 隨堂練習還沒存的，下課時存進學習紀錄
-            const r = await callTool('records', 'end_class_session', { session_id: session.id, note });
+            // 課後複習和學習紀錄用的重點：打勾的教學重點＋右邊補充的備註
+            const done = (points || []).filter(p => p.done).map(p => p.text);
+            const focus = [...done, note.trim()].filter(Boolean).join('\n');
+            if (classId && points?.length) await callTool('calendar', 'save_class_points', { class_id: classId, points }).catch(() => {});
+            const r = await callTool('records', 'end_class_session', { session_id: session.id, note: focus });
             hangUpRef.current('end');
             Object.values(streamsRef.current).forEach(stopStream);
             setScreenStream(null); setCamStream(null); setMicStream(null);
-            setSummary({ ...r, draftFocus: note.trim() });
+            setSummary({ ...r, draftFocus: focus, planned: (points || []).map(p => p.text), done, note: note.trim() });
             // 下課就在背景出課後複習草稿（不用等），老師之後在「管理學生 → 課後作業」檢查再發布
             const id = material?.material_id || matId;
             const meta = mats.data?.materials?.find(m => m.id === id);
             createDraftAfterClass({
                 studentId, studentName, sessionId: session.id, classId,
                 subject: meta?.subject || profile.data?.student?.subjects?.[0] || '數學',
-                focus: note, materialId: id, materialTitle: material?.title || meta?.title, materialText: material?.text, pages,
+                focus, materialId: id, materialTitle: material?.title || meta?.title, materialText: material?.text, pages,
             });
         } catch (e) { setError(e); }
     });
@@ -704,20 +737,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
     const studentName = profile.data?.student?.name || '學生';
 
     if (summary) {
-        return (
-            <div className="h-full flex items-center justify-center p-6">
-                <div className="morandi-card p-6 max-w-sm w-full text-center">
-                    <div className="text-xl font-bold text-[#5D5963] mb-2">下課了</div>
-                    <p className="text-sm font-sans text-[#8299A8] mb-3">和 {studentName} 上了 {summary.minutes} 分鐘，已記錄到學習紀錄。</p>
-                    <p className={`text-xs font-sans rounded-lg px-3 py-2 mb-4 text-left ${summary.draftFocus ? 'bg-[#9CB39E]/15 text-[#5D5963]' : 'bg-[#BA8781]/10 text-[#BA8781]'}`}>
-                        {summary.draftFocus
-                            ? '系統正在依今天的教材和教學重點出課後複習，約 30 秒後會出現在「管理學生 → 課後作業」，請檢查後再發布。'
-                            : '這堂課沒有寫教學重點，所以沒有自動出課後複習。可以到「管理學生 → 課後作業」補寫重點再出題。'}
-                    </p>
-                    <Btn onClick={onExit} className="w-full">回到管理學生</Btn>
-                </div>
-            </div>
-        );
+        return <ClassReport summary={summary} studentId={studentId} studentName={studentName} subject={subject || profile.data?.student?.subjects?.[0] || ''}
+                            onExit={onExit} />;
     }
 
     return (
@@ -756,7 +777,9 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                     <select ref={matSelectRef} value={matId} onChange={e => { setMatId(e.target.value); setStage('material'); }} aria-label="換教材"
                             className="bg-transparent text-white text-sm font-sans font-medium min-w-0 max-w-[36vw] focus:outline-none cursor-pointer">
                         {!matId && <option value="" className="text-black">— 選一份教材 —</option>}
-                        {(mats.data?.materials || []).map(m => <option key={m.id} value={m.id} className="text-black">{m.title}</option>)}
+                        {(mats.data?.materials || []).filter(m => sameSubject(m) || m.id === matId).map(m => (
+                            <option key={m.id} value={m.id} className="text-black">{m.kind === 'exam' ? '［考卷］' : ''}{m.title}</option>
+                        ))}
                     </select>
                 </label>
                 <input ref={fileInput} type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,.md" className="hidden" onChange={openLocalFile} />
@@ -790,7 +813,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                     ) : material ? (
                         <div className="relative w-full h-full">
                         {/* 只有文字（舊教材當初沒留原始檔）：說明為什麼沒有翻頁、縮放，並可以補上原始檔 */}
-                        {material._meta?.source !== 'google_drive' && (
+                        {material._meta?.source !== 'google_drive' && mats.data?.materials?.find(m => m.id === material.material_id)?.kind !== 'exam' && (
                             <div className="absolute top-2 left-2 right-2 z-10 flex flex-wrap items-center gap-2 rounded-lg bg-[#2F2D33]/90 backdrop-blur px-3 py-2 text-xs font-sans text-white shadow-lg">
                                 <span className="flex-1 min-w-48">這份教材當初只存了文字，看不到原本的版面，也不能翻頁、縮放。補上原始 PDF 或圖片，就會照原本的樣子一頁一頁顯示。</span>
                                 <input ref={attachInput} type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" className="hidden" onChange={attachOriginal} />
@@ -882,8 +905,30 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                         )}
                         <span className="absolute bottom-1 left-2 text-[11px] font-sans text-white/80">{studentName}{peerState === 'connected' && '・已連線'}</span>
                     </div>
-                    <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="今天的教學重點（下課後會用來自動出課後複習）"
-                              className="hidden md:block w-full flex-1 min-h-20 bg-white/10 rounded-lg p-2 text-xs font-sans text-white placeholder-white/40 focus:outline-none" />
+                    <div className="hidden md:flex flex-col flex-1 min-h-0 gap-1.5 rounded-lg bg-white/10 p-2">
+                        <div className="flex items-center gap-1 text-xs font-sans text-white/80"><ListChecks className="w-3.5 h-3.5" />教學重點<span className="text-white/40">（講了就打勾）</span></div>
+                        <div className="flex-1 min-h-0 overflow-y-auto space-y-1">
+                            {(points || []).map((p, i) => (
+                                <button key={i} type="button" onClick={() => togglePoint(i)} title={p.done ? '按一下取消打勾' : '講完了就打勾'}
+                                        className={`w-full flex items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-xs font-sans ${p.done ? 'bg-[#9CB39E]/30 text-white' : 'hover:bg-white/10 text-white/85'}`}>
+                                    <span className={`mt-px w-3.5 h-3.5 flex-shrink-0 rounded border flex items-center justify-center ${p.done ? 'bg-[#9CB39E] border-[#9CB39E]' : 'border-white/50'}`}>
+                                        {p.done && <Check className="w-3 h-3" />}
+                                    </span>
+                                    <span className={p.done ? 'line-through decoration-white/40' : ''}>{p.text}</span>
+                                </button>
+                            ))}
+                            {points && !points.length && <div className="text-[11px] font-sans text-white/40 px-1">備課時沒有寫重點：可以在下面加，或上完課再補</div>}
+                        </div>
+                        <div className="flex gap-1">
+                            <input value={pointDraft} onChange={e => setPointDraft(e.target.value)} placeholder="加一個重點（Enter）"
+                                   onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); addPoint(); } }}
+                                   className="flex-1 min-w-0 bg-white/10 rounded px-1.5 py-1 text-xs font-sans text-white placeholder-white/40 focus:outline-none" />
+                            <button type="button" onClick={addPoint} disabled={!pointDraft.trim()} aria-label="加入重點" className="rounded px-1.5 hover:bg-white/20 disabled:opacity-30"><Plus className="w-3.5 h-3.5" /></button>
+                        </div>
+                        <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="其他補充（可不填）" rows={2}
+                                  className="w-full bg-white/10 rounded p-1.5 text-xs font-sans text-white placeholder-white/40 focus:outline-none resize-none" />
+                        {pointErr && <div className="text-[10px] font-sans text-[#F0B8B2]">{pointErr}</div>}
+                    </div>
                 </div>
             </div>
 
@@ -930,8 +975,8 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
               </div>
             </div>
             {prepDialog && (
-                <ClassPrepDialog cls={{ id: classId, studentName, subject: profile.data?.student?.subjects?.[0] || '', title: '', materialId: matId || null }}
-                                 onClose={() => setPrepDialog(false)} onSaved={() => prepTool.reload()} />
+                <ClassPrepDialog cls={{ id: classId, studentName, subject: subject || profile.data?.student?.subjects?.[0] || '', title: '', materialId: matId || null }}
+                                 onClose={() => setPrepDialog(false)} onSaved={(p) => { prepTool.reload(); if (p?.points) setPoints(p.points); }} />
             )}
         </div>
     );

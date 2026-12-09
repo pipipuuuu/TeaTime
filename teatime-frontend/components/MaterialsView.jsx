@@ -14,6 +14,8 @@ import { confirmDialog } from './ConfirmDialog.jsx';
 
 const SUBJECT_OPTIONS = CORE_SUBJECTS;
 const GRADE_OPTIONS   = ['國一', '國二', '國三'];
+// 類別：一般教材（課本、講義、習作）和考卷（自己的、出題存的、其他 AI 出的）。備課只列考卷。
+const KIND_OPTIONS    = [['material', '教材'], ['exam', '考卷']];
 
 function formatSize(bytes) {
     if (!bytes) return '';
@@ -65,6 +67,15 @@ function MaterialCard({ mat, onDelete, expanded, onToggle, onChange, onAttach })
                 {mat.source === 'drive' && (
                     <span className="px-2 py-0.5 rounded-full bg-[#5B7FA6]/10 text-[#5B7FA6] font-medium">Google 雲端</span>
                 )}
+                <select value={mat.kind || 'material'} onChange={e => onChange(mat.id, { kind: e.target.value })} aria-label="類別"
+                        className={`rounded-full px-2 py-0.5 font-medium border-0 cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#8299A8] ${mat.kind === 'exam' ? 'bg-[#E5D298]/50 text-[#9A6B2F]' : 'bg-[#9CB39E]/15 text-[#5F7F62]'}`}>
+                    {KIND_OPTIONS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+                {mat.answerKey?.length > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#E5D298]/30 text-[#9A6B2F]" title="從出題存的考卷：備課選這份會直接帶入答案">
+                        附答案卡（{mat.answerKey.reduce((n, s) => n + s.items.length, 0)} 題）
+                    </span>
+                )}
                 {/* 科目、年級是從檔名自動判斷的，猜錯可以直接改 */}
                 <select value={coreSubject(mat.subject)} onChange={e => onChange(mat.id, { subject: e.target.value })} aria-label="科目"
                         className={`rounded-full px-2 py-0.5 font-medium border-0 cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#8299A8] ${mat.subject ? 'bg-[#8299A8]/10 text-[#8299A8]' : 'bg-[#BA8781]/10 text-[#BA8781]'}`}>
@@ -77,7 +88,7 @@ function MaterialCard({ mat, onDelete, expanded, onToggle, onChange, onAttach })
                     {GRADE_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
                 </select>
                 {/* 舊教材當初只存了文字：上課看不到原本的版面，可以補上原始檔 */}
-                {mat.source !== 'drive' && !mat.hasFile && (
+                {mat.source !== 'drive' && !mat.hasFile && !mat.answerKey?.length && (
                     <label className="px-2 py-0.5 rounded-full bg-[#BA8781]/10 text-[#BA8781] font-medium cursor-pointer hover:bg-[#BA8781]/20"
                            title="這份當初只存了文字，上課時不能翻頁、縮放。補上原始 PDF 或圖片就會照原本的版面顯示。">
                         只有文字・補上原始 PDF
@@ -187,7 +198,7 @@ export default function MaterialsView() {
 
     // 從電腦上傳：PDF、圖片會留原始檔，上課時照原本的版面一頁一頁顯示
     const [uploading, setUploading] = useState(false);
-    const uploadFiles = async (e) => {
+    const uploadFiles = (kind = '') => async (e) => {
         const files = [...(e.target.files || [])];
         e.target.value = '';
         if (!files.length) return;
@@ -195,7 +206,7 @@ export default function MaterialsView() {
         setError('');
         try {
             for (const f of files) {
-                const m = await MaterialService.uploadMaterial(f, subject, grade);
+                const m = await MaterialService.uploadMaterial(f, subject, grade, kind);
                 setMaterials(prev => [m, ...prev]);
             }
         } catch (err) {
@@ -231,9 +242,11 @@ export default function MaterialsView() {
     // 清單上方的科目、年級篩選（兩個可以一起用）
     const [filter, setFilter] = useState(null);
     const [gradeFilter, setGradeFilter] = useState(null);
+    const [kindFilter, setKindFilter] = useState(null);
+    const byKind = (m, k) => (k === null ? true : (m.kind || 'material') === k);
     const bySubject = (m, s) => (s === null ? true : s === '未分類' ? !m.subject : coreSubject(m.subject) === s);
     const byGrade = (m, g) => (g === null ? true : g === '未分類' ? !m.grade : m.grade === g);
-    const shown = materials.filter(m => bySubject(m, filter) && byGrade(m, gradeFilter));
+    const shown = materials.filter(m => byKind(m, kindFilter) && bySubject(m, filter) && byGrade(m, gradeFilter));
 
     const handleAttach = async (id, file) => {
         setError('');
@@ -259,7 +272,7 @@ export default function MaterialsView() {
         <div className="max-w-3xl mx-auto space-y-6">
             <div>
                 <h2 className="text-xl font-bold text-[#5D5963] font-sans tracking-wide">教材庫</h2>
-                <p className="text-sm text-[#B3B0A6] font-sans mt-1">從 Google 雲端匯入課本、講義，出題、上課和 AI 助教都可以直接選取使用。檔案留在你的雲端，TeaTime 不保存教材內容。</p>
+                <p className="text-sm text-[#B3B0A6] font-sans mt-1">課本、講義放「教材」；自己的考卷、題庫出的題目、其他 AI 出的卷子放「考卷」，備課時直接選。題庫的題目按「存成考卷」就會出現在這裡。</p>
             </div>
 
             {/* 上傳區 */}
@@ -294,8 +307,12 @@ export default function MaterialsView() {
                     </div>
                     <label className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-[#8299A8] text-[#8299A8] text-sm font-sans font-medium hover:bg-[#8299A8]/10 whitespace-nowrap cursor-pointer ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
                         {uploading ? <Loader className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                        {uploading ? '上傳中…' : '選擇檔案'}
-                        <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,.md" className="hidden" onChange={uploadFiles} />
+                        {uploading ? '上傳中…' : '上傳教材'}
+                        <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,.md" className="hidden" onChange={uploadFiles('material')} />
+                    </label>
+                    <label className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-[#C9A95B] text-[#9A6B2F] text-sm font-sans font-medium hover:bg-[#E5D298]/30 whitespace-nowrap cursor-pointer ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
+                        <Upload className="w-4 h-4" />上傳考卷
+                        <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,.md" className="hidden" onChange={uploadFiles('exam')} />
                     </label>
                 </div>
 
@@ -309,9 +326,18 @@ export default function MaterialsView() {
             <div className="space-y-3">
                 {materials.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-sans text-[#8299A8] w-8">類別</span>
+                        {[[null, '全部'], ...KIND_OPTIONS].map(([k, label]) => {
+                            const n = materials.filter(m => byKind(m, k) && bySubject(m, filter) && byGrade(m, gradeFilter)).length;
+                            return <Chip key={k || 'all'} label={label} n={n} active={kindFilter === k} onClick={() => setKindFilter(k)} />;
+                        })}
+                    </div>
+                )}
+                {materials.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-sans text-[#8299A8] w-8">科目</span>
                         {[null, ...SUBJECT_OPTIONS, '未分類'].map(s => {
-                            const n = materials.filter(m => bySubject(m, s) && byGrade(m, gradeFilter)).length;
+                            const n = materials.filter(m => byKind(m, kindFilter) && bySubject(m, s) && byGrade(m, gradeFilter)).length;
                             if (s === '未分類' && !n) return null;
                             return <Chip key={s || 'all'} label={s || '全部'} n={n} active={filter === s} onClick={() => setFilter(s)} />;
                         })}
@@ -321,7 +347,7 @@ export default function MaterialsView() {
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-sans text-[#8299A8] w-8">年級</span>
                         {[null, ...GRADE_OPTIONS, '未分類'].map(g => {
-                            const n = materials.filter(m => byGrade(m, g) && bySubject(m, filter)).length;
+                            const n = materials.filter(m => byKind(m, kindFilter) && byGrade(m, g) && bySubject(m, filter)).length;
                             if (g === '未分類' && !n) return null;
                             return <Chip key={g || 'all'} label={g || '全部'} n={n} active={gradeFilter === g} onClick={() => setGradeFilter(g)} />;
                         })}

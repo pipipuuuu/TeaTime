@@ -199,7 +199,7 @@ function App() {
                                     <button onClick={() => dismiss(a.key)} aria-label="關閉提醒" className="text-[#B3B0A6] hover:text-[#5D5963]"><X className="w-4 h-4" /></button>
                                 </div>
                                 {a.cls.mode !== 'offline' && a.minutes <= 10 && (
-                                    <button onClick={() => { dismiss(a.key); startClass({ studentId: a.cls.studentId, classId: a.cls.id, materialId: a.cls.materialId }); }}
+                                    <button onClick={() => { dismiss(a.key); startClass({ studentId: a.cls.studentId, classId: a.cls.id, materialId: a.cls.materialId, noMaterial: a.cls.noMaterial, subject: a.cls.subject }); }}
                                             className="mt-2 w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-[#9CB39E] text-white text-sm font-sans hover:bg-[#8AA38C]">
                                         <Video className="w-4 h-4" />去上課
                                     </button>

@@ -369,7 +369,7 @@ def record_attempt(subject: str, unit: str, score: int, ctx: Context, wrong_topi
 
 def _session_out(s: ClassSessionEntity) -> dict:
     return {"id": s.id, "classId": s.class_id, "studentId": s.student_id, "startedAt": iso(s.started_at),
-            "endedAt": iso(s.ended_at), "note": s.note or ""}
+            "endedAt": iso(s.ended_at), "note": s.note or "", "report": s.report or None}
 
 
 # 【第 6 週 P6 韌性、冪等（idempotent）】重複呼叫不會多一筆：網路重送、React 開發模式跑兩次都安全
@@ -428,6 +428,34 @@ def end_class_session(session_id: str, ctx: Context, note: str = "") -> dict:
             db.commit()
         minutes = max(1, round((s.ended_at - s.started_at).total_seconds() / 60))
         return {"session": _session_out(s), "minutes": minutes, **meta("records")}
+
+
+# 下課後的課堂回報：老師點選專心程度、理解程度…，加上預定／實際進度和備註，存進這堂課的上課紀錄。
+# 給家長的訊息另外用 notify/send_class_report 傳（要核准）；這裡只存紀錄，不傳任何東西。
+REPORT_LEVELS = {"focus", "understanding", "homework"}
+REPORT_TEXTS = {"planned": 600, "actual": 600, "note": 1000, "next": 600, "message": 2000}
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
+def save_class_report(session_id: str, report: dict, ctx: Context) -> dict:
+    """存下課後的課堂回報（整份覆蓋）。report：focus（專心程度）、understanding（理解程度）、homework（上次作業）
+    都是老師選的短句；planned（預定進度）、actual（實際進度）、note（今天的狀況）、next（下次／回家要做的）、
+    message（要給家長的訊息草稿）。只存紀錄，不會傳給家長。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        s = db.get(ClassSessionEntity, session_id)
+        if not s or s.teacher_id != actor.id:
+            raise fail(NOT_FOUND, f"找不到上課紀錄 {session_id}")
+        if not isinstance(report, dict):
+            raise fail(INVALID_PARAMS, "report 要是物件")
+        clean = {k: str(report.get(k) or "").strip()[:40] for k in REPORT_LEVELS}
+        clean.update({k: str(report.get(k) or "").strip()[:n] for k, n in REPORT_TEXTS.items()})
+        old = s.report or {}
+        if old.get("sentAt"):
+            clean["sentAt"] = old["sentAt"]  # 已經傳給家長的時間保留（傳的時候由 notify 記）
+        clean["savedAt"] = iso(utcnow())
+        s.report = clean
+        db.commit()
+        return {"session": _session_out(s), **meta("records")}
 
 
 # ---------- 下堂課要問的問題：學生隨時記，上課前一天才一起傳給老師 ----------
@@ -557,14 +585,16 @@ def list_class_history(student_id: str, ctx: Context, limit: int = 30) -> dict:
             items.append({"classId": c.id, "subject": c.subject, "title": c.title or c.subject, "mode": c.mode,
                           "start": iso(c.start_at), "end": iso(c.end_at), "held": bool(ss),
                           "minutes": sum(minutes(s) or 0 for s in ss) or None,
-                          "note": "\n".join(s.note for s in ss if s.note), "material": material(c.material_id)})
+                          "note": "\n".join(s.note for s in ss if s.note), "material": material(c.material_id),
+                          "report": next((s.report for s in reversed(ss) if s.report), None)})
         # 沒有排課、直接按「開始上課」的紀錄（或提早開始上的課）
         for s in (x for v in by_class.values() for x in v):
             c = db.get(ClassEntity, s.class_id) if s.class_id else None
             items.append({"classId": s.class_id, "subject": c.subject if c else "",
                           "title": (c.title or c.subject) if c else "臨時上課", "mode": "online",
                           "start": iso(s.started_at), "end": iso(s.ended_at or s.started_at), "held": True,
-                          "minutes": minutes(s), "note": s.note or "", "material": material(c.material_id if c else None)})
+                          "minutes": minutes(s), "note": s.note or "", "material": material(c.material_id if c else None),
+                          "report": s.report or None})
         items.sort(key=lambda x: x["start"], reverse=True)
         return {"classes": items[:limit], "total": len(items), **meta("records", **PII)}
 

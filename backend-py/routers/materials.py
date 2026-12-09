@@ -14,7 +14,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from database import get_db
-from models import MaterialEntity
+from models import ExamEntity, MaterialEntity
 from services.scan_service import ScanService
 from services import file_store
 from routers.owner import current_teacher
@@ -94,12 +94,24 @@ def guess_grade(text: str) -> str | None:
     return None
 
 
+# 考卷還是一般教材：檔名有「考卷、試卷、測驗、小考、段考、模擬考、評量、卷」就當考卷（習作、講義不算）。猜錯老師可以在教材庫改。
+KINDS = ("material", "exam")
+_EXAM_WORDS = ("考卷", "試卷", "試題", "測驗", "小考", "段考", "月考", "期中考", "期末考", "模擬考", "會考", "評量", "隨堂卷", "練習卷", "卷")
+
+
+def guess_kind(text: str) -> str:
+    t = text or ""
+    return "exam" if any(w in t for w in _EXAM_WORDS) else "material"
+
+
 def _material_out(m: MaterialEntity) -> dict:
     return {
         "id": str(m.id),
         "filename": m.filename,
         "subject": m.subject,
         "grade": m.grade,
+        "kind": m.kind or guess_kind(m.filename),
+        "answerKey": m.answer_key or None,
         "contentPreview": (m.content or "")[:200],
         "contentLength": len(m.content or ""),
         "fileSize": m.file_size,
@@ -121,6 +133,8 @@ def list_materials(db: Session = Depends(get_db), teacher: str = Depends(current
             m.subject, changed = g, True
         if not m.grade and (g := guess_grade(m.filename)):
             m.grade, changed = g, True
+        if not m.kind:
+            m.kind, changed = guess_kind(m.filename), True
     if changed:
         db.commit()
     return [_material_out(m) for m in items]
@@ -173,6 +187,7 @@ class DriveMaterialReq(BaseModel):
     sizeBytes: int | None = None
     subject: str = ""
     grade: str = ""
+    kind: str = ""
 
 
 # Google 雲端的教材：只記檔名和雲端檔案 ID，內容不存在後端（老師的檔案留在老師的雲端）
@@ -186,6 +201,7 @@ def add_drive_material(req: DriveMaterialReq, db: Session = Depends(get_db), tea
         return _material_out(old)
     mat = MaterialEntity(teacher_id=teacher, filename=req.name or "未命名", subject=req.subject or guess_subject(req.name),
                          grade=req.grade or guess_grade(req.name),
+                         kind=req.kind if req.kind in KINDS else guess_kind(req.name),
                          content=None, file_size=req.sizeBytes, source="drive",
                          drive_file_id=req.fileId, mime_type=req.mimeType or None)
     db.add(mat)
@@ -215,6 +231,7 @@ async def upload_material(
     file: UploadFile = File(...),
     subject: str = Form(""),
     grade: str = Form(""),
+    kind: str = Form(""),
     db: Session = Depends(get_db),
     teacher: str = Depends(current_teacher),
 ):
@@ -237,6 +254,7 @@ async def upload_material(
         filename=file.filename or "unknown",
         subject=subject or guess_subject(file.filename or ""),
         grade=grade or guess_grade(file.filename or ""),
+        kind=kind if kind in KINDS else guess_kind(file.filename or ""),
         content=content,
         file_size=size,
         mime_type=VIEW_EXTS.get(ext) or file.content_type,
@@ -281,6 +299,7 @@ async def attach_material_file(material_id: UUID, file: UploadFile = File(...), 
 class MaterialPatch(BaseModel):
     subject: str | None = None
     grade: str | None = None
+    kind: str | None = None
 
 
 @router.patch("/{material_id}")
@@ -291,8 +310,88 @@ def update_material(material_id: UUID, req: MaterialPatch, db: Session = Depends
         m.subject = req.subject or None
     if req.grade is not None:
         m.grade = req.grade or None
+    if req.kind is not None:
+        if req.kind not in KINDS:
+            raise HTTPException(status_code=400, detail="類別只能是教材或考卷")
+        m.kind = req.kind
     db.commit()
     return _material_out(m)
+
+
+# ---- 出題的結果存成一份考卷（放進教材庫的「考卷」）----
+# 學生看的內容只有題目和選項（不放答案）；答案另外存成答案卡，備課選這份考卷就直接帶入。
+_SECTION_OF = {  # 出題的題型 → 考卷上的大題、答案卡的題型
+    "single": ("選擇題", "choice"), "multiple": ("多選題", "fill"), "fill": ("填充題", "fill"),
+    "calculation": ("計算題", "manual"), "short": ("問答題", "manual"),
+}
+_ORDER = ["single", "multiple", "fill", "calculation", "short"]
+_CN = "一二三四五六七八九十"
+
+
+class ExamsToPaperReq(BaseModel):
+    examIds: list[str]
+    title: str = ""
+
+
+def _choice_letter(e: ExamEntity) -> str:
+    a = (e.answer_text or "").strip().upper()
+    m = re.match(r"^\(?([A-E])\)?", a)
+    return m.group(1) if m else ""
+
+
+def _paper(exams: list[ExamEntity], title: str) -> tuple[str, list[dict]]:
+    """排成考卷文字（學生看的，沒有答案）和答案卡。同一題型放在同一大題，題號每一大題從 1 開始。"""
+    lines, sections = [title, ""], []
+    groups: dict[str, list[ExamEntity]] = {}
+    for e in exams:
+        groups.setdefault(e.question_type if e.question_type in _SECTION_OF else "short", []).append(e)
+    for t in [x for x in _ORDER if x in groups]:
+        name, card_type = _SECTION_OF[t]
+        sec_name = f"{_CN[len(sections)] if len(sections) < 10 else len(sections) + 1}、{name}"
+        lines.append(sec_name)
+        items = []
+        for i, e in enumerate(groups[t], 1):
+            lines.append(f"{i}. {(e.stem_text or '').strip()}")
+            for opt in e.options_data or []:
+                lines.append(f"   {opt}")
+            lines.append("")
+            if card_type == "choice":
+                ans = _choice_letter(e)
+            elif e.answers_data:
+                ans = "/".join(str(x) for x in e.answers_data if str(x).strip())
+            else:
+                ans = (e.answer_text or "").strip()
+            items.append({"n": str(i), "type": card_type, "answer": ans[:200], "pos": None})
+        sections.append({"name": sec_name, "items": items})
+    return "\n".join(lines).strip() + "\n", sections
+
+
+@router.post("/from-exams")
+def save_exams_as_paper(req: ExamsToPaperReq, db: Session = Depends(get_db), teacher: str = Depends(current_teacher)):
+    """把題庫裡選的題目存成教材庫的一份考卷（kind=exam），附答案卡。只能用自己的題目。"""
+    ids = []
+    for x in req.examIds[:200]:
+        try:
+            ids.append(UUID(str(x)))
+        except ValueError:
+            continue
+    rows = db.query(ExamEntity).filter(ExamEntity.id.in_(ids), ExamEntity.teacher_id == teacher).all() if ids else []
+    if not rows:
+        raise HTTPException(status_code=404, detail="找不到這些題目")
+    order = {i: n for n, i in enumerate(ids)}
+    rows.sort(key=lambda e: (e.batch_order if e.batch_order is not None else 10 ** 6, order.get(e.id, 0)))
+    first = rows[0]
+    # 主題常常是課本檔名（例如「04-114國中國文1上課本-L03母親的教誨(114f242105)」）：拿掉前面的編號和括號裡的檔案代碼
+    topic = re.sub(r"^\d+[-_ ]+|\([0-9a-zA-Z]{6,}\)|\.pdf$", "", (first.topic or "").strip()).strip()
+    title = (req.title or "").strip()[:200] or f"{first.subject or ''}{'・' + topic if topic else ''} 練習卷".strip("・ ")
+    content, sections = _paper(rows, title)
+    mat = MaterialEntity(teacher_id=teacher, filename=title, subject=first.subject or guess_subject(title),
+                         grade=first.grade or guess_grade(title), content=content, file_size=len(content.encode()),
+                         mime_type="text/plain", kind="exam", answer_key=sections)
+    db.add(mat)
+    db.commit()
+    db.refresh(mat)
+    return _material_out(mat)
 
 
 @router.delete("/{material_id}")

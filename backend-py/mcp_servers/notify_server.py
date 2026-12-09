@@ -211,6 +211,26 @@ def send_line_message(student_id: str, text: str, ctx: Context) -> dict:
         return {"sent": True, "channel": m.channel, "message": _message_out(m), **meta("notify")}
 
 
+# 下課後的課堂回報：老師在下課畫面填好表格、改好文字，直接傳給家長（不用等星星助教或 AI 草擬）。
+# kind="class_report"，和一般訊息、繳費提醒分開顯示。
+@guard.tool(mcp, roles=TEACHER, approval=True, read_only=False, idempotent=False)
+def send_class_report(student_id: str, text: str, ctx: Context, session_id: Optional[str] = None) -> dict:
+    """用 LINE 把這堂課的課堂回報傳給家長（老師下課後填的專心程度、理解程度、進度…）。需要老師核准。
+    session_id 有給的話，會在那堂課的上課紀錄記下傳出去的時間。"""
+    from models import ClassSessionEntity
+    with guard.check(ctx) as actor, db_session() as db:
+        visible_subjects(db, actor, student_id)
+        if not text.strip():
+            raise fail(INVALID_PARAMS, "訊息不能是空的")
+        m = _deliver(db, actor.id, _student(db, student_id), "class_report", text.strip()[:2000])
+        if session_id:
+            s = db.get(ClassSessionEntity, session_id)
+            if s and s.teacher_id == actor.id and s.student_id == student_id:
+                s.report = {**(s.report or {}), "message": text.strip()[:2000], "sentAt": iso(utcnow())}
+        db.commit()
+        return {"sent": True, "channel": m.channel, "message": _message_out(m), **meta("notify")}
+
+
 # 家長綁定 LINE：老師產生 6 位數綁定碼，家長加官方帳號後在聊天室輸入（webhook 在 routers/line.py）
 # 只產生代碼、不傳訊息給任何人，所以不用核准
 BIND_VALID = timedelta(days=7)

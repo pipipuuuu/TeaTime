@@ -167,7 +167,7 @@ export default function CalendarView({ onStartClass }) {
             )}
 
             <TodayClasses data={today.data} loading={today.loading} error={today.error} onCancel={onCancel}
-                          onStartClass={(c) => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })} />
+                          onStartClass={(c) => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial, subject: c.subject })} />
 
             <div className="morandi-card p-3 sm:p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -230,7 +230,7 @@ export default function CalendarView({ onStartClass }) {
                     busy={busyByDay[dayKey(openDay)] || []}
                     onClose={() => setOpenDay(null)}
                     onCancel={onCancel}
-                    onStartClass={(c) => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })}
+                    onStartClass={(c) => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial, subject: c.subject })}
                 />
             )}
 

@@ -26,7 +26,7 @@ NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
 ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T")
 # 規則 3 用：回答裡出現「已傳送／已排課／已邀請」→ 對應的寫入工具一定要成功執行過
 ACTION_CLAIMS = {
-    r"已(經)?(傳送|送出|傳給|發送|通知)": ("send_line_message", "send_payment_reminder"),
+    r"已(經)?(傳送|送出|傳給|發送|通知)": ("send_line_message", "send_payment_reminder", "send_class_report"),
     r"已(經)?(排|新增|安排).{0,6}課": ("create_class",),
     r"已(經)?(寄出|送出)?邀請": ("invite_student",),
 }

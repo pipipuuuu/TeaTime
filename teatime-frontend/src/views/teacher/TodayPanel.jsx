@@ -100,7 +100,7 @@ function TodayClass({ c, now, reload, onStartClass }) {
                             </a>
                         )}
                         {c.mode === 'offline' && !c.location && <span className="text-xs font-sans text-[#B3B0A6] self-center">沒有填上課地點</span>}
-                        {c.mode === 'online' && <JoinButton cls={c} now={now} onJoin={() => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })} />}
+                        {c.mode === 'online' && <JoinButton cls={c} now={now} onJoin={() => onStartClass({ studentId: c.studentId, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial, subject: c.subject })} />}
                     </div>
                 )}
             </div>
@@ -128,8 +128,8 @@ function MaterialFix({ c, onDone }) {
             <div className="flex flex-wrap gap-1.5">
                 <select value={pick} onChange={e => setPick(e.target.value)} disabled={busy}
                         className="flex-1 min-w-[8rem] border border-[#B3B0A6] rounded-lg px-2 py-1 bg-white text-[#5D5963]">
-                    <option value="">選一份教材…</option>
-                    {(same.length ? same : list).map(m => <option key={m.id} value={m.id}>{m.title}</option>)}
+                    <option value="">{same.length ? `選一份${c.subject}教材…` : `教材庫還沒有${c.subject}的教材`}</option>
+                    {same.map(m => <option key={m.id} value={m.id}>{m.kind === 'exam' ? '［考卷］' : ''}{m.title}</option>)}
                 </select>
                 <Btn className="!py-1 !px-2.5 text-xs" disabled={!pick || busy} onClick={() => save({ material_id: pick })}><BookOpen className="w-3.5 h-3.5" />用這份</Btn>
                 <Btn variant="ghost" className="!py-1 !px-2.5 text-xs" disabled={busy} onClick={() => save({ no_material: true })}>不用教材</Btn>

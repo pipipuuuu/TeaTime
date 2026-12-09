@@ -407,7 +407,7 @@ function ParentChatCard({ s }) {
                             <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm font-sans ${m.fromParent ? 'bg-[#F4F4F1] text-[#5D5963]' : 'bg-[#8299A8] text-white'}`}>
                                 <div className="whitespace-pre-wrap">{m.text}</div>
                                 <div className={`text-[10px] mt-1 ${m.fromParent ? 'text-[#B3B0A6]' : 'text-white/70'}`}>
-                                    {fmtDate(m.at)} {fmtTime(m.at)}{m.kind === 'payment' ? '・繳費提醒' : ''}{m.channel === 'LINE(mock)' ? '・示範（沒有真的傳）' : ''}
+                                    {fmtDate(m.at)} {fmtTime(m.at)}{m.kind === 'payment' ? '・繳費提醒' : m.kind === 'class_report' ? '・課堂回報' : ''}{m.channel === 'LINE(mock)' ? '・示範（沒有真的傳）' : ''}
                                 </div>
                             </div>
                         </div>
@@ -640,9 +640,9 @@ function ScheduleCard({ s, linked, onStartClass }) {
                                             )}
                                         </span>
                                         {c.mode === 'online' && (
-                                            <button type="button" onClick={() => setPrepFor({ ...c, studentName: s.name })} title="上課前放考卷、詳解版，做隨堂練習的答案卡"
-                                                className={`flex-shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-sans border ${c.prepItems ? 'border-[#9CB39E] text-[#6E8B71] bg-[#9CB39E]/10' : 'border-[#B3B0A6] text-[#5D5963] hover:bg-[#F4F4F1]'}`}>
-                                                <ClipboardList className="w-3.5 h-3.5" />{c.prepItems ? `已備課 ${c.prepItems} 題` : '備課'}
+                                            <button type="button" onClick={() => setPrepFor({ ...c, studentName: s.name })} title="上課前寫好教學重點、選這堂課的考卷"
+                                                className={`flex-shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-sans border ${c.prepItems || c.prepPoints ? 'border-[#9CB39E] text-[#6E8B71] bg-[#9CB39E]/10' : 'border-[#B3B0A6] text-[#5D5963] hover:bg-[#F4F4F1]'}`}>
+                                                <ClipboardList className="w-3.5 h-3.5" />{c.prepItems || c.prepPoints ? `已備課${c.prepPoints ? `・${c.prepPoints} 個重點` : ''}${c.prepItems ? `・${c.prepItems} 題` : ''}` : '備課'}
                                             </button>
                                         )}
                                         <button type="button" onClick={() => setEditing(editing === c.id ? null : c.id)} title="填主題、教材" aria-label="填主題、教材"
@@ -657,7 +657,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
                                                     className="text-[#B3B0A6] hover:text-[#BA8781] flex-shrink-0"><CalendarX className="w-4 h-4" /></button>
                                         )}
                                         {c.mode === 'online'
-                                            ? <JoinButton cls={c} now={now} className="!py-1 !px-2.5 text-xs flex-shrink-0" onJoin={() => onStartClass({ studentId: s.id, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial })} />
+                                            ? <JoinButton cls={c} now={now} className="!py-1 !px-2.5 text-xs flex-shrink-0" onJoin={() => onStartClass({ studentId: s.id, classId: c.id, materialId: c.materialId, noMaterial: c.noMaterial, subject: c.subject })} />
                                             : <MapPin className="w-4 h-4 text-[#B3B0A6]" />}
                                     </div>
                                     {editing === c.id && <ClassInfoEditor c={c} noTitle={noTitle} onCancel={() => setEditing(null)}
@@ -735,6 +735,20 @@ function ClassHistory({ s, onClose }) {
                                     <NotebookPen className="w-3.5 h-3.5 text-[#8299A8] flex-shrink-0 mt-0.5" />{c.note}
                                 </div>
                             ) : c.held && <div className="mt-2 text-xs font-sans text-[#B3B0A6]">這堂課沒有寫備忘錄</div>}
+                            {c.report && (
+                                <div className="mt-2 rounded-lg border border-[#E8E6E1] px-3 py-2 text-xs font-sans text-[#5D5963] space-y-0.5">
+                                    <div className="flex flex-wrap gap-1.5">
+                                        <span className="text-[#8299A8]">課堂回報</span>
+                                        {[c.report.focus, c.report.understanding, c.report.homework && `作業：${c.report.homework}`].filter(Boolean).map(t => (
+                                            <span key={t} className="rounded-full bg-[#8299A8]/10 text-[#8299A8] px-1.5">{t}</span>
+                                        ))}
+                                        {c.report.sentAt && <span className="rounded-full bg-[#06C755]/10 text-[#06A045] px-1.5">已傳給家長</span>}
+                                    </div>
+                                    {c.report.planned && c.report.planned !== c.report.actual && <div>預定：{c.report.planned}</div>}
+                                    {c.report.actual && <div>實際：{c.report.actual}</div>}
+                                    {c.report.next && <div>接下來：{c.report.next}</div>}
+                                </div>
+                            )}
                         </div>
                     ))}
                 </div>

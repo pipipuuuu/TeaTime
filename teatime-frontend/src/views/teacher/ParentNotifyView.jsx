@@ -76,7 +76,7 @@ function ParentList({ onOpen }) {
                                 <div className="mt-3 pt-3 border-t border-[#F4F4F1] text-xs font-sans">
                                     {p.lastMessage ? (
                                         <>
-                                            <div className="text-[#B3B0A6] mb-0.5">{fmtAt(p.lastMessage.at)}{p.lastMessage.kind === 'payment' && '・繳費提醒'}</div>
+                                            <div className="text-[#B3B0A6] mb-0.5">{fmtAt(p.lastMessage.at)}{p.lastMessage.kind === 'payment' && '・繳費提醒'}{p.lastMessage.kind === 'class_report' && '・課堂回報'}</div>
                                             <div className="text-[#5D5963] line-clamp-2">{p.lastMessage.text}</div>
                                         </>
                                     ) : <div className="text-[#B3B0A6]">還沒有傳過訊息</div>}
@@ -149,6 +149,7 @@ function Conversation({ studentId, autoDraft }) {
                         <div className="max-w-[85%]">
                             <div className="bg-[#8299A8] text-white rounded-2xl rounded-tr-sm px-3.5 py-2 text-sm font-sans whitespace-pre-wrap">
                                 {m.kind === 'payment' && <div className="text-[11px] text-white/80 mb-0.5">繳費提醒</div>}
+                                {m.kind === 'class_report' && <div className="text-[11px] text-white/80 mb-0.5">課堂回報</div>}
                                 {m.text}
                             </div>
                             <div className="text-[11px] font-sans text-[#B3B0A6] mt-1 text-right">{fmtAt(m.at)}</div>

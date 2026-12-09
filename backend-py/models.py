@@ -43,6 +43,11 @@ class MaterialEntity(Base):
     mime_type = Column(String(200), nullable=True)
     # 原始檔（PDF／圖片）存的檔名，例如 3f2a…c1.pdf；存在 Supabase Storage 或本機 uploads（見 services/file_store.py）
     file_name = Column(String(100), nullable=True)
+    # 類別：material＝一般教材（課本、講義、習作）；exam＝考卷（老師自己的、系統出題存的、其他 AI 出的）。
+    # NULL＝舊資料，列教材時從檔名猜一次再存起來
+    kind = Column(String(10), nullable=True)
+    # 從「出題」存成考卷時一起存的答案卡（和備課 sections 同格式），備課選這份考卷就直接帶入，不用再找題目
+    answer_key = Column(JSON, nullable=True)
 
 
 class ExamEntity(Base):
@@ -201,6 +206,8 @@ class ClassSessionEntity(Base):
     started_at = Column(DateTime, nullable=False)
     ended_at = Column(DateTime, nullable=True)
     note = Column(Text, nullable=True)
+    # 下課後老師填的課堂回報（專心程度、理解程度、預定／實際進度、給家長的訊息、傳出去的時間）
+    report = Column(JSON, nullable=True)
 
 
 class PaymentEntity(Base):
