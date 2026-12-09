@@ -11,19 +11,20 @@
 // 對應課程（PPT）：【第 11 週 P41 協調者】【第 11 週 P44 專業團隊：出題和審查分開】【期末 System 2 驗證流程】
 // ======================================================================
 import { callTool, refreshServer } from '../mcp/client.js';
-import { generateQuestions, repairQuestions } from './ai.js';
+import { generateQuestions, repairQuestions, lastMadeBy } from './ai.js';
 import { checkQuestions } from './prompts.js';
 
 // 只有這些「提醒」也交給出題代理改（其他提醒多半是程式比對的猜測，留給老師看就好，不另外花一次 AI）
-const FIXABLE_WARN = /相反詞|同一種考法|幾乎一樣|四個選項完全相同|有中文也有英文|題目裡就寫了正確答案|簡體字|外文字/;
+const FIXABLE_WARN = /相反詞|只差一個字母|洩漏答案|同一種考法|幾乎一樣|四個選項完全相同|有中文也有英文|題目裡就寫了正確答案|簡體字|外文字/;
 
 /** 請 Question Bank MCP 審查一份題目（程式規則＋驗證代理）。回傳 { results:[{index, valid, checks}], passed, failed } */
-export async function reviewQuestions({ subject, materialId, questions, useAgent = true, noFix = [] }) {
+export async function reviewQuestions({ subject, materialId, questions, useAgent = true, noFix = [], madeBy = '' }) {
     // noFix[i] 為 true：老師按過「還原」的題目，不要再自動修正
     const qs = questions.map((q, i) => ({ type: q.type, q: q.q, options: q.options, answer: q.answer, accept: q.accept, explain: q.explain, point: q.point,
         ...(noFix[i] ? { no_fix: true } : {}) }));
     refreshServer('questions'); // 每次都重新審查，不用 30 秒內的快取結果（規則或驗證代理的判斷可能已經不同）
-    return callTool('questions', 'review_questions', { questions: qs, subject: subject || '', material_id: materialId || null, use_agent: useAgent });
+    // made_by：出題的 AI，驗證代理會用另一個 AI 驗（交叉驗證）
+    return callTool('questions', 'review_questions', { questions: qs, subject: subject || '', material_id: materialId || null, use_agent: useAgent, made_by: madeBy || '' });
 }
 
 /**
@@ -80,7 +81,8 @@ export async function coordinateQuestions({ subject, focus, material, materialId
     const first = await generateQuestions({ subject, focus, material, avoid });
     let questions = first.questions;
     onStep?.('驗證中（程式驗算＋驗證代理獨立解題）…');
-    let review = await reviewQuestions({ subject, materialId, questions });
+    const madeBy = first.madeBy || '';
+    let review = await reviewQuestions({ subject, materialId, questions, madeBy });
     let fixes;
     ({ questions, fixes } = applyFixes(questions, review));
     const log = [snapshot(0, questions, review)];
@@ -97,7 +99,7 @@ export async function coordinateQuestions({ subject, focus, material, materialId
         if (repaired?.some(Boolean)) {
             const cand = questions.map((q, i) => (bad.includes(i) && repaired[bad.indexOf(i)]) || q);
             onStep?.('驗證改過的題目…');
-            const rv = await reviewQuestions({ subject, materialId, questions: cand });
+            const rv = await reviewQuestions({ subject, materialId, questions: cand, madeBy: lastMadeBy() || madeBy });
             const cf = applyFixes(cand, rv);
             const after = issuesOf(cf.questions, rv, focus);
             const better = bad.filter(i => cand[i] !== questions[i] && rv.results[i]?.valid !== false && after[i].length < issues[i].length);
@@ -115,5 +117,5 @@ export async function coordinateQuestions({ subject, focus, material, materialId
             }
         }
     }
-    return { title: first.title, questions, review, fixes, log };
+    return { title: first.title, questions, review, fixes, log, madeBy };
 }

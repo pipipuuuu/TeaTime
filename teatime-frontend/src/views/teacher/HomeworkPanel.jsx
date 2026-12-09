@@ -227,6 +227,8 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
     const [fixes, setFixes] = useState(() => withSigs(draft?.questions || [], draft?.fixes));
     // 老師按了「還原」的題目（記內容）：之後驗證不再自動修正它
     const [kept, setKept] = useState(() => new Set());
+    // 出題的是哪一個 AI：老師改過題目再驗證時，一樣交給另一個 AI 驗（交叉驗證）
+    const [madeBy, setMadeBy] = useState(draft?.madeBy || '');
     const baseChecks = useMemo(() => checkQuestions(qs, strict, focus), [qs, strict, focus]);
     const combine = (list, rv) => {
         if (!strict || !list.length) return { ...baseChecks, pending: [] };
@@ -248,7 +250,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
         if (!strict || !checks.pending.length) return { ...checks, questions: qs };
         setBusy('MCP 自動驗證修改過的題目（程式驗算＋驗證代理獨立解題），約 10 秒…');
         const r = await reviewQuestions({ subject: mat?.subject || subject, materialId: mat?.materialId, questions: qs,
-            noFix: qs.map(q => kept.has(sig(q))) });
+            noFix: qs.map(q => kept.has(sig(q))), madeBy });
         const fx = applyFixes(qs, r);
         if (fx.fixes.some(Boolean)) {
             setQs(fx.questions); setPlans([]);
@@ -298,7 +300,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
             if (strict) { // sys2：交給協調器（照出題表出題 → MCP 驗證 → 有問題的直接改一次）
                 const r = await coordinateQuestions({ ...ctx(), materialId: mat?.materialId }, setBusy);
                 setQs(r.questions); setTitle(r.title); setPlans([]); madeWith.current = selKey;
-                setReview({ ...r.review, sigs: r.questions.map(sig) }); setFixes(withSigs(r.questions, r.fixes));
+                setReview({ ...r.review, sigs: r.questions.map(sig) }); setFixes(withSigs(r.questions, r.fixes)); setMadeBy(r.madeBy || '');
                 return;
             }
             const r = await generateQuestions(ctx(), retry);
@@ -439,6 +441,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                         <FocusChecklist focus={focus} qs={qs} />
                         {qs.map((q, i) => <QuestionEditor key={i} q={q} i={i} onChange={p => setQ(i, p)}
                             src={sourceOf(q, mat?.text, pages)}
+                            check={strict && review?.sigs?.[i] === sig(q) ? review.results?.[i]?.check : null}
                             fix={fixes[i]?.sig === sig(q) ? fixes[i] : null} onUndoFix={() => undoFix(i)}
                             onDelete={() => { setQs(qs.filter((_, k) => k !== i)); setFixes(fixes.filter((_, k) => k !== i)); setPlans([]); }} />)}
                         <div className="flex flex-wrap gap-2">
@@ -506,7 +509,19 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
 }
 
 // 一題的編輯器：題目、選項、答案、解析
-function QuestionEditor({ q, i, onChange, onDelete, fix, onUndoFix, src }) {
+// 每一題 AI 驗算的結果（和智能出題完成頁一樣：通過／請確認／沒驗到＋原因）
+const AI_NAME = { gemini: 'Gemini', cloudflare: 'Llama（Cloudflare）' };
+function CheckLine({ check }) {
+    if (!check) return null;
+    const who = (k) => AI_NAME[k] || k || 'AI';
+    const pair = check.by ? `${who(check.made_by)} 出題、${who(check.by)} 獨立解題` : '';
+    const [tone, text] = check.status === 'ok' ? ['text-[#5E7A61]', `AI 驗算：通過（${pair || 'AI 獨立解題'}）`]
+        : check.status === 'issue' ? ['text-[#9A6B2F]', `AI 驗算：請確認答案（${pair}）：${check.note}`]
+        : ['text-[#9A6B2F]', `AI 驗算：沒有驗算到（${check.note || '原因不明'}），請老師自己看一下答案`];
+    return <div className={`text-xs font-sans ${tone}`}>{text}</div>;
+}
+
+function QuestionEditor({ q, i, onChange, onDelete, fix, onUndoFix, src, check }) {
     const setOpt = (j, v) => onChange({ options: q.options.map((o, k) => (k === j ? v : o)) });
     return (
         <div className="rounded-lg border border-[#E8E6E1] p-3 space-y-2">
@@ -558,6 +573,7 @@ function QuestionEditor({ q, i, onChange, onDelete, fix, onUndoFix, src }) {
                     課綱 <b>{q.syllabus.code}</b>　{q.syllabus.text}
                 </div>
             )}
+            <CheckLine check={check} />
             {/* 出處：AI 抄的教材原句，程式在教材裡找到才顯示；找不到就用正確答案找出現的那一行（標「推測」） */}
             <div className="text-xs font-sans text-[#8299A8]" title={src?.guessed ? 'AI 沒有寫出處，這是用正確答案在教材裡找到的位置' : '這題出題依據的教材原句'}>
                 出處 {src ? <><b>{src.page ? `教材第 ${src.page} 頁` : '教材'}</b>{src.guessed && '（推測）'}<span className="ml-2">「{src.quote}」</span></>

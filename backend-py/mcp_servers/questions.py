@@ -789,34 +789,37 @@ AUDITOR_SCHEMA = {"type": "object", "required": ["results"], "properties": {"res
                    "off_point": {"type": "string"}}}}}}
 
 
-def audit_with_agent(subject: str, items: List[dict]) -> tuple:
-    """請驗證代理獨立解出每一題。items 是 {stem, options}。
-    回傳 (每題的 {work, answer, issue}, "")；AI 沒回應時回傳 (None, 原因)，原因會顯示給老師看。"""
+def audit_with_agent(subject: str, items: List[dict], made_by: str = "") -> tuple:
+    """請驗證代理獨立解出每一題。items 是 {stem, options}。made_by：出題的是哪一個 AI（cloudflare／gemini）。
+    和智能出題一樣交叉驗證：Cloudflare 出的題給 Gemini 驗、Gemini 出的給 Cloudflare 驗（AIService.solve），另一個用不了才用同一個。
+    回傳 (每題的 {work, answer, issue}, "", 驗的 AI)；AI 沒回應時回傳 (None, 原因, None)，原因會顯示給老師看。"""
     import json
     import logging
-    from services.ai_service import AIService, friendly_ai_error
+    from services.ai_service import AIService
     lines = []
     for k, it in enumerate(items, 1):
         lines.append(f"第 {k} 題：{it['stem']}" + ("\n" + "\n".join(it["options"]) if it["options"] else "（填充題）")
                      + (f"\n考點：{it['point']}" if it.get("point") else ""))
     user = f"請解出並審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n" + "\n\n".join(lines)
     ai = AIService()
-    try:
-        raw = ai._complete(AUDITOR_SYSTEM.format(subject=subject or ""), user, AUDITOR_SCHEMA,
-                           max_tokens=2048, temperature=0.1, timeout=120)
-    except Exception as e:  # 連不上、逾時
-        raw, ai.last_error = None, str(e)
-    if not raw:
-        reason = friendly_ai_error(ai.last_error)
-        logging.getLogger(__name__).warning("驗證代理沒有回應：%s", ai.last_error)
-        return None, reason
-    try:
-        res = json.loads(AIService._pick_json(raw))["results"]
-    except (ValueError, KeyError, TypeError):
-        return None, "驗證代理回傳的格式不對"
-    if not isinstance(res, list) or len(res) != len(items):
-        return None, f"驗證代理回了 {len(res) if isinstance(res, list) else '?'} 題，題目有 {len(items)} 題"
-    return res, ""
+    ai.last_provider = made_by if made_by in ("cloudflare", "gemini") else None   # solve 會挑另一個
+    reason = ""
+    for _ in (1, 2):   # 沒回應或筆數對不上再試一次（和智能出題的 _ask_checker 一樣）
+        raw = ai.solve(AUDITOR_SYSTEM.format(subject=subject or ""), user, AUDITOR_SCHEMA)
+        if not raw:
+            reason = ai.last_solve_error or "驗證代理沒有回應"
+            logging.getLogger(__name__).warning("驗證代理沒有回應：%s", reason)
+            continue
+        try:
+            res = json.loads(AIService._pick_json(raw))["results"]
+        except (ValueError, KeyError, TypeError):
+            reason = "驗證代理回傳的格式不對"
+            continue
+        if not isinstance(res, list) or len(res) != len(items):
+            reason = f"驗證代理回了 {len(res) if isinstance(res, list) else '?'} 題，題目有 {len(items)} 題"
+            continue
+        return res, "", ai.last_solver
+    return None, reason, None
 
 
 def _same_fill(got: str, accept: List[str]) -> bool:
@@ -908,12 +911,14 @@ def rewrite_explanations(subject: str, jobs: List[dict]) -> List[Optional[str]]:
 # 【System 2 多代理驗證】出題代理（AI）→ 驗證工具（程式規則）＋ 驗證代理（另一個 AI 獨立解題）→ 協調器決定退回或放行
 @guard.tool(mcp, roles=TEACHER)
 def review_questions(questions: List[dict], ctx: Context, subject: str = "", material_id: Optional[str] = None,
-                     use_agent: bool = True, fix: bool = True) -> dict:
+                     use_agent: bool = True, fix: bool = True, made_by: str = "") -> dict:
     """System 2 審查一整份練習題（下課自動出題、發布作業用）。每題先跑程式規則（含計算題驗算、題目不重複），
     再請驗證代理（另一個 AI，看不到答案）獨立解題，答案對不上就標成 error。
     questions 每題：{type: "choice"|"fill", q, options（選擇題 4 個）, answer（選擇題正確選項的編號 0–3）, accept（填充題可接受的答案）, explain}。
     fix=True 時先自動修正程式有把握的錯（計算題答案、解析），修正後的題目放在 results[i].fixed（題目＋改了什麼）；
     題目帶 no_fix: true（老師按了「還原」）就不修。
+    made_by：出題的 AI（cloudflare／gemini），驗證代理會用另一個 AI 驗（交叉驗證）。
+    每題的 check 和智能出題的 content.ai_check 一樣：status 是 ok／issue／unchecked，by 誰驗的、made_by 誰出的、note 原因。
     回傳 results（每題的 valid 和 checks，是修正後那一版的結果）、passed、failed、fixed（修了幾題）。"""
     with guard.check(ctx):
         if not questions:
@@ -963,7 +968,7 @@ def review_questions(questions: List[dict], ctx: Context, subject: str = "", mat
                           "accept": [str(a) for a in (q.get("accept") or [])], "validation": v})
         mark_duplicates(items)
 
-        verdicts, agent_error = audit_with_agent(subject, items) if use_agent else (None, "")
+        verdicts, agent_error, checked_by = audit_with_agent(subject, items, made_by) if use_agent else (None, "", None)
         for it, r in zip(items, verdicts or [None] * len(items)):
             if r is None:
                 continue
@@ -990,18 +995,30 @@ def review_questions(questions: List[dict], ctx: Context, subject: str = "", mat
             if not ExamService._no_issue(r.get("issue")):
                 checks.append({"rule": "驗證代理審題", "pass": False, "level": "warning",
                                "detail": str(r.get("issue")).strip()[:120]})
-            it["agent"] = {"answer": got, "work": str(r.get("work") or "")[:300]}
+            it["agent"] = {"answer": got, "work": str(r.get("work") or "")[:300], "by": checked_by}
             it["validation"]["valid"] = not any(c["level"] == "error" for c in checks)
 
+    def ai_check(it):
+        """這一題 AI 驗算的結果（和智能出題 content.ai_check 同樣的格式）"""
+        if not use_agent:
+            return {"status": "unchecked", "by": None, "made_by": made_by or None, "note": "這次沒有請驗證代理驗算"}
+        if verdicts is None:
+            return {"status": "unchecked", "by": None, "made_by": made_by or None, "note": agent_error or "驗證代理沒有回應"}
+        bad = [c["detail"] for c in it["validation"]["checks"]
+               if c["rule"] in ("驗證代理獨立解題一致", "題目考的是知識點寫的項目", "驗證代理審題") and not c["pass"]]
+        return {"status": "issue" if bad else "ok", "by": checked_by, "made_by": made_by or None,
+                "how": "獨立解題", "note": "；".join(bad)[:200]}
+
     results = [{"index": i, "valid": it["validation"]["valid"], "checks": it["validation"]["checks"],
-                "agent": it.get("agent"),
+                "agent": it.get("agent"), "check": ai_check(it),
                 "fixed": {"question": {k: questions[i].get(k) for k in ("type", "q", "options", "answer", "accept", "explain")},
                           "changes": fixes[i]["changes"]} if fixes[i] else None}
                for i, it in enumerate(items)]
     failed = sum(not r["valid"] for r in results)
     return {"results": results, "passed": len(results) - failed, "failed": failed,
             "fixed": sum(1 for f in fixes if f),
-            "agent": {"ran": verdicts is not None, "requested": use_agent, "error": agent_error},
+            "agent": {"ran": verdicts is not None, "requested": use_agent, "error": agent_error,
+                      "by": checked_by, "made_by": made_by or None},
             **meta("questions", checked_by="program+agent" if verdicts is not None else "program")}
 
 

@@ -36,6 +36,10 @@ export async function strictChecks() {
     return (await config()).mode === 'sys2';
 }
 
+// 最近一次是哪一個 AI 回答的（cloudflare／gemini）：課後出題交給「另一個」AI 驗證（交叉驗證，和智能出題一樣）
+let lastProvider = '';
+export const lastMadeBy = () => lastProvider;
+
 // AI 偶爾會回傳解析不了的 JSON（後端回 502），最多重試三次；額度用完、連不上（503）就直接告訴老師
 export async function askWorker({ system, content, schema, maxTokens = 2048, onRetry }) {
     for (let attempt = 1; ; attempt++) {
@@ -49,6 +53,7 @@ export async function askWorker({ system, content, schema, maxTokens = 2048, onR
         if (formatError && attempt < 3) { onRetry?.(attempt + 1); continue; }
         if (!res.ok) throw new Error(data?.detail || 'AI 暫時沒有回應，請稍後再試。');
         if (typeof data?.result !== 'object' || data.result === null) throw new Error('AI 沒有回傳正確的格式，請再試一次');
+        lastProvider = data.provider || '';
         return data.result;
     }
 }
@@ -156,7 +161,7 @@ export async function generateQuestions({ subject, focus, material, avoid, feedb
             catch { /* 補題失敗就用原本的題目，畫面上的系統檢查會提醒老師 */ }
         }
     }
-    return { title: res.title || `${subject} 課後練習`, questions: res.questions };
+    return { title: res.title || `${subject} 課後練習`, questions: res.questions, madeBy: lastMadeBy() };
 }
 
 /**

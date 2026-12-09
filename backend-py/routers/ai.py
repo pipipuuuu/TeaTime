@@ -54,7 +54,8 @@ def ask_json(req: JsonReq):
     if not isinstance(data, dict):
         logger.warning("AI（/api/ai/json）回傳格式不對：%s", raw[:300])
         raise HTTPException(status_code=502, detail="AI 沒有回傳正確的格式，請再試一次")
-    return {"result": data}
+    # provider：這次是哪一個 AI 回答的（課後出題的驗證代理要用「另一個」AI 驗，和智能出題一樣交叉驗證）
+    return {"result": data, "provider": ai.last_provider}
 
 
 # 給負責部署的人看：Gemini 為什麼不能用（讀圖出題只能用 Gemini）。每把金鑰各問一句很短的話，

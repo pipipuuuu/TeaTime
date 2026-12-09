@@ -39,7 +39,15 @@ const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上
   - type："choice" 是選擇題，"fill" 是填充題。
   - q：題目，用繁體中文。英文科例外：題目和選項一律用英文出（例如單字、文法、克漏字、閱讀理解），填充題的 accept 也用英文；只有 title、explain、point 用繁體中文。考單字時，題目和選項要直接寫出教材裡的英文單字（例如 What does "hello" mean? 或 Choose the correct spelling.），不要只用中文描述文法名稱。
   - 選擇題：options 剛好 4 個選項，只有一個正確，answer 是正確選項的編號（0 到 3），accept 給空陣列。
-    4 個選項的組成固定是：1 個正確答案、1 個陷阱選項（看起來很像、學生容易搞混，但依教材明確是錯的）、2 個和題目明顯沒有關係的選項（一看就不對，但語言和形式要和其他選項一樣）。不能有第二個也說得通的選項；陷阱選項也不能是正確答案的相反說法（例如正確答案寫 older，陷阱就不能是 younger；正確答案是「上一代」，陷阱就不能是「下一代」），學生會覺得兩個都可能對。
+    選項規範（和智能出題相同）：
+    - 干擾選項要「看起來可能對、但確定錯」：用同類別的概念、學生常見的迷思或易混淆的字詞，不可以用明顯無關、荒謬的選項（例如把「溫習」的干擾選項寫成「旅行」「玩耍」）。
+    - 不可以用拼錯的字當選項；英文選項必須都是真的單字或正確的文法形式。
+    - 只能有一個選項正確，其他選項不可以和正解同義或部分正確；把答案填回題目後，句子必須通順、文法正確。
+    - 四個選項要「同類、等長、難度相近」：詞性相同、長度差不多、難易差不多，不可以只有正解特別長、特別難或特別詳細。
+    - 題幹不可以洩漏答案：例如題幹寫 an、只有一個選項是母音開頭；或主詞單複數只配得上一個選項。
+    - 一題只考一個概念：文法題的四個選項只在要考的地方不同（例如只差時態），不要同時混考時態和單複數。
+    - 不要用一組反義詞或兩個同義詞當選項（例如正確答案寫 older，干擾選項就不能是 younger，學生會覺得兩個都可能對），也不要用「以上皆是／以上皆非」。
+    - 原則上用正面問法；真的要問「何者錯誤／不正確」時，把「不」字等否定詞用「」標出。
     正確答案本身要照教材的說法，不能憑印象寫（例如字首、單字的意思，要和教材裡的例子對得上）。
     出完每一題後，把 4 個選項逐一對照教材：只有正確答案符合教材，其他 3 個依教材必須是錯的。有兩個以上符合教材，就改寫選項。
     題目要問得具體，讓答案只有一個；英文考 Yes/No 問句怎麼回答時，題目要先用一句直述句交代情境，不然 Yes 和 No 的回答文法都對，會有兩個正確答案；不要問「主要差異是什麼」「特點是什麼」「有哪些」這種教材裡有好幾個正確答案的問題。錯誤選項不能用教材裡其他正確的說法。
@@ -199,6 +207,19 @@ function isMirror(a, b) {
     return re.test(x) && x.replace(re, v) === y;
   }));
 }
+/** 兩個英文字只差一個字母（多一個、少一個、換一個、相鄰兩個對調）；動詞變化（like／liked、clean／cleans）不算 */
+function oneEdit(a, b) {
+  if (a === b || Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) {
+    if (a.slice(0, -1) === b.slice(0, -1) && "sdr".includes(a.at(-1)) && "sdr".includes(b.at(-1))) return false;
+    const diff = [...a].map((c, k) => (c !== b[k] ? k : -1)).filter(k => k >= 0);
+    if (diff.length === 2 && diff[1] === diff[0] + 1 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]]) return true;
+    return diff.length === 1;
+  }
+  const [s, l] = a.length < b.length ? [a, b] : [b, a];
+  if (l === s + "s" || l === s + "d") return false;
+  return [...l].some((_, k) => l.slice(0, k) + l.slice(k + 1) === s);
+}
 function checkQuestions(qs, SYS2, focus = "") {
   const warns = [], blocks = [];
   if (!SYS2) {
@@ -246,6 +267,22 @@ function checkQuestions(qs, SYS2, focus = "") {
     const right = q.options[q.answer];
     const mirror = q.options.find((o, k) => k !== q.answer && isMirror(right, o));
     if (mirror) warns.push(`第 ${i + 1} 題的選項「${right}」（正確答案）和「${mirror}」只差在相反詞，學生會覺得兩個都可能對；請換掉陷阱選項，並依教材確認正確答案本身對不對。`);
+  });
+  // 以下兩條和智能出題（backend-py/services/exam_service.py 的 _bad_single、出題規範）相同
+  qs.forEach((q, i) => {
+    if (q.type !== "choice" || q.options.length !== 4) return;
+    const n = `第 ${i + 1} 題`;
+    // 英文選項只差一個字母（usually／usualy）：幾乎一定是拼錯字當干擾選項
+    const ws = q.options.map(o => normOpt(o)).filter(o => /^[a-z]{4,}$/.test(o));
+    const typo = ws.flatMap((a, x) => ws.slice(x + 1).map(b => [a, b])).find(([a, b]) => oneEdit(a, b));
+    if (typo) warns.push(`${n}的選項 ${typo[0]}／${typo[1]} 只差一個字母，像是拼錯字當干擾選項；英文選項都要是真的單字。`);
+    // 題幹寫 a／an，只有一個選項配得上：學生看冠詞就猜得到答案
+    const art = String(q.q).match(/\b(a|an)\s+(?:_{2,}|＿+|\(\s*\)|（\s*）)/i);
+    if (art) {
+      const vowel = o => /^[aeiou]/i.test(normOpt(o));
+      const fit = q.options.filter(o => /^[a-z]/i.test(normOpt(o)) && (art[1].toLowerCase() === "an" ? vowel(o) : !vowel(o)));
+      if (fit.length === 1) warns.push(`${n}的題目寫「${art[1]}」，只有「${fit[0]}」配得上，學生看冠詞就猜得到答案（題幹洩漏答案）。`);
+    }
   });
   // 同一種考法超過 2 題：第 3 題起提醒（換別的考法）。數學計算題格式本來就一樣，不算
   const isMath = q => (String(q.q).match(/\d/g) || []).length >= 2;
