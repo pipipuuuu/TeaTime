@@ -1,6 +1,6 @@
 # ======================================================================
 # 前端（TeaTime 老師端 + 星星助教）部署到 Cloudflare Workers。和 YamaPass 一樣：master 有新 commit 就自動上線，
-# 不用有人坐在登入 Cloudflare 的電腦前。後端是 Render 自己從 GitHub 部署（render.yaml）。
+# 不用有人坐在登入 Cloudflare 的電腦前。後端是 deploy-backend.yml 部署到 Google Cloud Run。
 #
 # 只想手動部署（例如 demo 前怕有人推壞）：把下面 push 那三行刪掉，之後到 GitHub → Actions → Deploy frontend
 #   → Run workflow 按一下才會部署。
@@ -8,7 +8,7 @@
 # 一次性設定（DEPLOY.md 有完整步驟）：
 #   Settings → Secrets and variables → Actions
 #     Secrets：CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID
-#     Variables：BACKEND_URL（Render 給的後端網址，例如 https://teatime-api-xxxx.onrender.com）
+#     Variables：BACKEND_URL（Cloud Run 給的後端網址，例如 https://teatime-api-xxxx.asia-east1.run.app）
 # 跑失敗時網站會停在上一個成功的版本，不會壞掉。
 # ======================================================================
 name: Deploy frontend

@@ -45,6 +45,10 @@ PREFER = "gemini"
 MAX_QUESTIONS = 30
 BATCH_SIZE = 10
 
+# 最近一次出題的驗算結果（健康檢查頁 /api/health 顯示，部署的人不用翻紀錄也知道驗算到底有沒有跑）
+LAST_CHECK: dict = {}
+CHECK_LABEL = {"ok": "AI 驗算通過", "issue": "AI 驗算有疑問", "unchecked": "沒有驗算到", "na": "這題不用 AI 驗算"}
+
 
 class ExamService:
     def __init__(self):
@@ -53,6 +57,9 @@ class ExamService:
         self.validator = ValidationPipelineService()
         self.scan = ScanService()
         self._group_fail: Optional[str] = None   # 上一組題組為什麼出不來（給老師看）
+        # 【驗算紀錄】每一份 AI 回覆（原始文字）→ 這題的驗算結果 {status, by, made_by, note}。
+        # 存題時寫進 content.ai_check，出完題整理成 verification 摘要（老師畫面、MCP 結果、健康檢查頁都看得到）
+        self._vlog: Dict[str, dict] = {}
 
     # ── 課綱考點 ─────────────────────────────────────────────────────────────
     def _plan_syllabus(self, req: ExamGenerateReq) -> None:
@@ -236,6 +243,7 @@ class ExamService:
             self._raise_if_nothing(results)
             progress_cb("done", {"saved": len(results), "skipped": skipped,
                                  "flagged": getattr(self, "_flagged", []),
+                                 "verification": self.verification_summary(req, results),
                                  "ids": [str(e.id) for e in results],
                                  # 讀圖出題：哪些題目要附圖、附哪一頁的哪一塊（前端裁好圖再交回來看圖驗算）
                                  "figures": [{"id": str(e.id), "page": e.content["figure"]["page"],
@@ -300,6 +308,7 @@ class ExamService:
         out: List[Optional[str]] = [None] * len(raws)
         subject = req.subject or ""
         science = any(w in subject for w in VERIFY_SUBJECT_WORDS)
+        made_by = self.ai.last_provider
         solve_items, judge_items = [], []
         for i, raw in enumerate(raws):
             if not raw or self._is_mock(raw):
@@ -311,6 +320,7 @@ class ExamService:
             stem = (node.get("stem") or "").strip()
             if not stem:
                 continue
+            self._vlog[raw] = {"status": "na", "made_by": made_by, "note": "題目沒有附答案，沒辦法驗算"}
             fig = self._clean_figure(node.get("figure"))
             if fig:   # 讀圖出題：驗算的 AI 看不到圖，把圖的文字說明附上（看圖驗算另外在畫面裁好圖之後做）
                 stem += f"（這題附圖，圖的內容：{fig['description']}）"
@@ -324,11 +334,24 @@ class ExamService:
                       or (q_type == "short" and "英" in subject and re.search(r"句型改寫|改正錯誤", stem)))
             (solve_items if unique else judge_items).append((i, stem, opts, given))
 
+        self._cur_raws = raws
         if solve_items:
             self._verify_solve(req, q_type, solve_items, context, out)
         if judge_items:
             self._verify_judge(req, q_type, judge_items, context, out)
+        for items, how in ((solve_items, "獨立解題"), (judge_items, "審查答案")):
+            for i, *_ in items:
+                rec = self._vlog[raws[i]]
+                rec["how"] = how
+                if rec["status"] == "unchecked":
+                    continue
+                rec["status"], rec["note"] = ("issue", out[i]) if out[i] else ("ok", "")
         return out
+
+    def _mark_unchecked(self, raws_of_items: List[str], reason: str) -> None:
+        for raw in raws_of_items:
+            if raw in self._vlog:
+                self._vlog[raw].update(status="unchecked", note=reason, by=None)
 
     _REVIEW_RULE = ("另外請替每一題「審題」：題目本身真的有錯才在 issue 寫出問題（例如錯字、英文文法錯誤、條件不足或互相矛盾、"
                     "不只一個選項正確、某個選項明顯荒謬或和其他選項不同類、看完題目還是不知道要答什麼、"
@@ -341,18 +364,73 @@ class ExamService:
         return len(t) < 2 or t in ("無", "沒有", "none", "na", "n/a", "ok", "沒問題", "無問題", "沒有問題", "無明顯問題", "正確", "null")
 
     def _ask_checker(self, system: str, user: str, item_props: Dict, required: List[str], n: int) -> Optional[list]:
+        """叫另一個 AI 驗算；沒回應或筆數對不上就再試一次。還是不行：回 None，原因記在 self._check_fail
+        （這批題目會標成「沒有驗算到」，老師畫面和健康檢查頁都看得到，不會悄悄跳過）。驗的 AI 記在 self._checked_by。"""
         schema = {"type": "object", "properties": {"results": {"type": "array", "items": {
             "type": "object", "properties": item_props, "required": required}}}, "required": ["results"]}
-        raw = self.ai.solve(system, user, schema)
-        try:
-            res = json.loads(self._extract_json(raw or ""))["results"]
-        except Exception:
-            logger.warning("驗算／審題沒有回應或格式不對，這批先不擋")
-            return None
-        if not isinstance(res, list) or len(res) != n:
-            logger.warning("驗算／審題回傳 %s 筆，題目有 %d 題，這批先不擋", len(res) if isinstance(res, list) else "?", n)
-            return None
-        return res
+        self._check_fail, self._checked_by = None, None
+        for attempt in (1, 2):
+            raw = self.ai.solve(system, user, schema)
+            try:
+                res = json.loads(self._extract_json(raw or ""))["results"]
+            except Exception:
+                self._check_fail = self.ai.last_solve_error or "驗算的 AI 回傳格式不對"
+                logger.warning("驗算／審題第 %d 次沒有回應或格式不對：%s", attempt, self._check_fail)
+                continue
+            if not isinstance(res, list) or len(res) != n:
+                self._check_fail = f"驗算的 AI 回了 {len(res) if isinstance(res, list) else '?'} 筆，題目有 {n} 題"
+                logger.warning("驗算／審題第 %d 次：%s", attempt, self._check_fail)
+                continue
+            self._check_fail, self._checked_by = None, self.ai.last_solver
+            logger.info("驗算完成：%d 題由 %s 驗算", n, self._checked_by)
+            return res
+        logger.warning("這批 %d 題沒有驗算到（%s），先不擋，題目會標成「沒有驗算到」", n, self._check_fail)
+        return None
+
+    def _attach_check(self, exam: ExamEntity, raw: Optional[str]) -> None:
+        """把這題的驗算結果寫進題目（content.ai_check），題庫的題目詳情看得到「誰驗的、結果、原因」"""
+        rec = self._vlog.get(raw or "")
+        check = {"status": rec["status"], "by": rec.get("by"), "made_by": rec.get("made_by"),
+                 "how": rec.get("how"), "note": rec.get("note") or ""} if rec else \
+                {"status": "unchecked", "note": "這題沒有經過 AI 驗算"}
+        exam.content = {**(exam.content or {}), "ai_check": check}
+
+    def verification_summary(self, req: ExamGenerateReq, results: List[ExamEntity]) -> dict:
+        """這次存進題庫的題目，驗算的結果統計（給老師畫面、MCP 回傳、健康檢查頁）。"""
+        counts = {"ok": 0, "issue": 0, "unchecked": 0, "na": 0}
+        by, made_by, reasons = set(), set(), []
+        for e in results:
+            c = (e.content or {}).get("ai_check") or {"status": "unchecked", "note": "這題沒有經過 AI 驗算"}
+            counts[c["status"]] = counts.get(c["status"], 0) + 1
+            by.add(c.get("by")) if c.get("by") else None
+            made_by.add(c.get("made_by")) if c.get("made_by") else None
+            note = (c.get("note") or "").rstrip("。")
+            if c["status"] == "unchecked" and note and note not in reasons:
+                reasons.append(note)
+        checked = counts["ok"] + counts["issue"]
+        summary = {**counts, "total": len(results), "checked": checked, "checked_by": sorted(by),
+                   "made_by": sorted(made_by), "unchecked_reasons": reasons[:3]}
+        if counts["unchecked"]:
+            summary["message"] = f"有 {counts['unchecked']} 題沒有驗算到（{'；'.join(reasons[:2]) or '原因不明'}），請老師自己看一下答案"
+        elif checked:
+            summary["message"] = f"{checked} 題都由 {'、'.join(sorted(by)) or 'AI'} 另外驗算過" + \
+                                 (f"，其中 {counts['issue']} 題答案請老師確認" if counts["issue"] else "")
+        else:
+            summary["message"] = "這次的題目都不需要 AI 驗算"
+        logger.info("出題驗算結果：%s", summary["message"])
+        LAST_CHECK.clear()
+        LAST_CHECK.update({**summary, "subject": req.subject, "at": datetime.now().strftime("%Y-%m-%d %H:%M")})
+        return summary
+
+    def _record_checker(self, items, res) -> None:
+        """這批題目是誰驗的；沒驗成就記下原因"""
+        raws = [self._cur_raws[i] for i, *_ in items]
+        if res is None:
+            self._mark_unchecked(raws, self._check_fail or "驗算的 AI 沒有回應")
+            return
+        for raw in raws:
+            if raw in self._vlog:
+                self._vlog[raw]["by"] = self._checked_by
 
     @staticmethod
     def _item_lines(items, with_answer: bool = False) -> str:
@@ -377,6 +455,7 @@ class ExamService:
                 + f"請解出並審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n" + self._item_lines(items))
         res = self._ask_checker(system, user, {"work": {"type": "string"}, "answer": {"type": "string"},
                                                "issue": {"type": "string"}}, ["work", "answer", "issue"], len(items))
+        self._record_checker(items, res)
         if res is None:
             return
         for (i, _, _, given), r in zip(items, res):
@@ -402,6 +481,7 @@ class ExamService:
                 + self._item_lines(items, with_answer=True))
         res = self._ask_checker(system, user, {"ok": {"type": "boolean"}, "issue": {"type": "string"}},
                                 ["ok", "issue"], len(items))
+        self._record_checker(items, res)
         if res is None:
             return
         for (i, *_), r in zip(items, res):
@@ -461,7 +541,11 @@ class ExamService:
             return all(self._same_value(a, b) for a, b in zip(mine, theirs))
         return self._same_value(self._norm_answer(given), self._norm_answer(got))
 
+    # 答案後面接著寫過程或驗算（「x=8，驗算結果左右兩邊皆為33，故正確」）：只比前面的答案，不然驗算的數字會被當成答案
+    _EXPLAIN = re.compile(r"[，,；;。:：（(]\s*(?=驗算|檢驗|檢查|代入|因為|因此|所以|故|解[:：析]|理由|說明|過程|計算|算式)")
+
     def _same_value(self, a: str, b: str) -> bool:
+        a, b = self._EXPLAIN.split(a)[0], self._EXPLAIN.split(b)[0]
         if a == b:
             return True
         na, nb = self._numbers(a), self._numbers(b)
@@ -785,6 +869,7 @@ class ExamService:
             """存一題（不合格會重出）。order：題號（補題時用被擋下來那一題的位置）；quiet：補題時存不成就算了，不另外記一筆。
             回傳有沒有存進題庫。"""
             o = order or idx
+            raw_now = ai_response
             exam = self._build_exam(req, ai_response, self.validator.run_pipeline(ai_response, q_type),
                                     q_type, points, o, total, batch_id)
             exam.content = {**(exam.content or {}), **extra, **({"_sub_type": sub_type} if sub_type else {})}
@@ -812,6 +897,7 @@ class ExamService:
                 self.prompt.assigned = []
                 if self._is_mock(again):
                     break
+                raw_now = again
                 exam = self._build_exam(req, again, self.validator.run_pipeline(again, q_type),
                                         q_type, points, o, total, batch_id)
                 exam.content = {**(exam.content or {}), **extra, **({"_sub_type": sub_type} if sub_type else {})}
@@ -820,6 +906,7 @@ class ExamService:
                 alike = None if dup else self._overlap_of(exam, results)
                 bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
                        or self._bad_format(exam, q_type) or self._verify(req, q_type, [again], context)[0])
+            self._attach_check(exam, raw_now)
             if dup or (bad and not bad.startswith(VERIFY_MARKS)):
                 why = f"和第 {dup} 題重複" if dup else bad
                 if not quiet:

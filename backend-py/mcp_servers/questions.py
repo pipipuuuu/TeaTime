@@ -592,14 +592,19 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
         if "done" not in outcome:
             raise fail(CANCELLED, "已取消出題")
         done = outcome["done"]
+        verification = done.get("verification") or {}
     return {"saved": done.get("saved", 0), "total": total, "skipped": done.get("skipped") or [],
             "ids": done.get("ids") or [],   # 這次存進題庫的題目
             "figures": done.get("figures") or [],   # 讀圖出題：要附圖的題目 [{id, page, box_2d}]
             "flagged": done.get("flagged") or [], "examples_used": len(examples),
+            # 驗算結果：幾題由哪個 AI 另外驗過、幾題沒驗到和原因（每題的結果也存在題目的 content.ai_check）
+            "verification": verification,
             "units": [{"unit_id": u["unit_id"], "label": u["label"]} for u in units],
-            **meta("questions", model=outcome.get("provider"), scope_chars=len(context_text),
+            **meta("questions", model="、".join(verification.get("made_by") or []) or outcome.get("provider"),
+                   scope_chars=len(context_text),
                    retrieval="curriculum" if units else ("document" if context_text else "none"),
-                   style_examples=len(examples), checked_by="program")}
+                   style_examples=len(examples),
+                   checked_by="program+ai" if verification.get("checked") else "program")}
 
 
 @guard.tool(mcp, roles=TEACHER, read_only=True, idempotent=True)

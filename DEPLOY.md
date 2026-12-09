@@ -1,16 +1,37 @@
 # TeaTime 上線部署
 
-讓 TeaTime 有固定網址，學生、家長、組員隨時都連得到，電腦關機也沒關係。做法和 YamaPass 一樣：
+讓 TeaTime 有固定網址，學生、家長、組員隨時都連得到，電腦關機也沒關係。
 
 | 部分 | 放在哪 | 設定檔 | 怎麼更新 |
 |---|---|---|---|
-| 前端（老師端 + 星星助教 `/ai-tutor/`） | Cloudflare Workers | `teatime-frontend/wrangler.jsonc`、`teatime-frontend/worker/index.js` | 推到 master → GitHub Actions 自動部署（`.github/workflows/deploy-frontend.yml`） |
-| 後端（FastAPI + MCP server + AI 助理） | Render（免費方案） | `render.yaml`、`backend-py/Dockerfile` | 推到 master → Render 自動部署 |
-| 資料庫 | Supabase（Postgres） | 後端的環境變數 `DATABASE_URL` | 不用管 |
+| 前端（老師端 + 星星助教 `/ai-tutor/`） | Cloudflare Workers | `teatime-frontend/wrangler.jsonc`、`teatime-frontend/worker/index.js` | 推到 master → GitHub Actions 自動部署（`deploy-frontend.yml`） |
+| 後端（FastAPI + 5 個 MCP server + AI 助理） | **Google Cloud Run**（台灣機房 asia-east1） | `backend-py/Dockerfile`、`deploy/deploy_backend.py` | 推到 master → GitHub Actions 自動部署（`deploy-backend.yml`） |
+| 資料庫、教材原始檔 | Supabase（Postgres + Storage） | 後端的 `DATABASE_URL`、`SUPABASE_*` | 不用管 |
+| **所有金鑰** | 你電腦上的 `deploy/cloudrun.env`（只有這一份，不進 GitHub） | `deploy/cloudrun.env.example` 是範本 | 改檔案 → `python deploy/deploy_backend.py --env-only` |
 
 瀏覽器只會連前端那個網址；`/api/*` 由 Worker 轉給後端，所以不用處理跨網域。
 
 **本機開發完全不變**：照舊 `start.bat`（或 `npm run dev` + uvicorn），資料一樣存在自己電腦的 `backend-py/teatime.db`。線上和本機的資料是分開的兩份。
+
+> 以前後端放在 Render（`render.yaml`）。Render 免費方案只有 512 MB 記憶體、15 分鐘沒人用就睡、叫醒要一分鐘，
+> 金鑰要在網頁上一格一格填，出錯也很難看出是哪裡壞，所以換成 Cloud Run。
+
+---
+
+## 網站怪怪的？先看這兩個
+
+1. **健康檢查頁**：打開 `https://<前端或後端網址>/api/health`。資料庫、Supabase、每把 Gemini 金鑰、Cloudflare AI、
+   5 個 MCP server、AI 助理、Google、LINE 一項一項列出來，壞掉的是紅色，下面直接寫「怎麼修」。
+2. **測 MCP**：在 TeaTime 資料夾執行（和瀏覽器一樣走 HTTP 連 5 個 MCP server，還會真的呼叫一個工具）：
+
+   ```
+   backend-py\.venv\Scripts\python.exe deploy\check_online.py https://teatime.<子網域>.workers.dev
+   ```
+
+   給前端網址會連 Worker 轉送一起測；給後端網址（`…run.app`）只測後端；`http://127.0.0.1:8000` 測本機。
+
+還是看不出來：Google Cloud Console → **Cloud Run → teatime-api → 記錄（Logs）**，Python 的錯誤都在這裡；
+**Error Reporting** 會把同一種錯誤歸在一起。
 
 ---
 
@@ -18,84 +39,114 @@
 
 > 帳號、密碼、金鑰都由你自己操作和填寫，不要貼到聊天或 commit 進 repo。
 
-### 1. Supabase：開資料庫
+### 1. Supabase：資料庫（已經有就跳過）
 
-1. 到 <https://supabase.com> 登入（YamaPass 的帳號可以直接用）→ **New project**，名稱 `teatime`，區域選 **Northeast Asia (Tokyo)** 或 **Southeast Asia (Singapore)**，資料庫密碼自己設一組並記下來。
-2. 建好後按上方的 **Connect** → 選 **Session pooler**（Render 只能連 IPv4，**不要**選 Direct connection）。
-3. 複製那串 `postgresql://postgres.xxxx:[YOUR-PASSWORD]@aws-0-....pooler.supabase.com:5432/postgres`，把 `[YOUR-PASSWORD]` 換成你剛剛設的密碼。這就是 **DATABASE_URL**（等一下填到 Render）。
+1. <https://supabase.com> → **New project**，區域選 **Northeast Asia (Tokyo)** 或 **Southeast Asia (Singapore)**，資料庫密碼記下來。
+2. 上方 **Connect** → 選 **Session pooler**（不要選 Direct connection）→ 複製
+   `postgresql://postgres.xxxx:[YOUR-PASSWORD]@aws-0-....pooler.supabase.com:5432/postgres`，`[YOUR-PASSWORD]` 換成密碼。這就是 **DATABASE_URL**。
+3. **Project Settings → API**：**Project URL** 是 `SUPABASE_URL`，**service_role** 那把是 `SUPABASE_SERVICE_KEY`。
 
-資料表不用自己建：後端第一次啟動會自動建表、放示範資料（王老師、林小明…），之後有人在 `models.py` 加欄位也會自動補上。
+資料表不用自己建：後端第一次啟動會自動建表、放示範資料。
 
-### 2. Render：開後端
+### 2. Google Cloud：開專案、安裝 gcloud
 
-1. 到 <https://render.com> 用 GitHub 登入，授權它讀 `pipipuuuu/TeaTime` 這個 repo。
-2. **New → Blueprint** → 選 TeaTime repo、branch `master` → Render 會讀 `render.yaml`，列出要你填的值：
+1. <https://console.cloud.google.com> → 上方專案選單 → 新增專案（或用現有的）。記下**專案 ID**（不是名稱）。
+2. **帳單**：Cloud Run 要先連結帳單帳戶（要信用卡；新帳號有試用金）。TeaTime 這種用量通常在每月免費額度內，
+   建議在「帳單 → 預算與快訊」設一個小額預算（例如 5 美元）提醒自己。
+3. 在自己電腦安裝 Google Cloud CLI，然後**重開終端機**登入：
 
-   | 變數 | 填什麼 |
-   |---|---|
-   | `DATABASE_URL` | 步驟 1 的 Supabase 連線字串 |
-   | `APP_CORS_ALLOWED_ORIGINS` | 先填 `https://teatime.<你的 Cloudflare 子網域>.workers.dev`（步驟 3 部署完會知道確切網址，再回來改） |
-   | `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`GOOGLE_API_KEY`、`GOOGLE_CLOUD_PROJECT_NUMBER` | 跟你本機 `backend-py/.env` 一樣的值 |
-   | `LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN`、`LINE_BOT_BASIC_ID` | 跟本機 `.env` 一樣（沒有就留空，家長訊息會是模擬） |
-   | `GEMINI_API_KEY` | 備用 AI，可留空 |
+   ```
+   winget install Google.CloudSDK
+   gcloud auth login
+   ```
 
-   `TEATIME_SESSION_SECRET` 會自動產生，不用填。
-3. 按 **Apply**，等它 build 完（第一次約 5–10 分鐘）。完成後上方會有網址，例如 `https://teatime-api-xxxx.onrender.com`，打開應該看到 `{"status":"TeaTime Python Backend running"}`。這就是 **BACKEND_URL**。
+### 3. 填金鑰檔、部署後端
 
-### 3. Cloudflare + GitHub：開前端
+1. 把 `deploy/cloudrun.env.example` 複製一份，改名成 **`deploy/cloudrun.env`**，照裡面的說明填（至少要有 `DEPLOY_GCP_PROJECT`、`DATABASE_URL`）。
+   Google、LINE、Gemini 的值跟本機 `backend-py/.env` 一樣。`TEATIME_SESSION_SECRET` 留空，腳本會自動產生。
+2. 在 TeaTime 資料夾執行：
 
-1. Cloudflare 帳號（AI 助教 Worker `tutor.sapple0403.workers.dev` 用的那個）：
-   - 右上角頭像 → **My Profile → API Tokens → Create Token** → 範本選 **Edit Cloudflare Workers** → 建立，複製 token。
-   - **Account ID**：Workers & Pages 首頁右邊就有。
+   ```
+   backend-py\.venv\Scripts\python.exe deploy\deploy_backend.py
+   ```
+
+   第一次會開啟需要的 Google Cloud 服務、打包程式（約 5 分鐘）。完成後印出後端網址
+   （`https://teatime-api-xxxx.asia-east1.run.app`）和健康檢查結果。這個網址就是 **BACKEND_URL**。
+
+### 4. Cloudflare + GitHub：前端
+
+1. Cloudflare：右上角頭像 → **My Profile → API Tokens → Create Token** → 範本 **Edit Cloudflare Workers**，複製 token；
+   **Account ID** 在 Workers & Pages 首頁右邊。
 2. GitHub repo → **Settings → Secrets and variables → Actions**：
-   - **Secrets** 頁籤 → New repository secret：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`
-   - **Variables** 頁籤 → New repository variable：`BACKEND_URL` = 步驟 2 的後端網址
-3. GitHub → **Actions → Deploy frontend → Run workflow**（之後推到 master 會自動跑）。跑完在 log 最後面會看到網址 `https://teatime.<子網域>.workers.dev`。
-4. 回 Render 把 `APP_CORS_ALLOWED_ORIGINS` 改成這個確切網址（Environment 頁籤，存檔會自動重啟）。
+   - **Secrets**：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`
+   - **Variables**：`BACKEND_URL` = 第 3 步的後端網址（以前填 Render 網址的，改成新的）
+3. **Actions → Deploy frontend → Run workflow**。跑完 log 最後會有網址 `https://teatime.<子網域>.workers.dev`。
+4. 把這個網址填到 `deploy/cloudrun.env` 的 `APP_CORS_ALLOWED_ORIGINS`，再跑一次
+   `deploy\deploy_backend.py --env-only`（幾十秒）。
 
-### 4. Google Cloud Console：允許新網址
+### 5. GitHub 自動部署後端（建議做：組員推上去就自動更新）
+
+1. Google Cloud Console → **IAM 與管理 → 服務帳戶 → 建立服務帳戶**，名稱 `github-deploy`，角色加上：
+   **Cloud Run 管理員**、**服務帳戶使用者**、**Cloud Build 編輯者**、**Artifact Registry 管理員**、**Storage 管理員**、**Service Usage 消費者**。
+2. 點這個服務帳戶 → **金鑰 → 新增金鑰 → JSON**，會下載一個檔案。
+3. GitHub → **Settings → Secrets and variables → Actions → Secrets** → `GCP_SA_KEY`，把 JSON 檔整份內容貼上。
+   貼完把下載的 JSON 檔刪掉（它等於一組密碼）。
+
+之後 `backend-py/` 有新 commit 推到 master，**Actions → Deploy backend** 會自動重新部署，最後一步跑 `check_online.py`，
+壞掉的話那次 Action 會是紅色。這裡只換程式，金鑰還是用 `cloudrun.env` 上次帶上去的那份。
+
+### 6. Google Cloud Console：允許新網址（Google 登入用的那個專案）
 
 **API 和服務 → 憑證**：
 
-- OAuth 2.0 用戶端（網頁應用程式）→ **已授權的 JavaScript 來源** 加上 `https://teatime.<子網域>.workers.dev`（結尾不要 `/`）。不加的話 Google 登入會失敗。
-- 教材庫「從 Google 雲端匯入」用的 **API 金鑰** → 網站限制加上 `https://teatime.<子網域>.workers.dev/*`。
-- 如果 OAuth 同意畫面還在「測試中」，要用的人的 Gmail 要加到**測試使用者**。
+- OAuth 2.0 用戶端（網頁應用程式）→ **已授權的 JavaScript 來源** 加上 `https://teatime.<子網域>.workers.dev`（結尾不要 `/`）。
+- 「從 Google 雲端匯入」用的 **API 金鑰** → 網站限制加上 `https://teatime.<子網域>.workers.dev/*`。
+- OAuth 同意畫面還在「測試中」的話，要用的人的 Gmail 要加到**測試使用者**。
 
-### 5. LINE（有用 LINE 再做）
+### 7. LINE（有用 LINE 再做）
 
 LINE Developers Console → Messaging API → **Webhook URL** 改成
 `https://teatime.<子網域>.workers.dev/api/line/webhook` → Verify。
-之後就不用再開 cloudflared，網址也不會變。
 
-### 6. 完成
+### 8. 星星助教的 Gemini 金鑰也統一（選做）
+
+星星助教的 Cloudflare Worker（`ai-tutor/cloudflare/worker.js`）有自己一份 Gemini 金鑰。想讓它和後端永遠用同一份：
+`cloudrun.env` 填 `DEPLOY_TUTOR_WORKER`（Worker 名稱），先 `npx wrangler login` 登入**那個 Worker 所在的 Cloudflare 帳號**，再執行
+`deploy\deploy_backend.py --env-only --tutor-worker`。
+
+### 完成
 
 - 老師端：`https://teatime.<子網域>.workers.dev`
 - 給學生的星星助教：`https://teatime.<子網域>.workers.dev/ai-tutor/`
+- 系統狀態：`https://teatime.<子網域>.workers.dev/api/health`
 
 ---
 
 ## 平常怎麼用
 
-- **組員照常開發、推到 master 就好**：前端和後端都會自動更新（約 2–8 分鐘）。
-- **推上去就會上線**：推壞的程式線上也會壞。demo 前一天大家先停止推，或把 `deploy-frontend.yml` 的 `push:` 三行刪掉改成手動部署（Render 那邊到 Settings 把 Auto-Deploy 關掉）。
-- 部署失敗時網站會停在上一個成功的版本。前端看 GitHub Actions 的 log，後端看 Render 的 Logs。
+- **組員照常開發、推到 master 就好**：前端和後端都會自動更新（約 3–8 分鐘）。
+- **要改金鑰**（換 Gemini 金鑰、改前端網址）：改 `deploy/cloudrun.env` → `deploy\deploy_backend.py --env-only`。只有一份，不會兩邊不一樣。
+- **推上去就會上線**：推壞的程式線上也會壞。demo 前一天大家先停止推，或把兩個 deploy workflow 的 `push:` 三行刪掉改成手動部署。
+- 部署失敗時網站會停在上一個成功的版本。前端看 GitHub Actions 的 log；後端看 Actions 的 log 和 Cloud Run 的記錄。
 - 改了 `ai-tutor/` 的檔案，記得照舊複製到 `teatime-frontend/public/ai-tutor/` 並更新 `sw.js` 的 CACHE 版本，線上的星星助教才會更新。
 
-## 要知道的限制（免費方案）
+## 要知道的事
 
-- **後端會睡覺**：Render 免費方案 15 分鐘沒人用就睡，下一個請求要等約 1 分鐘。`.github/workflows/keep-awake.yml` 在台灣時間 7:00–24:00 每 10 分鐘叫它一次（GitHub 的排程只在**預設分支**上跑：repo Settings → General → Default branch 要是 `master`）。
-- **記憶體 512 MB**：所以線上的 AI 助理用 `AGENT_MCP_TRANSPORT=inprocess`（MCP server 在同一個程序裡，不開 5 個子程序）。工具和行為一樣，只是稽核紀錄裡的連線方式會顯示 in-process。
-- **上傳的教材原始檔會不見**：後端重新部署或重開時，用「上傳檔案」加的教材，文字內容還在（存在資料庫），但原本的 PDF／圖片版面會不見。線上請用「從 Google 雲端匯入」（檔案留在老師自己的雲端，本來就不存在我們這裡）。
-- **訪客示範登入**：`TEATIME_ALLOW_DEMO_ACTOR=1` 保留王老師等訪客身分，方便 demo。真的給學生用時，到 Render 改成 `0`，就只接受 Google 登入。
-- **Supabase 免費專案一週沒人用會暫停**：keep-awake 會讓後端定時查資料庫，平常不會發生；暫停了到 Supabase 按 Restore 就好。
+- **費用**：Cloud Run 只算真的在處理請求的時間，每月有免費額度；打包程式用的 Cloud Build、存映像檔的 Artifact Registry
+  也有免費額度，超過的話一個月大約幾塊美金以內。記得設預算快訊。
+- **規格**（`deploy_backend.py` 的 `RUN_FLAGS`）：1 GB 記憶體、1 CPU、單一請求最長 60 分鐘、最多 1 個執行個體
+  （線上上課的連線訊號存在記憶體，只能有一個程序）。沒人用時會關掉，下一個請求等幾秒；`keep-awake.yml` 白天每 10 分鐘叫一次。
+- **金鑰放在 Cloud Run 的環境變數**：專案裡有「檢視者」以上權限的人看得到。不要把 Google Cloud 專案權限隨便給別人。
+- **訪客示範登入**：`TEATIME_ALLOW_DEMO_ACTOR=1` 保留王老師等訪客身分，方便 demo。真的給學生用時改成 `0` 再 `--env-only`。
+- **Supabase 免費專案一週沒人用會暫停**：keep-awake 平常會避免；暫停了到 Supabase 按 Restore 就好。
 
 ## 課本單元（康軒教材）
 
 智能出題的「課本單元」目錄在 `backend-py/curriculum/catalog_115.json`（只有書名、單元名稱和雲端硬碟檔案 ID，沒有課本內容）。
 課本和試卷的文字第一次被用到時才從公開的雲端硬碟資料夾下載，存在資料庫的 `curriculum_files` 表，之後就不用再下載。
 
-- 線上要先全部下載好（約 730 個檔案），不然老師第一次選到大單元要等一分多鐘，Render 免費方案的記憶體也可能不夠：
-  1. `backend-py/.env` 加一行 `ONLINE_DATABASE_URL=`，值和 Render 的 `DATABASE_URL` 一樣（Supabase 連線字串）。
+- 線上要先全部下載好（約 730 個檔案），不然老師第一次選到大單元要等一分多鐘：
+  1. `backend-py/.env` 加一行 `ONLINE_DATABASE_URL=`，值和 `deploy/cloudrun.env` 的 `DATABASE_URL` 一樣（Supabase 連線字串）。
      **不要**改 `DATABASE_URL`，不然你本機的後端也會連到線上資料庫。
   2. 在 `backend-py` 資料夾執行 `.venv\Scripts\python.exe -m curriculum.prefetch --online`。
      本機已經下載過的會直接複製上去，其他的下載後線上、本機兩邊都存；中斷了再跑一次會從沒做完的地方繼續。

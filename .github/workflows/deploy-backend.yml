@@ -1,0 +1,67 @@
+# ======================================================================
+# 後端（backend-py）自動部署到 Google Cloud Run：master 的 backend-py 有新 commit 就重新打包上線，
+# 跟以前 Render 的 Auto-Deploy 一樣，組員推上去就好，不用有人在電腦前跑部署腳本。
+#
+# 這裡「只換程式」，不動設定和金鑰：Cloud Run 會保留上一次 deploy/deploy_backend.py 帶上去的環境變數。
+# 改金鑰還是在自己電腦跑：python deploy/deploy_backend.py --env-only
+#
+# 一次性設定（DEPLOY.md 第 5 步）：repo Settings → Secrets and variables → Actions → Secrets
+#   GCP_SA_KEY：部署用的服務帳戶金鑰（JSON 整份貼上）。沒設定的話這個流程會直接跳過，不會失敗。
+# 只想手動部署（例如 demo 前怕有人推壞）：把下面 push 那三行刪掉，之後到 Actions → Deploy backend → Run workflow。
+# 部署失敗時線上會停在上一個成功的版本，不會壞掉。
+# ======================================================================
+name: Deploy backend
+
+on:
+  push:
+    branches: [master]
+    paths: ['backend-py/**', '.github/workflows/deploy-backend.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SERVICE: teatime-api
+  REGION: ${{ vars.GCP_REGION || 'asia-east1' }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check settings
+        id: check
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+        run: |
+          if [ -z "$GCP_SA_KEY" ]; then
+            echo "::notice::還沒設定 secret GCP_SA_KEY，跳過自動部署（DEPLOY.md 第 5 步）"
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v5
+        if: steps.check.outputs.skip != '1'
+      - uses: google-github-actions/auth@v2
+        if: steps.check.outputs.skip != '1'
+        id: auth
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - uses: google-github-actions/setup-gcloud@v2
+        if: steps.check.outputs.skip != '1'
+      - name: Deploy to Cloud Run
+        if: steps.check.outputs.skip != '1'
+        run: |
+          gcloud run deploy "$SERVICE" --source backend-py --region "$REGION" \
+            --project "${{ steps.auth.outputs.project_id }}" \
+            --update-env-vars "COMMIT_SHA=${{ github.sha }}" --quiet
+      - name: Health check
+        if: steps.check.outputs.skip != '1'
+        run: |
+          URL=$(gcloud run services describe "$SERVICE" --region "$REGION" \
+                --project "${{ steps.auth.outputs.project_id }}" --format 'value(status.url)')
+          echo "後端：$URL"
+          python3 deploy/check_online.py "$URL"
