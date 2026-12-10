@@ -1031,6 +1031,8 @@ function ProgressCard({ s, studentId }) {
     );
 }
 
+const shortDate = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}`; };   // 窄欄位用：12/6
+
 // 一種成績（隨堂測驗或課後作業）：自己的平均、趨勢和最近幾次分數
 function ScoreKind({ title, empty, sum, rows }) {
     const t = TREND[sum?.trend || 'unknown'];
@@ -1045,10 +1047,13 @@ function ScoreKind({ title, empty, sum, rows }) {
                 </div>
             </div>
             <div className="space-y-2">
+                {/* 單元名稱放第一行、最多兩行：同一科的單元常常開頭一樣（「臺灣的地形」「臺灣的氣候」），截成一小格會看不出是哪一次 */}
                 {rows.slice(-5).reverse().map((h, i) => (
-                    <div key={i} className="grid grid-cols-[88px_1fr_32px] sm:grid-cols-[88px_90px_1fr_32px] items-center gap-2 text-xs font-sans">
-                        <span className="text-[#B3B0A6]">{fmtDate(h.date)}</span>
-                        <span className="text-[#5D5963] hidden sm:block truncate" title={`${h.subject}・${h.unit}`}>{h.subject}・{h.unit}</span>
+                    <div key={i} className="grid grid-cols-[minmax(0,1fr)_56px_28px] sm:grid-cols-[minmax(0,1fr)_64px_28px] items-center gap-2 text-xs font-sans">
+                        <div className="min-w-0" title={`${h.subject}・${h.unit}`}>
+                            <div className="text-[#5D5963] leading-snug line-clamp-2">{h.unit || h.subject}</div>
+                            <div className="text-[11px] text-[#B3B0A6] whitespace-nowrap">{shortDate(h.date)}{h.subject ? `・${h.subject}` : ''}</div>
+                        </div>
                         <ScoreBar score={h.score} />
                         <span className="text-right font-medium text-[#5D5963]">{h.score}</span>
                     </div>

@@ -59,8 +59,11 @@ export default function ParentView({ user, onLogout }) {
                                 </div>
                                 <div className="space-y-2">
                                     {p.history.slice().reverse().map((h, i) => (
-                                        <div key={i} className="grid grid-cols-[88px_1fr_30px] gap-2 items-center text-xs text-[#5D5963]">
-                                            <span className="text-[#B3B0A6]">{fmtDate(h.date)}</span>
+                                        <div key={i} className="grid grid-cols-[minmax(0,1fr)_64px_30px] gap-2 items-center text-xs text-[#5D5963]">
+                                            <div className="min-w-0">
+                                                <div className="leading-snug line-clamp-2">{h.unit || h.subject || '成績'}</div>
+                                                <div className="text-[11px] text-[#B3B0A6] whitespace-nowrap">{fmtDate(h.date)}{h.subject ? `・${h.subject}` : ''}</div>
+                                            </div>
                                             <ScoreBar score={h.score} />
                                             <span className="text-right">{h.score}</span>
                                         </div>
