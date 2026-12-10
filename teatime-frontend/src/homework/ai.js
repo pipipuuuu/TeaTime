@@ -43,11 +43,20 @@ export const lastMadeBy = () => lastProvider;
 // AI 偶爾會回傳解析不了的 JSON（後端回 502），最多重試三次；額度用完、連不上（503）就直接告訴老師
 export async function askWorker({ system, content, schema, maxTokens = 2048, onRetry }) {
     for (let attempt = 1; ; attempt++) {
-        const res = await safeFetch('/api/ai/json', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ system, content, schema, maxTokens, aiFirst: getAiFirst() }),
-        });
+        let res;
+        try {
+            res = await safeFetch('/api/ai/json', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ system, content, schema, maxTokens, aiFirst: getAiFirst() }),
+            });
+        } catch (e) {
+            // 連線斷掉（網路閃斷、後端剛好在部署換版本）：等一下再試，最多 3 次；老師按取消（AbortError）就不試
+            if (e?.name === 'AbortError' || attempt >= 3) throw e;
+            onRetry?.(attempt + 1);
+            await new Promise(r => setTimeout(r, attempt * 3000));
+            continue;
+        }
         const data = await res.json().catch(() => null);
         const formatError = res.status === 502 || (res.ok && (typeof data?.result !== 'object' || data.result === null));
         if (formatError && attempt < 3) { onRetry?.(attempt + 1); continue; }
