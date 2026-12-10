@@ -870,8 +870,9 @@ function HomeworkCard({ s }) {
                                     {fmtDate(new Date(d.createdAt).toISOString())} {fmtTime(new Date(d.createdAt).toISOString())} 下課
                                     {d.status === 'ready' && `・${d.questions.length} 題`}
                                     {d.status === 'needFocus' && '・這堂課沒寫教學重點，補寫後才能出題'}
-                                    {d.status === 'error' && `・${d.error}`}
                                 </span>
+                                {/* 出題失敗的原因整句顯示（不截斷），老師才知道要改什麼 */}
+                                {d.status === 'error' && d.error && <span className="block text-xs text-[#BA8781] mt-0.5">{d.error}</span>}
                             </span>
                             <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${DRAFT_STATUS[d.status][1]}`}>{DRAFT_STATUS[d.status][0]}</span>
                             {d.status !== 'generating' && (

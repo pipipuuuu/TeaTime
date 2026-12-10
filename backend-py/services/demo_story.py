@@ -34,7 +34,7 @@ LIVE_ID = f"{P}live"
 LIVE_LEAD = timedelta(minutes=8)
 LIVE_MINUTES = 60
 LIVE_TITLE = "地理課後閱讀：GPS 與水資源"
-LIVE_POINTS = ["GPS 的簡介", "GPS 結合其他功能的生活應用", "媽祖觀光之路", "除了水庫的其他增加可用水資源的方法"]
+LIVE_POINTS = ["GPS 的簡介", "GPS 結合其他功能的生活應用", "馬祖觀光之路", "除了水庫的其他增加可用水資源的方法"]
 LIVE_FILE = "康軒測試｜地理1上 課本 課後閱讀.pdf"
 FEATURED_PAST = ["臺灣的位置與經緯度", "臺灣的地形", "臺灣的氣候"]  # 前 3 個星期五上過的
 FEATURED_NEXT = "臺灣的水文"                                       # 下一個星期五
@@ -90,6 +90,8 @@ def build_classes(now: datetime, today: datetime):
     for code, sid, subject, wd, h, mi, minutes, mode, loc, titles in STREAMS:
         for k, w in enumerate(range(-3, 2)):
             start = week0 + timedelta(weeks=w, days=wd, hours=h, minutes=mi)
+            if start.date() == today.date():  # 今天只留王大同那堂（demo 只示範一堂課）
+                continue
             c = ClassEntity(id=f"{P}{code}-{start:%m%d}", teacher_id=T, student_id=sid, subject=subject, title=titles[k],
                             start_at=utc(start), end_at=utc(start + timedelta(minutes=minutes)), mode=mode,
                             location=loc or None, no_material=True, student_seen=True)
