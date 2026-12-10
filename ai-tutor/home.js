@@ -447,6 +447,9 @@
   .st-room .vid.tile .tmic{font-size:10px;right:4px;top:4px}
   .st-room .vid.camoff::after{content:"老師沒有開鏡頭";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#2b2a30;color:rgba(255,255,255,.75);font-size:14px;border-radius:12px}
   .st-room .self{position:absolute;right:22px;bottom:22px;width:min(32vw,200px);aspect-ratio:4/3;border-radius:12px;background:#000;object-fit:cover;border:2px solid rgba(255,255,255,.3)}
+  /* 拿不到鏡頭時，在自己畫面的位置說明原因（以前是整個藏起來，學生不知道為什麼沒有自己的畫面） */
+  .st-room .selfmsg{position:absolute;right:22px;bottom:22px;width:min(32vw,220px);box-sizing:border-box;border-radius:12px;background:#2b2a30;border:2px solid rgba(255,255,255,.3);color:rgba(255,255,255,.85);font-size:12px;line-height:1.5;padding:10px 12px;z-index:5}
+  .st-room .selfmsg b{display:block;font-size:13px;margin-bottom:2px}
   .st-room .rmbody{flex:1;min-height:0;display:flex}
   .st-room .rmbody .stage{min-width:0}
   .st-room .qcard{width:min(360px,42vw);flex:none;margin:12px 12px 12px 0;background:#FDFCF8;color:#3a3740;border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
@@ -1228,6 +1231,7 @@
         <div class="qview" id="rmQView" hidden></div>
         <div class="vid" id="rmVid" hidden><video class="remote" id="rmRemote" autoplay playsinline></video><canvas id="rmScreenInk"></canvas><span class="tmic" id="rmTMic" hidden>🔇 老師的麥克風關著</span></div>
         <video class="self" id="rmSelf" autoplay playsinline muted title="點一下縮小／放大自己的畫面"></video>
+        <div class="selfmsg" id="rmSelfMsg" hidden></div>
       </div><aside class="qcard" id="rmQuiz" hidden></aside></div>
       <footer>
         <button type="button" class="icon" id="rmCam" aria-pressed="true" aria-label="鏡頭" title="鏡頭"><span class="on">${CAM_ON_SVG}</span><span class="off">${CAM_OFF_SVG}</span></button>
@@ -1249,19 +1253,37 @@
     // sid：這個視窗的 id，老師用它分辨「同一個視窗又說一次」和「重新整理後的新視窗」
     const send = (m) => ch.postMessage({ ...m, role: "student", sid: ch.sender });
 
+    // 拿不到鏡頭的原因（瀏覽器的錯誤名稱 → 給學生看的說明）
+    const camWhy = (e) => {
+      const n = e?.name || "";
+      if (!navigator.mediaDevices) return "這個網址不能用鏡頭（要用 https 開星星助教）。";
+      if (n === "NotAllowedError" || n === "SecurityError") return "瀏覽器沒有允許使用鏡頭：按網址列左邊的圖示，把「相機」改成允許，再離開教室重新加入。";
+      if (n === "NotFoundError" || n === "OverconstrainedError") return "這台裝置找不到鏡頭。老師一樣看得到你的舉手和作答。";
+      if (n === "NotReadableError" || n === "AbortError") return "鏡頭正在被別的程式或分頁使用（例如同一台電腦開著老師端或其他視訊）。關掉那邊，再離開教室重新加入。";
+      return `拿不到鏡頭${n ? `（${n}）` : ""}，請離開教室重新加入試試看。`;
+    };
+    let camErr = null;
     const media = navigator.mediaDevices?.getUserMedia({ video: true, audio: true })
-      .catch(() => navigator.mediaDevices.getUserMedia({ video: true }).catch(() => null))
+      .catch((e) => { camErr = e; return navigator.mediaDevices.getUserMedia({ video: true }).catch((e2) => { camErr = e2; return null; }); })
       .then((s) => {
         local = s;
         if (s) { $r("rmSelf").srcObject = s; s.getAudioTracks().forEach((t) => { t.enabled = false; }); }
         // 有鏡頭才能按鏡頭、有麥克風才能按麥克風（拿不到的那個按鈕停用）
         const hasCam = !!s?.getVideoTracks().length, hasMic = !!s?.getAudioTracks().length;
         $r("rmSelf").hidden = !hasCam;
+        const msg = $r("rmSelfMsg");
+        msg.hidden = hasCam;
+        if (!hasCam) msg.innerHTML = `<b>看不到自己的鏡頭</b>${esc(camWhy(camErr))}`;
         $r("rmCam").disabled = !hasCam;
         $r("rmMic").disabled = !hasMic;
         if (!hasCam) $r("rmCam").setAttribute("aria-pressed", "false");
         return s;
-      }) || Promise.resolve(null);
+      }) || Promise.resolve(null).then(() => {
+        const msg = $r("rmSelfMsg");
+        msg.hidden = false;
+        msg.innerHTML = `<b>看不到自己的鏡頭</b>${esc(camWhy(null))}`;
+        return null;
+      });
 
     function closePeer() {
       pc?.close(); pc = null; pending = []; dc = null; quizLink(false); setHand(false); $r("rmHand").disabled = true;

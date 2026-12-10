@@ -109,9 +109,10 @@ const RANGES = [
     { key: '6m', label: '半年', to: (t) => addMonths(t, 6) },
     { key: '12m', label: '一年', to: (t) => addMonths(t, 12) },
 ];
+// named：老師的話裡有講期間（「一月」「3 個月」「半年」…）。有講就不再列「這個月／到下個月底…」讓老師選
 function rangeOf(q, today, month) {
     let m;
-    const r = (from, to) => ({ from: ymd(from < today ? today : from), to: ymd(to) });
+    const r = (from, to) => ({ from: ymd(from < today ? today : from), to: ymd(to), named: true });
     if ((m = q.match(/(\d+|十一|十二|[一二兩三四五六七八九十])\s*個\s*月/)) && num(m[1]) > 0) return r(today, addMonths(today, Math.min(num(m[1]), 12)));
     if (/半年/.test(q)) return r(today, addMonths(today, 6));
     if (/一年|1\s*年|整年|全年/.test(q)) return r(today, addMonths(today, 12));
@@ -123,7 +124,7 @@ function rangeOf(q, today, month) {
     }
     if (/今年/.test(q)) return r(today, new Date(today.getFullYear(), 11, 31));
     const end = monthEnd(today.getFullYear(), today.getMonth());
-    return r(today, (end - today) / 86400000 < 14 ? monthEnd(today.getFullYear(), today.getMonth() + 1) : end);
+    return { ...r(today, (end - today) / 86400000 < 14 ? monthEnd(today.getFullYear(), today.getMonth() + 1) : end), named: false };
 }
 
 // 排課單產生的每一堂課（指定日期；每週的在 WeeklyPlanner 算）
@@ -507,6 +508,8 @@ const mdOf = (day) => { const d = new Date(`${day}T00:00`); return `${d.getMonth
 function WeeklyPlanner({ init, students, onDone, onPickDates }) {
     const [p, setP] = useState(() => ({ ...init, minutes: +init.minutes || 60, studentId: init.studentId || (students.length === 1 ? students[0].id : ''), location: '' }));
     const set = (k, v) => setP(x => ({ ...x, [k]: v }));
+    // 老師已經講了期間（例如「一月的課」）：不列期間選項，只顯示是哪段日子；要改再按「改期間」
+    const [pickRange, setPickRange] = useState(() => !init.named);
     const [scan, setScan] = useState(null);     // { list, google }
     const [scanning, setScanning] = useState(false);
     const [scanError, setScanError] = useState('');
@@ -588,8 +591,9 @@ function WeeklyPlanner({ init, students, onDone, onPickDates }) {
                     {[1, 2, 3, 4, 5, 6, 0].map(d => <button key={d} type="button" className={chip(p.weekdays.includes(d))} onClick={() => toggleDay(d)} disabled={step === 'form'}>週{WEEK[d]}</button>)}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    {RANGES.map(r => { const to = ymd(r.to(today)); return <button key={r.key} type="button" className={chip(p.from === ymd(today) && p.to === to)} disabled={step === 'form'} onClick={() => setP(x => ({ ...x, from: ymd(today), to }))}>{r.label}</button>; })}
-                    <span className="text-[#8299A8]">{p.from && p.to ? `${mdOf(p.from)}–${mdOf(p.to)}${wdText ? `的每${wdText}，共 ${dates.length} 天` : ''}` : ''}</span>
+                    {pickRange && RANGES.map(r => { const to = ymd(r.to(today)); return <button key={r.key} type="button" className={chip(p.from === ymd(today) && p.to === to)} disabled={step === 'form'} onClick={() => setP(x => ({ ...x, from: ymd(today), to }))}>{r.label}</button>; })}
+                    <span className="text-[#8299A8]">{p.from && p.to ? `${!pickRange && p.from.slice(0, 4) !== String(today.getFullYear()) ? `${p.from.slice(0, 4)} 年 ` : ''}${mdOf(p.from)}–${mdOf(p.to)}${wdText ? `的每${wdText}，共 ${dates.length} 天` : ''}` : ''}</span>
+                    {!pickRange && step !== 'form' && <button type="button" className="text-[#8299A8] underline" onClick={() => setPickRange(true)}>改期間</button>}
                 </div>
             </div>
 
