@@ -705,6 +705,7 @@ ${wrong.map(({ r, i }) => { const q = a.questions[i], p = a.plans[i] || {}; retu
 
 怎麼教：
 - 一次只處理一題，從編號最小、還沒弄懂的那題開始。
+- 只處理上面列出的錯題。上面列的錯題都弄懂了，就稱讚他、說今天的複習完成了，不要自己編「第幾題」或新的題目。
 - 不要出新的題目：不要換一題來確認、不要出另一題練習、不要用別的情境另外出題考他。你問的每個小問題，都是為了帶他回答原題，而且答案要能在課文裡找到。
 - 照課文的教法一步一步引導：先看課文是怎麼一步步讓讀者知道這件事的（先講什麼、再講什麼、最後得出什麼），照那個順序，一次帶學生讀懂其中一步，最後走到原題的答案。例如原題問 GPS 至少要接收幾顆衛星才能定位，就先帶他知道課文說 GPS 是靠衛星訊號定位，再帶他找課文說要接收幾顆衛星，最後回到原題。
 - 照老師的提醒和引導方式教，不要一開始就說答案。學生真的作答、答錯兩三次後，才可以把答案和理由講清楚；學生只是要你給答案，不算作答。
@@ -1028,9 +1029,11 @@ function clueSentence(q, material) {
   const want = askTerms([q.q, q.point, q.type === "choice" ? q.options[q.answer] : arr(q.accept)[0]].join(" "));
   const stem = askTerms(q.q);
   let best = "", top = 0;
-  for (const raw of String(material || "").split(/[。！？\n]+/)) {
+  // PDF 轉出的文字常在句子中間換行（「若接收到4」換行「顆以上的衛星」）：單一換行接回去，空一行才算分段
+  const text = String(material || "").replace(/\r/g, "").replace(/([^\n])\n(?!\n)/g, "$1");
+  for (const raw of text.split(/[。！？]+|\n{2,}/)) {
     const x = raw.replace(/\s+/g, " ").trim();
-    if (x.length < 8 || x.length > 120) continue;
+    if (x.length < 8 || x.length > 160) continue;
     let score = 0;
     for (const t of askTerms(x)) if (want.has(t)) score += stem.has(t) ? 1 : 2;
     if (score > top) { top = score; best = x; }
@@ -1109,6 +1112,8 @@ function studentSaidAnswer(texts, q) {
   return texts.some(s => {
     const t = String(s).normalize("NFKC").trim(), f = flatTxt(t);
     if (q.type === "choice") {
+      // 「4」「C」「我選C吧」：和程式判斷作答用同一套（optionOf）；選項只有一個字（例如 4）時以前認不出來
+      if (optionOf(s, q) === q.answer) return true;
       const letter = "ABCD"[q.answer], core = flatTxt(q.options[q.answer] || "");
       return new RegExp(`^[\\s(（]*${letter}[\\s)）.。!！]*$|選\\s*${letter}(?![A-Za-z])`).test(t) || (core.length >= 2 && f.includes(core));
     }
@@ -2152,7 +2157,9 @@ async function tutorTurn(studentText) {
       if (SYS2) {
         const ids = protectedQuestions(a, sub), draft = cleanSpoken(out.say);
         const allow = { material: a.material, term: judge.term };
-        const leaks = findLeaks(draft, a.questions, ids, false, allow);
+        // 學生這一句剛答對（程式比對）：助教說「對，就是 4」是在確認，不是洩漏
+        const justRight = judge.verdict === true && sub.pending ? sub.pending.no : -1;
+        const leaks = findLeaks(draft, a.questions, ids.filter(i => i !== justRight), false, allow);
         // 只有英文科可以講英文：其他科出現英文句子（四個字以上）也請 AI 重寫
         if (!/英文|英語/.test(a.subject) && /[A-Za-z]+(?:[\s,'’]+[A-Za-z]+){3,}/.test(draft)) leaks.push("用了英文句子（這不是英文科，要全部用繁體中文）");
         if (leaks.length) {
@@ -2161,7 +2168,7 @@ async function tutorTurn(studentText) {
             const again = parseTutor(await askAI({ system: tutorSystem(a, sub), effort: "low", maxTokens: 500, prefer: preferAI, messages: [...msgs,
               { role: "assistant", content: draft },
               { role: "user", content: `（系統檢查：你上一則回覆${leaks.join("、")}。學生還沒有自己作答答對，不能直接說出答案。請重寫這一則回覆：不要自己說出答案，改成用「」逐字引用教材裡和這題有關的原句當線索（引用的原句不算洩漏），說明這句話的意思，再請學生根據它作答並說出理由${judge.term ? `；學生問的「${judge.term}」一樣要正確解釋` : ""}。最後一樣另起兩行寫「[判定：…]」「[問題：…]」。）` }] }));
-            if (cleanSpoken(again.say) && !findLeaks(cleanSpoken(again.say), a.questions, ids, false, allow).length) { out = again; action = "rewritten"; }
+            if (cleanSpoken(again.say) && !findLeaks(cleanSpoken(again.say), a.questions, ids.filter(i => i !== justRight), false, allow).length) { out = again; action = "rewritten"; }
           } catch (e) { console.warn("[guard] 重寫失敗，改用固定引導句：", e.message); }
           if (action === "replaced") {
             const k = sub.pending ? sub.pending.no : wrongList(sub).find(x => !sub.resolved.includes(x));
@@ -2202,6 +2209,11 @@ async function tutorTurn(studentText) {
     // 不出新題目：學生答對原題（或 AI 自己問的確認問題）就算懂；助教另外出的算式題（other）不算
     if (studentText && p && !p.other && judge.intent === "answer" && ok === true && wrong.includes(p.no) && !sub.resolved.includes(p.no))
       sub.resolved = [...sub.resolved, p.no].sort((x, y) => x - y);
+    // 錯題都弄懂了：AI 有時會自己編「接下來是第 2 題…」，從那一句切掉，改成結束的話
+    if (wrong.length && wrong.every(i => sub.resolved.includes(i))) {
+      const at = say.search(/接下來|下一題|第\s*\d+\s*題/);
+      if (at > 0) say = (cutSentenceAt(say, at) || say.slice(0, at).trim()) + " 這次寫錯的題目都弄懂了，今天的複習完成囉！";
+    }
     // 記下助教這一則問了什麼（下一句學生的回答要拿來比對）；AI 沒寫，就當成還在引導第一個沒懂的題目，用原題的答案比對
     const next = wrong.find(i => !sub.resolved.includes(i));
     const ask = out && out.ask && wrong.includes(out.ask.no) ? out.ask : null;
