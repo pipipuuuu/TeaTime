@@ -28,7 +28,8 @@ const CN = { 一: 1, 二: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八
 const num = (s) => (/^\d+$/.test(s) ? Number(s) : CN[s] ?? NaN);
 
 // 「幫我排…課」：要開排課單（只是問空檔、查課表的話照常交給 AI）
-export const isScheduleRequest = (q) => (/(排|安排|加|約).{0,20}課/.test(q) || /(排|安排).{0,15}(每|週|周|星期|禮拜)/.test(q)) && !/(有哪些|課表|可以嗎|能不能|有空|空檔|查|主題|教材|地點|改)/.test(q);
+// 「課」常打成同音的「客」「刻」（幫我安排一月的客），一樣當成排課
+export const isScheduleRequest = (q) => (/(排|安排|加|約).{0,20}[課客刻]/.test(q) || /(排|安排).{0,15}(每|週|周|星期|禮拜)/.test(q)) && !/(有哪些|課表|可以嗎|能不能|有空|空檔|查|主題|教材|地點|改)/.test(q);
 
 // 會走「每週固定排課」（先查行事曆）的說法：「12月的課」「每週二」「接下來半年」…
 export const isWeeklyRequest = (q) => parseScheduleText(q, []).repeat === 'weekly';
@@ -72,7 +73,8 @@ export function parseScheduleText(q, students) {
     const wm = q.match(/(每)?\s*(這|本|下)?\s*(週|周|星期|禮拜)([一二三四五六日天](?:\s*[、,，和跟及與/]\s*(?:週|周|星期|禮拜)?\s*[一二三四五六日天])*)/);
     const days = wm ? [...new Set([...wm[4].matchAll(/[一二三四五六日天]/g)].map(x => WEEK.indexOf(x[0] === '天' ? '日' : x[0])))] : [];
     const weekday = days.length ? days[0] : -1;
-    const month = !dates.length && (m = q.match(/(\d{1,2})\s*月(?!\s*\d)/)) ? +m[1] : 0;
+    // 「12月」「一月」「十二月」都算（「一個月」「下個月」中間有「個」，不會被當成幾月）
+    const month = !dates.length && (m = q.match(/(?<![週周期拜])(\d{1,2}|十一|十二|十|[一二三四五六七八九])\s*月(?![考\s\d])/)) ? num(m[1]) || 0 : 0;
     const row = { time, minutes };
     if (dates.length) {
         out.repeat = 'once'; out.onceRows = dates.map(date => ({ date, ...row }));

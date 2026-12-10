@@ -11,6 +11,7 @@ import { MaterialService } from '../../services/api.js';
 import { generateQuestions, generatePlans, MismatchError, strictChecks } from './ai.js';
 import { coordinateQuestions } from './coordinator.js';
 import { friendlyError } from '../errors.js';
+import { getActor } from '../mcp/client.js';
 
 const K_DRAFTS = 'teatime.homeworkDrafts';
 export const DRAFTS_EVENT = 'teatime:drafts';
@@ -26,9 +27,11 @@ const write = (all) => {
 const STALE_MS = 6 * 60 * 1000;
 const fixStale = (d) => (d.status === 'generating' && Date.now() - d.createdAt > STALE_MS
     ? { ...d, status: 'error', error: '出題中斷（出題時頁面被關掉了），請打開後按「AI 依教材出題」' } : d);
-export const draftsOf = (studentId) => read().filter(d => d.studentId === studentId).map(fixStale).sort((a, b) => b.createdAt - a.createdAt);
+// 草稿存在這台電腦的瀏覽器：記下是哪位老師出的，換別的老師登入就看不到（舊草稿沒記，交給畫面用學生名單過濾）
+const mineOnly = (d) => !d.teacherId || d.teacherId === getActor()?.id;
+export const draftsOf = (studentId) => read().filter(d => d.studentId === studentId && mineOnly(d)).map(fixStale).sort((a, b) => b.createdAt - a.createdAt);
 // 首頁「今天」的待辦：所有學生的草稿
-export const allDrafts = () => read().map(fixStale).sort((a, b) => b.createdAt - a.createdAt);
+export const allDrafts = () => read().filter(mineOnly).map(fixStale).sort((a, b) => b.createdAt - a.createdAt);
 export function saveDraft(d) { write([...read().filter(x => x.id !== d.id), d]); }
 export function deleteDraft(id) { write(read().filter(x => x.id !== id)); }
 
@@ -80,7 +83,7 @@ export async function createDraftAfterClass({ studentId, studentName, sessionId,
     // 同一堂課只出一份（下課按了好幾次、或重新整理後又按一次，都不會多出一樣的草稿）
     if (sessionId && read().some(x => x.sessionId === sessionId)) return;
     const d = {
-        id: 'd' + Date.now(), studentId, studentName, sessionId, classId, createdAt: Date.now(),
+        id: 'd' + Date.now(), teacherId: getActor()?.id || '', studentId, studentName, sessionId, classId, createdAt: Date.now(),
         subject, focus: (focus || '').trim(), materialId: materialId || null, fileName: materialTitle || '',
         material: '', questions: [], plans: [], title: '', status: 'generating', error: '',
         // 上課偵測到的頁面：{ total, texts[], minutes{頁:分}, ink[], selected[] }（頁碼 0 起算）

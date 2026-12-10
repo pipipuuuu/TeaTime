@@ -187,7 +187,10 @@ function Todos({ onNavigate }) {
     const now = useNow();
     const unpaid = useMemo(() => (pay.data?.payments || [])
         .filter(p => p.status !== 'paid' && new Date(p.due).getTime() - now < 7 * DAY), [pay.data, now]);
-    const toReview = drafts.filter(d => d.status !== 'generating');
+    // 草稿存在瀏覽器裡，同一台電腦換別的老師登入也讀得到：只列「這位老師的學生」的草稿
+    const mine = useTool('records', 'list_students', {});
+    const myIds = new Set((mine.data?.students || []).map(s => s.id));
+    const toReview = drafts.filter(d => d.status !== 'generating' && myIds.has(d.studentId));
     // 課後複習、學費是不同的事，各用一個對話框
     return (
         <>
