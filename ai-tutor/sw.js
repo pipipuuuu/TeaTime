@@ -7,7 +7,7 @@
 // - 所有檔案都「先抓網路、失敗才用快取」，這樣改版後學生重新整理就是新版（上課畫筆等功能老師、學生要同一版）
 // - 上課提醒的通知由 home.js 呼叫 showNotification 顯示
 
-const CACHE = 'star-tutor-v46';
+const CACHE = 'star-tutor-v47';
 const SHELL = ['./', './index.html', './home.js', './theme.css', './manifest.webmanifest', './star-idle.png', './star-talk.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
