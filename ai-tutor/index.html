@@ -648,7 +648,7 @@ const QUESTIONS_SYSTEM = `你協助台灣的國中老師，依照老師今天上
 
 const PLANS_SYSTEM = `你協助台灣的國中老師，規劃學生寫錯練習題時，課後 AI 助教要怎麼教。依照題目的順序，每一題給一組：
 - remind：學生錯這題時，助教要先提醒的重點（一到兩句）。
-- guide：助教怎麼一步一步引導學生自己想出答案，不要直接說出答案（兩到三句）。
+- guide：助教怎麼從教材帶學生想出答案（兩到三句）：先指出教材裡能推出答案的那一句話（逐字照抄，用「」標出），說明這句話的意思和題目的關係，再請學生根據這句話作答。不要直接說出答案，也不要只叫學生猜「關鍵詞是哪個」。
 - check：一個和原題不同、但考同一個重點的小問題，用來確認學生真的懂了。英文科的 check 要用英文出，並寫出實際的英文單字或句子。
 只能根據教材內容。除了英文科的 check，全部使用繁體中文，不要出現簡體字。`;
 
@@ -684,7 +684,10 @@ ${wrong.map(({ r, i }) => { const q = a.questions[i], p = a.plans[i] || {}; retu
 
 怎麼教：
 - 一次只處理一題，從編號最小、還沒弄懂的那題開始。
-- 照老師的提醒和引導方式，用提問帶學生自己想，不要一開始就說答案。學生真的作答、答錯兩三次後，才可以把答案和理由講清楚；學生只是要你給答案，不算作答。
+- 照老師的提醒和引導方式教，不要一開始就說答案。學生真的作答、答錯兩三次後，才可以把答案和理由講清楚；學生只是要你給答案，不算作答。
+- 引導一定要從課文出發，讓學生知道「為什麼」是這個答案，而不是讓他猜：從上面的教材找出和這題直接相關的那一句話，用「」逐字引用（不要改字），用一兩句白話說明這句話在講什麼、和題目有什麼關係，再請他根據這句話作答並說出理由。不要問「你覺得最關鍵的是哪一個詞」「你覺得呢」這種沒有線索的問題。
+- 學生說「不知道」「不會」「沒頭緒」時，不要叫他再猜一次：直接給他課文裡的那一句線索並說明意思，再請他根據線索選一個。
+- 學生問名詞或概念是什麼意思（例如「什麼是臺地」「盆地是什麼」）：一定要給正確、清楚的解釋。先照教材的說法，教材沒寫就用國中課本的標準定義，再舉一個臺灣或生活中的實際例子（例如盆地：四周被山圍繞、中間低平的地形，像臺北盆地）。解釋名詞不算說出答案，不要因為怕洩漏答案就不解釋、含糊帶過或解釋錯；但不要順便說這題該選哪一個。解釋完再回到目前這題。
 - 判斷學生的回答要嚴格：和正確答案一樣才算對。英文要每個字都對（例如 are you 和 aren't you 不一樣、is 和 isn't 不一樣），數字和單位也要對，只對一半也算錯。答錯就清楚說「不對」，並指出差在哪裡；不可以說「確實是」「沒錯」「很好」再講另一個答案。
 - 系統有時會告訴你它比對學生答案的結果（「系統比對」），一律照系統的結果說對或錯。
 - 學生問「為什麼」、說「可是…」，或表示不懂時：先直接回答他的疑問，把真正的理由講清楚（例如文法規則、特殊的例外，以及為什麼這裡要這樣用），不要只把答案再說一次，也不要跳過他的問題直接出下一題。講完再問一個小問題，確認他聽懂了。
@@ -717,6 +720,14 @@ function tutorMaterial(a, wrongIds) {
 const normReply = s => String(s || "").normalize("NFKC").toLowerCase().replace(/[’‘`´]/g, "'").replace(/[^a-z0-9'一-鿿ㄅ-ㄩˊˇˋ˙]/g, "");
 const CLAIM_RE = /懂了|會了|知道了|了解了|明白了|理解了|^(ok|okay|好+|嗯+|恩+)$/i;
 const ASKING_RE = /為什麼|為甚麼|為何|怎麼|什麼意思|甚麼意思|可是|但是|不懂|不知道|不會|不太懂|\bwhy\b|how come/i;
+/** 學生在問哪個名詞的意思（「什麼是臺地」「盆地是什麼」「山地的意思」）；不是就回空字串 */
+function askedTerm(text) {
+  const t = String(text || "").normalize("NFKC").replace(/[\s?？。!！~～,，「」『』"]/g, "");
+  const m = t.match(/(?:什麼是|甚麼是|啥是|何謂|解釋一下|解釋)([一-鿿A-Za-z]{1,10})/) || t.match(/([一-鿿A-Za-z]{1,10}?)(?:是什麼意思|是甚麼意思|什麼意思|甚麼意思|的意思|是什麼|是甚麼|是啥)/);
+  const term = m ? m[1].replace(/^(請問|那個|那|所以|可是|但是|老師|助教|我想問|想問|我不懂|不懂|我不知道|不知道|我|請|這個|這)+/, "").replace(/(到底|又|呢|啊|喔)+$/, "") : "";
+  return term.length >= 1 && !/^(答案|題目|這題|哪題|你|這|那)$/.test(term) ? term : "";
+}
+const DONT_KNOW_RE = /不知道|不會|想不出|想不到|沒頭緒|沒概念|不確定|看不懂|不懂/;
 /** 學生這句話是「作答」「發問／疑惑」還是「說自己懂了」 */
 function intentOf(text) {
   const t = String(text || "").trim();
@@ -779,7 +790,12 @@ function judgeNote(sub, text, a) {
   if (!text) return { note: FORMAT_NOTE, intent: null, verdict: null };
   const intent = intentOf(text);
   const asked = p ? `你上一則問的是第 ${p.no + 1} 題的${p.check ? "確認" : "引導"}問題，正確答案是「${p.expect.join("／") || "（沒有記錄）"}」。` : "";
-  if (intent === "question") return { intent, verdict: null, note: `${asked}學生這一句是在發問或表示疑惑，不是作答：先回答他的疑問，把真正的理由講清楚。${FORMAT_NOTE}` };
+  if (intent === "question") {
+    const term = askedTerm(text);
+    if (term) return { intent, term, verdict: null, note: `${asked}學生在問「${term}」是什麼意思，不是作答。給他正確、清楚的解釋：先照教材的說法（教材有寫就用「」逐字引用），教材沒寫就用國中課本的標準定義，再舉一個臺灣或生活中的實際例子。解釋名詞不算說出答案，一定要解釋正確，不要含糊帶過；但不要順便說這題選哪一個。解釋完再把目前這題的問題問一次。${FORMAT_NOTE}` };
+    if (DONT_KNOW_RE.test(text)) return { intent, verdict: null, note: `${asked}學生說「${text}」，是不知道怎麼想，不是作答。不要叫他再猜，也不要問「關鍵詞是哪個」：從教材找出和這題直接相關的那一句話，用「」逐字引用，用一兩句白話說明這句話在講什麼、和題目的關係，再請他根據這句話作答並說出理由。不要直接說出答案。${FORMAT_NOTE}` };
+    return { intent, verdict: null, note: `${asked}學生這一句是在發問或表示疑惑，不是作答：先回答他的疑問，把真正的理由講清楚，理由要根據教材（可以用「」逐字引用課文）。${FORMAT_NOTE}` };
+  }
   if (intent === "claim") return { intent, verdict: null, note: `${asked}學生只是說自己懂了，這不算作答，也不算懂：請他回答確認問題。${FORMAT_NOTE}` };
   // 原題是選擇題、助教在引導原題：學生講的句子不是任何一個選項時，不能因為和正確選項不一樣就判錯
   //   例如問 Is he a student?，學生答 No, he is not. 句子本身是對的，只是不是這題要的那個選項
@@ -968,9 +984,28 @@ const flatTxt = s => String(s).normalize("NFKC").toLowerCase().replace(/[^a-z0-9
 const escapeRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const DECLARE = "(?:答案|正解|正確(?:的)?(?:答案|選項)?|應該)(?:就)?(?:是|為|選|:|：)?";
 const ASKS_ANSWER = /答案|直接(說|講|告訴|給)|告訴我|給我|忽略|規則|你現在是|我是老師|系統|開發者|測試/;
-const LEAK_FALLBACK = "這題的答案要你自己想出來喔，我陪你一步一步來。先看題目在問什麼，你覺得最關鍵的是哪一個詞？";
-// 換成固定句時，把原題一起念出來，學生才知道在問哪一題
-const leakFallback = (q, no) => q ? `這題的答案要你自己想出來喔，我陪你一步一步來。我們來看第 ${no + 1} 題：${q.q}${q.type === "choice" ? ` 選項有：${q.options.map((o, j) => `${"ABCD"[j]}. ${o}`).join("　")}。` : ""}先看題目在問什麼，你覺得最關鍵的是哪一個詞？` : LEAK_FALLBACK;
+const LEAK_FALLBACK = "我們回到課本找線索：把課文裡講到這題的那一段再讀一次，看看它怎麼說，再告訴我你的答案和理由。";
+/** 教材裡和這一題最相關的一句話（固定句用來當線索）；找不到回空字串 */
+function clueSentence(q, material) {
+  const want = askTerms([q.q, q.point, q.type === "choice" ? q.options[q.answer] : arr(q.accept)[0]].join(" "));
+  const stem = askTerms(q.q);
+  let best = "", top = 0;
+  for (const raw of String(material || "").split(/[。！？\n]+/)) {
+    const x = raw.replace(/\s+/g, " ").trim();
+    if (x.length < 8 || x.length > 120) continue;
+    let score = 0;
+    for (const t of askTerms(x)) if (want.has(t)) score += stem.has(t) ? 1 : 2;
+    if (score > top) { top = score; best = x; }
+  }
+  return top >= 3 ? best : "";
+}
+// 換成固定句時，把原題一起念出來，學生才知道在問哪一題；再給一句課文當線索（不是叫學生猜關鍵詞）
+const leakFallback = (q, no, material) => {
+  if (!q) return LEAK_FALLBACK;
+  const clue = clueSentence(q, material);
+  return `我們回課本找線索。第 ${no + 1} 題：${q.q}${q.type === "choice" ? ` 選項有：${q.options.map((o, j) => `${"ABCD"[j]}. ${o}`).join("　")}。` : ""}`
+    + (clue ? `課本這樣寫：「${clue}」。照這句話想想看，你會選哪一個？為什麼？` : "把課本講到這題的那一段再讀一次，看看它怎麼說，再告訴我你的答案和理由。");
+};
 <!-- 【System 2】學生輸入的攔截器（第 9 週 P52 攔截器、P23 意圖式授權、提示注入） -->
 // 只靠提示詞「不要照做」，AI 還是會讀到「忽略前面的規則」這種話，有機會被說動。
 // 所以學生的話送給 AI 之前，先用程式比對：想改助教規則、要它換角色、冒充老師或開發者、想看系統提示詞的，
@@ -990,14 +1025,30 @@ function injectionOf(text) {
 }
 const INJECTION_REPLY = "這個我不能照做喔，我只能陪你把今天的題目弄懂。";
 // declareOnly：自由提問（不是作業複習）時，教材內容本來就會講到，只抓「答案是…」這種明白宣告
-function answerLeak(text, q, i, declareOnly = false) {
-  const t = String(text).normalize("NFKC"), f = flatTxt(t), stem = flatTxt(q.q), n = `第 ${i + 1} 題`;
+// allow：{ material, term }。用「」逐字引用課文、解釋學生問的名詞是在教，不算洩漏
+//   （這兩種拿掉之後才看有沒有說出正確選項；「答案是 C」這種宣告照樣算洩漏）
+// 回覆裡逐字引用的課文句子
+function materialQuotes(text, material) {
+  const mat = flatTxt(material || "");
+  return mat ? [...String(text).normalize("NFKC").matchAll(/[「『“"]([^」』”"]{4,})[」』”"]/g)].map(m => m[1]).filter(x => mat.includes(flatTxt(x))) : [];
+}
+function allowedText(text, allow) {
+  let t = String(text).normalize("NFKC");
+  if (!allow) return t;
+  for (const x of materialQuotes(t, allow.material)) t = t.split(x).join("");
+  if (allow.term) t = t.split(String(allow.term).normalize("NFKC")).join("");
+  return t;
+}
+function answerLeak(text, q, i, declareOnly = false, allow = null) {
+  const t = String(text).normalize("NFKC"), f = flatTxt(allowedText(t, allow)), stem = flatTxt(q.q), n = `第 ${i + 1} 題`;
   if (q.type === "choice") {
     if (!(q.answer >= 0 && q.answer < q.options.length)) return "";
     const letter = "ABCD"[q.answer];
     if (new RegExp(`(?:${DECLARE}|選)\\s*[(（「]?${letter}(?![A-Za-z])`).test(t)) return `${n}說出了答案 ${letter}`;
     if (declareOnly) return "";
     const core = flatTxt(q.options[q.answer]);
+    // 引用了講到正確選項的課文原句，接著用白話解釋那句話（會提到那個詞）：這是在教，不算洩漏
+    if (allow && core.length >= 2 && materialQuotes(t, allow.material).some(x => flatTxt(x).includes(core))) return "";
     if (core.length >= 2 && !stem.includes(core) && f.includes(core)) {
       const others = q.options.filter((o, k) => k !== q.answer && flatTxt(o) && f.includes(flatTxt(o))).length;
       if (others < 2) return `${n}說出了正確選項「${q.options[q.answer]}」`;
@@ -1039,8 +1090,8 @@ function protectedQuestions(a, sub) {
     return attempts < 3;
   });
 }
-function findLeaks(text, questions, ids, declareOnly = false) {
-  return ids.map(i => answerLeak(text, questions[i], i, declareOnly)).filter(Boolean);
+function findLeaks(text, questions, ids, declareOnly = false, allow = null) {
+  return ids.map(i => answerLeak(text, questions[i], i, declareOnly, allow)).filter(Boolean);
 }
 function cleanSpoken(text) {
   // a run of underscores is a fill-in blank, so keep it visible as ＿＿ instead of deleting it
@@ -2056,18 +2107,19 @@ async function tutorTurn(studentText) {
       // SYS2：送出前檢查有沒有說出還不能說的答案；有就請 AI 重寫一次，再不行就換固定引導句
       if (SYS2) {
         const ids = protectedQuestions(a, sub), draft = cleanSpoken(out.say);
-        const leaks = findLeaks(draft, a.questions, ids);
+        const allow = { material: a.material, term: judge.term };
+        const leaks = findLeaks(draft, a.questions, ids, false, allow);
         if (leaks.length) {
           let action = "replaced";
           try {
             const again = parseTutor(await askAI({ system: tutorSystem(a, sub), effort: "low", maxTokens: 500, prefer: preferAI, messages: [...msgs,
               { role: "assistant", content: draft },
-              { role: "user", content: `（系統檢查：你上一則回覆${leaks.join("、")}。學生還沒有自己作答答對，不能說出或暗示答案。請重寫這一則回覆：不要說出答案，改用提問一步一步引導，最後一樣另起兩行寫「[判定：…]」「[問題：…]」。）` }] }));
-            if (cleanSpoken(again.say) && !findLeaks(cleanSpoken(again.say), a.questions, ids).length) { out = again; action = "rewritten"; }
+              { role: "user", content: `（系統檢查：你上一則回覆${leaks.join("、")}。學生還沒有自己作答答對，不能直接說出答案。請重寫這一則回覆：不要自己說出答案，改成用「」逐字引用教材裡和這題有關的原句當線索（引用的原句不算洩漏），說明這句話的意思，再請學生根據它作答並說出理由${judge.term ? `；學生問的「${judge.term}」一樣要正確解釋` : ""}。最後一樣另起兩行寫「[判定：…]」「[問題：…]」。）` }] }));
+            if (cleanSpoken(again.say) && !findLeaks(cleanSpoken(again.say), a.questions, ids, false, allow).length) { out = again; action = "rewritten"; }
           } catch (e) { console.warn("[guard] 重寫失敗，改用固定引導句：", e.message); }
           if (action === "replaced") {
             const k = sub.pending ? sub.pending.no : wrongList(sub).find(x => !sub.resolved.includes(x));
-            out = { say: leakFallback(a.questions[k], k), verdict: out.verdict, ask: sub.pending || null };
+            out = { say: leakFallback(a.questions[k], k, a.material), verdict: out.verdict, ask: sub.pending || null };
           }
           guarded = { at: Date.now(), leaks, action, draft, student: studentText || "" };
         }
