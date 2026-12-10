@@ -147,7 +147,8 @@ async function callGeminiOnce(env, apiKey, system, messages, schema, maxTokens, 
   }
   if (!res.ok) throw Object.assign(new Error(`Gemini API 錯誤 ${res.status}`), { status: res.status });
   const json = await res.json();
-  const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+  // 回覆可能分成好幾段（parts），只拿第一段會變成半句話；思考過程（thought）不要
+  const text = (json.candidates?.[0]?.content?.parts || []).filter(p => !p.thought && p.text).map(p => p.text).join("");
   if (!text) throw new Error("Gemini 沒有回傳內容");
   if (schema) {
     try { return JSON.parse(text); }
