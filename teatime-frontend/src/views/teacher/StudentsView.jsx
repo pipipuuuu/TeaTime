@@ -10,7 +10,7 @@
 //   【第 6 週 P25】成效卡片會顯示 confidence（資料少時提醒）
 //   【第 11 週 P41】AI 成效分析：交給後端 AI 助理（Orchestrator）用 MCP 工具讀資料再回答
 // ======================================================================
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen, Send, CalendarX } from 'lucide-react';
 import { cancelClass, canCancel, classIsOver } from './cancelClass.js';
 import { callTool, refreshServer, getActor } from '../../mcp/client.js';
@@ -620,7 +620,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
                     {upcoming.loading && !upcoming.data ? <Loading /> : classes.length === 0 ? (
                         <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">{all ? '一年內沒有排課' : '兩週內沒有排課'}</div>
                     ) : (
-                        <ul className={`space-y-2 ${all ? 'max-h-[28rem] overflow-auto pr-1' : ''}`}>
+                        <ScrollTwo>
                             {classes.map(c => {
                                 // 主題沒填時後端回傳的 title 就是科目名稱
                                 const noTitle = !c.title || c.title === c.subject;
@@ -666,7 +666,7 @@ function ScheduleCard({ s, linked, onStartClass }) {
                                 </li>
                                 );
                             })}
-                        </ul>
+                        </ScrollTwo>
                     )}
                     <div className="mt-3"><ToolBadge server="calendar" tool="list_classes" /></div>
                 </>
@@ -692,6 +692,25 @@ function ScheduleCard({ s, linked, onStartClass }) {
             {prepFor && <ClassPrepDialog cls={prepFor} onClose={() => setPrepFor(null)} onSaved={() => upcoming.reload()} />}
         </div>
     );
+}
+
+// 排課清單最多露出 2 堂，其他的捲動看（每堂的高度會隨寬度換行而不同，所以量前兩堂的實際高度）
+function ScrollTwo({ children }) {
+    const ref = useRef(null);
+    const [h, setH] = useState(null);
+    useLayoutEffect(() => {
+        const ul = ref.current;
+        if (!ul) return undefined;
+        const measure = () => {
+            const li = ul.children;
+            setH(li.length > 2 ? li[1].offsetTop + li[1].offsetHeight - li[0].offsetTop + 2 : null);
+        };
+        measure();
+        const ro = new ResizeObserver(measure);
+        ro.observe(ul);
+        return () => ro.disconnect();
+    }, [children]);
+    return <ul ref={ref} className="relative space-y-2 overflow-auto pr-1" style={h ? { maxHeight: h } : undefined}>{children}</ul>;
 }
 
 // 上過的課：每堂課的時間、實際上了多久，和老師下課時寫的備忘錄

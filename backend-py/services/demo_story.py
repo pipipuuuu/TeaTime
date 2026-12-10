@@ -1,6 +1,7 @@
 # ======================================================================
 # 檔案：backend-py/services/demo_story.py
 # 這是什麼：期末 demo 用的「王老師示範劇本」。把訪客王老師（t01）和 5 位示範學生（s01–s05）的資料
+#          （主角是王大同 s03：王老師教他社會、陳老師教他數學；今天這堂社會課永遠在「8 分鐘後開始」，見 float_live）
 #          整個重建成「像真的用了一個月」的樣子：每週課表、上過的課＋課堂回報、課後作業（有交卷、有錯題對話、
 #          也有還沒寫的可以現場示範）、學生記下的「下堂課要問的」、段考成績、學費、家長訊息。
 #   - 時間一律以「重設的那一刻」為準，所以任何一天重設，課表和訊息都會對齊當天。
@@ -11,8 +12,11 @@
 # ======================================================================
 from datetime import datetime, timedelta, timezone
 
+import logging
+
 from models import (AssignmentEntity, AttemptEntity, AuditLogEntity, ClassEntity, ClassPrepEntity, ClassSessionEntity,
-                    ExamScoreEntity, MessageEntity, PaymentEntity, StudentQuestionEntity, SubmissionEntity)
+                    EnrollmentEntity, ExamScoreEntity, MaterialEntity, MessageEntity, PaymentEntity, StudentEntity,
+                    StudentQuestionEntity, SubmissionEntity)
 from mcp_servers import seed
 
 TAIPEI = timezone(timedelta(hours=8))
@@ -20,6 +24,23 @@ T = "t01"
 STUDENTS = ["s01", "s02", "s03", "s04", "s05"]
 P = "demo-"
 AUTO_RESET_AFTER = timedelta(minutes=10)  # 訪客登入時：距上次重設超過這麼久才自動重設（開好幾個分頁時不會互相洗掉）
+log = logging.getLogger(__name__)
+
+# demo 主角王大同（s03）：王老師教社會，課都在星期五（demo 當天 12/18 是星期五）。
+# 今天這堂課（LIVE_ID）在老師按「開始上課」之前，開始時間永遠是「現在 + 8 分鐘」，所以隨時都按得到「開始上課」
+# （開課前 10 分鐘才能進）；按了以後時間就照實際的走。關掉再打開也一樣是 8 分鐘前。
+FEATURED = seed.DEMO_FIRST
+LIVE_ID = f"{P}live"
+LIVE_LEAD = timedelta(minutes=8)
+LIVE_MINUTES = 60
+LIVE_TITLE = "地理課後閱讀：GPS 與水資源"
+LIVE_POINTS = ["GPS 的簡介", "GPS 結合其他功能的生活應用", "媽祖觀光之路", "除了水庫的其他增加可用水資源的方法"]
+LIVE_FILE = "康軒測試｜地理1上 課本 課後閱讀.pdf"
+FEATURED_PAST = ["臺灣的位置與經緯度", "臺灣的地形", "臺灣的氣候"]  # 前 3 個星期五上過的
+FEATURED_NEXT = "臺灣的水文"                                       # 下一個星期五
+# 陳老師（t02）教王大同數學：星期二 20:00，排之後兩堂（星星助教「我的老師」看得到兩位老師）
+CHEN = "t02"
+CHEN_TITLES = ["二元一次方程式 代入消去法", "二元一次方程式 加減消去法"]
 
 
 def utc(dt: datetime) -> datetime:
@@ -38,8 +59,6 @@ STREAMS = [
     ("m1", "s01", "數學", 0, 19, 0, 90, "online", "", ["2-3 分數的四則運算", "2-4 指數律", "3-1 代數式的化簡", "3-2 一元一次方程式", "3-3 一元一次方程式應用問題"]),
     ("c1", "s01", "國文", 5, 10, 0, 60, "online", "", ["L4 差不多先生傳", "L5 論語選", "段考國文總複習", "修辭與成語練習", "L6 課文精讀"]),
     ("c2", "s02", "國文", 2, 18, 0, 90, "offline", "新莊 王老師家教教室", ["論語選 第一課", "論語選 第二課", "文言文虛字整理", "差不多先生傳 寓意討論", "成語運用練習"]),
-    ("m3a", "s03", "數學", 1, 20, 0, 90, "online", "", ["一元一次方程式 移項（補救）", "一元一次方程式 去括號", "二元一次方程式 代入消去法", "二元一次方程式 加減消去法", "二元一次方程式 應用題"]),
-    ("m3b", "s03", "數學", 4, 20, 0, 60, "online", "", ["1-1 乘法公式", "1-2 多項式的加減", "1-3 多項式的乘除", "2-1 平方根與近似值", "2-2 根式的運算"]),
     ("g4", "s04", "社會", 3, 17, 0, 60, "online", "", ["臺灣的位置", "臺灣的地形", "等高線與地形判讀", "臺灣的氣候", "臺灣的水文"]),
     ("c4", "s04", "國文", 6, 15, 0, 60, "online", "", ["夏夜 修辭", "差不多先生傳", "論語選", "段考國文複習", "成語練習"]),
     ("m5", "s05", "數學", 4, 18, 30, 60, "online", "", ["一元一次方程式 應用題列式", "1-1 乘法公式", "1-2 多項式的運算", "2-1 平方根", "2-2 根式化簡"]),
@@ -52,8 +71,8 @@ REPORT_STYLE = {
             ("大致專心", "都聽懂了", "有完成", "通分已經很熟練，今天的題目幾乎都一次就對。", "星星助教的課後作業記得在期限內寫完。")],
     "s02": [("很專心", "都聽懂了", "有完成", "文言文翻譯很順，能自己說出句子的意思，進度超前。", "預習下一課，把不懂的字詞先圈起來。"),
             ("很專心", "都聽懂了", "有完成", "虛字「之、其、而」的用法整理得很清楚，筆記寫得很好。", "把今天整理的虛字表貼在書桌前，每天看一次。")],
-    "s03": [("大致專心", "還需要加強", "部分完成", "移項變號還是會忘記，今天用「過橋要變號」的口訣練了 10 題，後面幾題有進步。", "星星助教的作業錯的題目要跟助教複習完；下堂課再練去括號。"),
-            ("大致專心", "大致理解", "有完成", "去括號比上週穩定，代入消去法第一次接觸，步驟還要多練。", "每天寫 3 題方程式，寫完自己代回去驗算。")],
+    "s03": [("大致專心", "大致理解", "有完成", "經緯度判讀進步了，能自己說出臺灣本島大約在東經 120 到 122 度之間；東經、西經偶爾還會弄反。", "把課本的經緯度練習再寫一次，下堂課先小考 3 題。"),
+            ("很專心", "大致理解", "部分完成", "等高線疏密和坡度的關係已經懂了；氣候圖第一次接觸，長條（雨量）和折線（氣溫）還會看反。", "星星助教的作業錯的題目要跟助教複習完；氣候圖再練兩張。")],
     "s04": [("很專心", "大致理解", "有完成", "地形區都記得，等高線的山谷、山脊還會搞混，今天用手掌比劃練習。", "把課本等高線圖再看一次，畫出 V 字形尖端的方向。"),
             ("很專心", "都聽懂了", "有完成", "修辭判斷進步很多，轉化和譬喻已經分得清楚。", "找 3 個生活中的轉化句子，下堂課分享。")],
     "s05": [("容易分心", "大致理解", "部分完成", "前半堂比較分心，改成每 15 分鐘做一次小練習後就跟得上了。應用題列式是主要卡關的地方。", "作業的應用題先圈出「誰比誰多」的關鍵句再列式。"),
@@ -75,7 +94,79 @@ def build_classes(now: datetime, today: datetime):
                             start_at=utc(start), end_at=utc(start + timedelta(minutes=minutes)), mode=mode,
                             location=loc or None, no_material=True, student_seen=True)
             out.append((c, start + timedelta(minutes=minutes) < now, k))
+    return out + featured_classes(now, today)
+
+
+def live_start(now: datetime) -> datetime:
+    """今天這堂課的開始時間：現在 + 8 分鐘（取到整分）"""
+    return (now + LIVE_LEAD).replace(second=0, microsecond=0)
+
+
+def featured_classes(now: datetime, today: datetime):
+    """王大同的社會課：前 3 個星期五（上過了）＋今天這堂（永遠 8 分鐘後開始）＋下一個星期五。
+    每堂課都排在和今天這堂一樣的時刻，課表看起來是固定的每週五。"""
+    start0 = live_start(now).astimezone(TAIPEI)
+    tod = timedelta(hours=start0.hour, minutes=start0.minute)
+    back = (today.weekday() - 4) % 7 or 7          # 今天之前最近的星期五
+    ahead = (4 - today.weekday()) % 7 or 7         # 今天之後最近的星期五
+    out = []
+    for k, title in enumerate(FEATURED_PAST):
+        start = today - timedelta(days=back + 7 * (len(FEATURED_PAST) - 1 - k)) + tod
+        out.append((_featured(f"{P}g3-{start:%m%d}", start, title, True), True, k))
+    out.append((_featured(LIVE_ID, start0, LIVE_TITLE, False), False, len(FEATURED_PAST)))
+    nxt = today + timedelta(days=ahead) + tod
+    out.append((_featured(f"{P}g3-{nxt:%m%d}", nxt, FEATURED_NEXT, True), False, len(FEATURED_PAST) + 1))
     return out
+
+
+def _featured(cid: str, start: datetime, title: str, no_material: bool) -> ClassEntity:
+    return ClassEntity(id=cid, teacher_id=T, student_id=FEATURED, subject="社會", title=title, start_at=utc(start),
+                       end_at=utc(start + timedelta(minutes=LIVE_MINUTES)), mode="online", no_material=no_material,
+                       student_seen=True)
+
+
+def chen_classes(today: datetime):
+    """陳老師教王大同數學：今天之後的兩個星期二 20:00"""
+    first = today + timedelta(days=(1 - today.weekday()) % 7 or 7)
+    out = []
+    for k, title in enumerate(CHEN_TITLES):
+        start = first + timedelta(weeks=k, hours=20)
+        out.append(ClassEntity(id=f"{P}t02-m3-{start:%m%d}", teacher_id=CHEN, student_id=FEATURED, subject="數學", title=title,
+                               start_at=utc(start), end_at=utc(start + timedelta(minutes=90)), mode="online",
+                               no_material=True, student_seen=True))
+    return out
+
+
+def live_material(db):
+    """今天這堂課綁的教材（康軒地理課後閱讀）。王老師的教材庫沒有，就從別的老師那份複製一份給王老師；
+    整個資料庫都沒有就回傳 None（課照樣排，教材留空），要先用 scripts/import_kangxuan_samples.py 匯入。"""
+    rows = db.query(MaterialEntity).filter(MaterialEntity.filename == LIVE_FILE).all()
+    mine = next((m for m in rows if m.teacher_id == T), None)
+    if mine or not rows:
+        if not rows:
+            log.warning("示範資料：資料庫裡沒有「%s」，今天這堂課先不綁教材", LIVE_FILE)
+        return mine
+    src = max(rows, key=lambda m: (bool(m.file_name), len(m.content or "")))  # 有原始 PDF、文字最多的那份
+    copy = MaterialEntity(teacher_id=T, filename=src.filename, subject=src.subject or "社會", grade=src.grade,
+                          content=src.content, file_size=src.file_size, source=src.source, drive_file_id=src.drive_file_id,
+                          mime_type=src.mime_type, file_name=src.file_name, kind=src.kind or "material")
+    db.add(copy)
+    db.flush()
+    return copy
+
+
+def float_live(db, now: datetime | None = None) -> bool:
+    """老師還沒按「開始上課」：把今天這堂課移到「現在 + 8 分鐘」開始。按過了（有上課紀錄）就不動。
+    main.py 每隔一下子呼叫一次（只在訪客示範模式開著時）。回傳有沒有改。"""
+    c = db.get(ClassEntity, LIVE_ID)
+    if c is None or db.query(ClassSessionEntity.id).filter(ClassSessionEntity.class_id == LIVE_ID).first():
+        return False
+    start = utc(live_start(now or datetime.now(timezone.utc)))
+    if c.start_at == start:
+        return False
+    c.start_at, c.end_at = start, start + timedelta(minutes=LIVE_MINUTES)
+    db.commit()
+    return True
 
 
 # ---------------------------------------------------------------------------------------------
@@ -140,39 +231,36 @@ ASSIGNMENTS = [
         "done": (5, 1, [("B", 1), ("B", 1), "知", ("B", 1)], [], [], True),
     },
     {
-        "key": "s03-move", "sid": "s03", "subject": "數學", "title": "一元一次方程式 移項練習", "focus": "移項要變號、去括號",
-        "file": "康軒測試｜數學1上 課本 3-2 一元一次方程式.pdf",
-        "material": "移項：把一項從等號的一邊移到另一邊時，加變減、減變加，乘變除、除變乘。去括號：括號前面的數要乘進括號裡的每一項（分配律）。",
+        "key": "s03-climate", "sid": "s03", "subject": "社會", "title": "臺灣的氣候 課後練習", "focus": "季風、氣候圖判讀",
+        "file": "康軒測試｜地理1上 課本 第4課 臺灣的氣候.pdf",
+        "material": "臺灣冬季吹東北季風，迎風的北部、東北部（基隆、宜蘭）冬天多雨；夏季吹西南季風，帶來豐沛雨量。氣候圖用長條表示各月的降雨量，用折線表示各月的平均氣溫。",
         "questions": [
-            F("解方程式 x + 7 = 12，x = ？", ["5", "x=5"], "移項", "x = 12 − 7 = 5。"),
-            F("解方程式 5x − 3 = 2x + 9，x = ？", ["4", "x=4"], "移項", "5x − 2x = 9 + 3，3x = 12，x = 4。"),
-            F("解方程式 3(x − 2) = 9，x = ？", ["5", "x=5"], "去括號", "3x − 6 = 9，3x = 15，x = 5。"),
-            C("由 2x + 6 = 14 得到 2x = 14 − 6，這一步是怎麼做的？", ["等號兩邊同加 6", "等號兩邊同減 6", "等號兩邊同乘 6", "等號兩邊同除以 6"], 1, "等量公理", "兩邊同減 6，就是把 +6 移到右邊變成 −6。"),
-            C("方程式 4x = −12 的解是什麼？", ["x = 3", "x = −3", "x = −16", "x = −48"], 1, "移項", "兩邊同除以 4：x = −3。"),
+            C("臺灣冬季盛行的是哪一種季風？", ["東北季風", "西南季風", "東南季風", "西北季風"], 0, "季風", "冬季吹東北季風。"),
+            C("氣候圖中，用長條表示的是什麼？", ["各月平均氣溫", "各月降雨量", "各月日照時數", "各月平均風速"], 1, "氣候圖判讀", "氣候圖的長條是各月降雨量，折線是各月平均氣溫。"),
+            F("夏季從海上吹向臺灣、帶來豐沛雨量的是＿＿季風。", ["西南", "西南季風"], "季風", "夏季吹西南季風。"),
+            C("冬季時，臺灣哪些地區降雨比較多？", ["基隆、宜蘭等北部和東北部", "臺南、高雄等西南部", "澎湖", "臺中盆地"], 0, "季風與降雨", "東北季風迎風面的北部和東北部冬天多雨。"),
         ],
-        "done": (4, 1, ["5", "2", "11/3", ("B", 1), ("B", 1)],
-                 [("tutor", "我們先看第 2 題：5x − 3 = 2x + 9。把含 x 的移到左邊、數字移到右邊，你會怎麼寫？"),
-                  ("student", "5x-2x=9-3"),
-                  ("tutor", "左邊對了！可是 −3 從左邊移到右邊，符號要怎麼變？"),
-                  ("student", "變成+3"),
-                  ("tutor", "對！所以是 3x = 9 + 3，x 等於多少？"),
-                  ("student", "3x=12 x=4"),
-                  ("tutor", "完全正確！移項要變號，這是你最常漏掉的地方。接下來看第 3 題：3(x − 2) = 9，括號前面的 3 要乘給誰？"),
-                  ("student", "乘x"),
-                  ("tutor", "只乘 x 嗎？括號裡還有 −2 喔，分配律要每一項都乘到。你再想想看？")],
+        "done": (4, 1, [("A", 0), ("A", 0), "東南", ("A", 0)],
+                 [("tutor", "我們先看第 2 題。氣候圖上有長條，也有一條折線。一個月下了多少雨，你覺得用哪一種畫比較適合？"),
+                  ("student", "長條？"),
+                  ("tutor", "對！雨量是一整個月累積下來的量，用長條表示；氣溫是用折線連起來。所以長條表示的是什麼？"),
+                  ("student", "降雨量"),
+                  ("tutor", "完全正確！第 2 題你弄懂了。接下來看第 3 題：夏天的風是從海上吹向臺灣的，你還記得課本說夏季吹的是從哪個方向來的風嗎？"),
+                  ("student", "東南嗎"),
+                  ("tutor", "差一點喔！冬天是東北季風，夏天的方向剛好相反。想想看，東北的相反是哪個方向？")],
                  [1], False),
     },
     {
-        "key": "s03-sub", "sid": "s03", "subject": "數學", "title": "二元一次方程式 代入消去法", "focus": "代入消去法",
-        "file": "康軒測試｜數學1下 二元一次聯立方程式.pdf",
-        "material": "代入消去法：從一個式子把 y 用 x 表示（或把 x 用 y 表示），代入另一個式子，變成一元一次方程式求解，再代回去求另一個未知數。",
+        "key": "s03-terrain", "sid": "s03", "subject": "社會", "title": "臺灣的地形 課後練習", "focus": "地形區、等高線判讀",
+        "file": "康軒測試｜地理1上 課本 第3課 臺灣的地形.pdf",
+        "material": "臺灣山地面積最廣，玉山是臺灣最高峰。等高線是把海拔相同的點連起來的線：等高線愈密，坡度愈陡；愈疏，坡度愈緩。等高線呈 V 字形、尖端指向高處的是山谷，尖端指向低處的是山脊。",
         "questions": [
-            C("解聯立方程式 x + y = 5、x − y = 1，x 等於多少？", ["2", "3", "4", "5"], 1, "加減消去法", "兩式相加：2x = 6，x = 3（y = 2）。"),
-            F("把 y = 2x 代入 x + y = 9，x = ？", ["3", "x=3"], "代入消去法", "x + 2x = 9，3x = 9，x = 3。"),
-            C("聯立方程式 y = x + 1、2x + y = 7 的解是什麼？", ["x = 2，y = 3", "x = 3，y = 4", "x = 1，y = 2", "x = 2，y = 5"], 0, "代入消去法", "2x + (x + 1) = 7，3x = 6，x = 2，y = 3。"),
-            F("解聯立方程式 2x + y = 10、y = 4，x = ？", ["3", "x=3"], "代入消去法", "2x + 4 = 10，2x = 6，x = 3。"),
+            C("臺灣面積最廣的地形是哪一種？", ["平原", "盆地", "山地", "臺地"], 2, "臺灣的地形區", "臺灣山地面積最廣。"),
+            C("等高線愈密集，表示那裡的坡度怎麼樣？", ["愈平緩", "愈陡峭", "坡度不變", "沒有坡度"], 1, "等高線判讀", "等高線愈密，代表短距離內高度變化大，坡度愈陡。"),
+            F("臺灣的最高峰是＿＿。", ["玉山", "玉山主峰"], "臺灣的地形區", "玉山主峰海拔約 3,952 公尺。"),
+            C("等高線呈 V 字形，而且尖端指向高處，表示這裡是什麼地形？", ["山脊", "山谷", "山頂", "鞍部"], 1, "等高線判讀", "尖端指向高處是山谷；尖端指向低處才是山脊。"),
         ],
-        "open": (1, 3),
+        "open": (1, 4),
     },
     {
         "key": "s04-terrain", "sid": "s04", "subject": "社會", "title": "臺灣的地形 等高線判讀", "focus": "等高線判讀、地形區",
@@ -298,8 +386,8 @@ QUESTIONS = {
             ["x/3 − 2 = 1 這種有分數的方程式，可以先把分母消掉嗎？"]),
     "s02": (["「說」通「悅」這種通同字，段考會考默寫嗎？", "論語選要背到第幾則？"],
             ["「其」在文言文裡什麼時候是「他的」、什麼時候是語氣詞？"]),
-    "s03": (["3(x−2) 那種括號題我還是會忘記乘後面的數字，可以再教一次嗎？", "移項的時候乘和除也要變號嗎？"],
-            ["加減消去法什麼時候要先把式子乘一個數？"]),
+    "s03": (["經緯度的度數要怎麼看？東經和西經我常常弄反。", "為什麼冬天和夏天的季風方向不一樣？"],
+            ["GPS 是怎麼知道我們在哪裡的？"]),
     "s04": (["等高線 V 字形尖端指向高處到底是山谷還是山脊，我一直搞混。", "段考會考氣候圖嗎？"],
             ["轉化和譬喻的句子有時候看起來很像，要怎麼分？"]),
     "s05": (["應用題我都不知道要設什麼當 x。", "下次上課可以晚 10 分鐘開始嗎？補習班 7 點才下課。"],
@@ -357,7 +445,7 @@ PARENT_MESSAGES = [
 ]
 
 # 其他學生的段考成績（林小明的在 seed.py）：(學生, 科目, 第一次, 第二次)
-EXAMS = [("s02", "國文", 88, 93), ("s03", "數學", 48, 61), ("s04", "社會", 72, 80), ("s04", "國文", 79, 84),
+EXAMS = [("s02", "國文", 88, 93), ("s03", "社會", 55, 63), ("s04", "社會", 72, 80), ("s04", "國文", 79, 84),
          ("s05", "數學", 58, 64), ("s05", "社會", 66, 71)]
 GRADE = {"s02": "國一", "s03": "國二", "s04": "國一", "s05": "國二"}
 
@@ -386,6 +474,8 @@ def wipe(db) -> dict:
                         .delete(synchronize_session=False)) if aids else 0
     for model in (AssignmentEntity, ClassSessionEntity, StudentQuestionEntity, ClassPrepEntity, ClassEntity):
         n[model.__tablename__] = db.query(model).filter(model.teacher_id == T).delete(synchronize_session=False)
+    n["chen_classes"] = (db.query(ClassEntity).filter(ClassEntity.teacher_id == CHEN, ClassEntity.student_id == FEATURED,
+                                                      ClassEntity.id.like(f"{P}%")).delete(synchronize_session=False))
     n["parent_messages"] = (db.query(MessageEntity).filter(MessageEntity.teacher_id == T, MessageEntity.student_id.in_(STUDENTS))
                             .delete(synchronize_session=False))
     n["attempts"] = db.query(AttemptEntity).filter(AttemptEntity.student_id.in_(STUDENTS)).delete(synchronize_session=False)
@@ -400,7 +490,18 @@ def reset(db, now: datetime | None = None) -> dict:
     wipe(db)
     db.flush()
     classes = build_classes(now, today)
+    mat = live_material(db)
+    for c, _, _ in classes:
+        if c.id == LIVE_ID and mat is not None:
+            c.material_id, c.no_material = str(mat.id), False
     db.add_all(c for c, _, _ in classes)
+    db.add_all(chen_classes(today))
+    # 今天這堂課的備課：要教的重點先寫好（上課時在視訊畫面右邊打勾）
+    db.add(ClassPrepEntity(class_id=LIVE_ID, teacher_id=T, updated_at=utc(now),
+                           data={"title": LIVE_TITLE, "points": [{"text": t, "done": False} for t in LIVE_POINTS],
+                                 "examMaterialId": None, "keyMaterialId": None, "posMaterialId": None, "sections": [],
+                                 "options": {"star": True, "instantCheck": False}}))
+    featured_subjects(db)
     db.flush()
     sessions, report_msgs = build_sessions(classes)
     assignments, subs, attempts = build_assignments(today)
@@ -425,12 +526,29 @@ def reset(db, now: datetime | None = None) -> dict:
         p.status = "paid" if paid else "unpaid"
         p.reminded_at = utc(today - timedelta(days=reminded, hours=-10)) if reminded else None
         db.add(p)
-    summary = {"classes": len(classes), "held": len(sessions), "assignments": len(assignments), "submissions": len(subs),
+    summary = {"classes": len(classes), "held": len(sessions), "live_material": LIVE_FILE if mat is not None else None, "assignments": len(assignments), "submissions": len(subs),
                "questions": len(questions), "parent_messages": len(parent_msgs), "exam_scores": len(exams)}
     db.add(AuditLogEntity(at=utc(now), server="demo", tool="reset_demo_story", actor_role="teacher", actor_id=T, ok=True,
                           detail=str(summary)))
     db.commit()
     return summary
+
+
+def featured_subjects(db) -> None:
+    """王大同：王老師教社會、陳老師教數學（舊資料是王老師教數學）；備註也換成社會科的"""
+    want = {(T, "社會"), (CHEN, "數學")}
+    rows = db.query(EnrollmentEntity).filter(EnrollmentEntity.student_id == FEATURED,
+                                             EnrollmentEntity.teacher_id.in_([T, CHEN])).all()
+    have = set()
+    for e in rows:
+        if (e.teacher_id, e.subject) in want and (e.teacher_id, e.subject) not in have:
+            have.add((e.teacher_id, e.subject))
+        else:
+            db.delete(e)
+    db.add_all(EnrollmentEntity(teacher_id=t, student_id=FEATURED, subject=sub) for t, sub in want - have)
+    s = db.get(StudentEntity, FEATURED)
+    if s is not None:
+        s.note = next(n for i, *_, n in seed.STUDENTS if i == FEATURED)
 
 
 def last_reset(db) -> datetime | None:

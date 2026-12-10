@@ -73,6 +73,37 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="TeaTime API", version="2.0.0", lifespan=lifespan)
 
+import time as _time
+from starlette.concurrency import run_in_threadpool as _run_in_threadpool
+from mcp_servers.identity import demo_actor_allowed as _demo_allowed
+
+class DemoLiveClock:
+    """訪客示範：王大同今天這堂課在老師按「開始上課」之前，開始時間一直保持在「現在 + 8 分鐘」
+    （services/demo_story.float_live）。每 15 秒最多動一次資料庫，有 /api/ 請求進來時才做。
+    用純 ASGI 寫，不會影響 MCP 的串流回應。"""
+
+    def __init__(self, app):
+        self.app, self.last = app, 0.0
+
+    async def __call__(self, scope, receive, send):
+        if (scope["type"] == "http" and scope.get("path", "").startswith("/api/")
+                and _time.monotonic() - self.last > 15 and _demo_allowed()):
+            self.last = _time.monotonic()
+            try:
+                await _run_in_threadpool(_float_live)
+            except Exception:  # 示範用的小功能，失敗不要影響正常的請求
+                logging.getLogger("teatime").exception("示範課時間更新失敗")
+        await self.app(scope, receive, send)
+
+
+def _float_live():
+    from mcp_servers.common import db_session
+    from services import demo_story
+    with db_session() as db:
+        demo_story.float_live(db)
+
+
+app.add_middleware(DemoLiveClock)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,

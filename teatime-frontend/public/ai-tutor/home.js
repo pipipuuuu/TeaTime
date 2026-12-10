@@ -36,23 +36,21 @@
   "use strict";
   if (new URLSearchParams(location.search).get("mode") === "teacher") return;
 
-  // 訪客 = 後端示範資料裡的林小明（帳號 xiaoming，見 backend-py/mcp_servers/seed.py）
-  const GUEST = { id: "guest", name: "林小明", grade: "國一", school: "輔大附中", account: "xiaoming", guest: true };
+  // 訪客 = 後端示範資料裡的王大同（帳號 datong，見 backend-py/mcp_servers/seed.py；demo 的主角：王老師教社會、陳老師教數學）
+  const GUEST = { id: "guest", name: "王大同", grade: "國二", school: "泰山國中", account: "datong", guest: true };
   // 連不到後端時給訪客看的示範資料（課程 id 和後端一樣，視訊才會進到同一間教室）
   const at = (days, h, m = 0) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, m, 0, 0); return d; };
+  const soon = () => { const d = new Date(Date.now() + 8 * 60e3); d.setSeconds(0, 0); return d; };
   const OFFLINE_DEMO = {
     classes: [
-      { id: "c01", teacherName: "王老師", subject: "數學", title: "分數的運算（續）", start: at(0, 19), minutes: 90, mode: "online" },
-      { id: "c07", teacherName: "陳老師", subject: "英文", title: "Unit 3 現在進行式", start: at(2, 20), minutes: 60, mode: "online" },
-      { id: "c06", teacherName: "王老師", subject: "國文", title: "夏夜 修辭複習", start: at(6, 19), minutes: 60, mode: "online" },
+      { id: "demo-live", teacherName: "王老師", subject: "社會", title: "地理課後閱讀：GPS 與水資源", start: soon(), minutes: 60, mode: "online" },
+      { id: "demo-t02", teacherName: "陳老師", subject: "數學", title: "二元一次方程式 代入消去法", start: at(4, 20), minutes: 90, mode: "online" },
     ],
-    perf: { subjects: ["數學", "國文", "英文"], history: [
-      { date: at(-20, 20), subject: "數學", unit: "整數的運算", score: 60, wrong: ["負數乘法", "括號"] },
-      { date: at(-13, 20), subject: "數學", unit: "整數的運算", score: 72, wrong: ["負數乘法"] },
-      { date: at(-10, 21), subject: "英文", unit: "Unit 2 be 動詞", score: 85, wrong: ["第三人稱單數"] },
-      { date: at(-6, 20), subject: "數學", unit: "分數的運算", score: 80, wrong: ["通分"] },
-      { date: at(-2, 20), subject: "國文", unit: "夏夜", score: 90, wrong: [] }] },
-    teachers: [{ teacherName: "王老師", subjects: ["數學", "國文"] }, { teacherName: "陳老師", subjects: ["英文"] }],
+    perf: { subjects: ["社會"], history: [
+      { date: at(-18, 20), subject: "社會", unit: "臺灣的位置", score: 58, wrong: ["經緯度判讀"] },
+      { date: at(-10, 20), subject: "社會", unit: "臺灣的地形", score: 65, wrong: ["等高線判讀"] },
+      { date: at(-3, 20), subject: "社會", unit: "臺灣的氣候", score: 60, wrong: ["氣候圖判讀", "季風"] }] },
+    teachers: [{ teacherName: "王老師", subjects: ["社會"] }, { teacherName: "陳老師", subjects: ["數學"] }],
   };
 
   const K_USER = "star_user", K_NOTIFIED = "star_notified";
@@ -537,7 +535,7 @@
           </div>
           <div class="st-guest">
             <small>或先用訪客身分體驗</small>
-            <button type="button" id="stGuest">以訪客身分進入（林小明）</button>
+            <button type="button" id="stGuest">以訪客身分進入（王大同）</button>
           </div>
         </div>
       </div>`;

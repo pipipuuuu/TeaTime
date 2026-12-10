@@ -40,6 +40,7 @@ from models import (AssignmentEntity, AttemptEntity, ExamScoreEntity, ClassEntit
 
 from .common import DUPLICATE_INVITE, FORBIDDEN, INVALID_PARAMS, NOT_FOUND, db_session, fail, iso, meta, utcnow
 from .performance import attempts_of, summarize
+from .seed import DEMO_FIRST
 from .security import (PARENT, STUDENT, TEACHER, ToolGuard, my_student_ids, student_of, teacher_subjects,
                        visible_subjects)
 
@@ -107,6 +108,8 @@ def list_students(ctx: Context) -> dict:
         ids = my_student_ids(db, actor.id)
         students = [_student_out(s, teacher_subjects(db, actor.id, s.id))
                     for s in db.query(StudentEntity).filter(StudentEntity.id.in_(ids)).order_by(StudentEntity.id)]
+        # demo 的主角（王大同）排第一個，其他照學生 ID
+        students.sort(key=lambda s: s["id"] != DEMO_FIRST)
         name = _teacher_name(db, actor.id)
         waiting = (db.query(InviteEntity).filter(InviteEntity.teacher_id == actor.id, InviteEntity.status != "accepted")
                    .order_by(InviteEntity.created_at).all())
