@@ -245,12 +245,21 @@ class PromptService:
             parts.append(f"\n【講義內容節錄，請依此設計題材與題目】\n{trimmed}\n")
         return "".join(parts)
 
-    def get_group_schema(self) -> Dict[str, Any]:
+    # 題組小題每種題型的答案欄位：格式裡設成必填，AI 才不會漏寫
+    #（線上實測：沒設必填時 Gemini 整組單選題都沒寫 answer，題目存進題庫顯示「尚無答案」，也驗不了、查不了洩題）
+    GROUP_ANSWER_FIELDS = {"single": ["options", "answer"], "multiple": ["options", "answers"], "fill": ["answers"],
+                           "calculation": ["answer"], "short": ["model_answer"]}
+
+    def get_group_schema(self, item_types: Optional[List[str]] = None) -> Dict[str, Any]:
         s, arr = {"type": "string"}, {"type": "array", "items": {"type": "string"}}
+        need = ["type", "stem", "explanation"]
+        kinds = set(item_types or [])
+        if len(kinds) == 1:
+            need += self.GROUP_ANSWER_FIELDS.get(next(iter(kinds)), [])
         item = {"type": "object",
                 "properties": {"type": s, "stem": s, "options": arr, "answer": s, "answers": arr,
                                "solution_steps": s, "model_answer": s, "scoring_points": arr, "explanation": s},
-                "required": ["type", "stem", "explanation"]}
+                "required": need}
         if self.figures:
             item["properties"]["figure"] = FIGURE_SCHEMA
         if self.syllabus_on:

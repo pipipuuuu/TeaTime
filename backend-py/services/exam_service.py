@@ -405,7 +405,38 @@ class ExamService:
                   "要結合課本知識、或要比較、計算、推論才答得出來的，leak 填 false、leak_quote 寫空字串"
                   "（例如題材只寫「某大型遠東貿易組織在大員建立據點」，問這是哪個組織，答案「荷蘭東印度公司」題材裡沒有寫，不算洩題）。")
     _LEAK_PROPS = {"leak": {"type": "boolean"}, "leak_quote": {"type": "string"}}
+
+    # 【System 2】選擇題不只一個選項對（老師要求：兩個正確答案的題目不能存）。
+    # 線上實測：選項 A「熱蘭遮城」、D「安平古堡」是同一個地方，只靠 issue 自由填寫，驗算的 AI 沒提；改成每題都要明確回答。
+    # 原因字串不是 VERIFY_MARKS 開頭：存題時當成不合格重出，重出還是兩個答案就不存（不是存起來標「請確認答案」）。
+    TWO_MARK = "不只一個選項是對的"
+    _TWO_RULE = ("另外請在 also_correct 寫出：除了你選的答案以外，還有沒有別的選項依課本也算對"
+                 "（例如同一個地方、人物、事件的不同名稱，像「熱蘭遮城」和「安平古堡」；兩個選項其實是同一件事換句話說；"
+                 "題目沒說清楚，兩種解讀各有一個選項對）。有就寫那些選項的字母，沒有就寫空字串。"
+                 "只有學生真的可以主張也對才寫，不要因為選項和題目有關就寫。")
+    _TWO_WORDS = re.compile(r"不只一個|不止一個|兩個(選項|答案)|多個(選項|答案)|(也|都)(是)?(正確|對)")
     _FILLER = re.compile(r"[的之和與及並在是了為於等各其也而或跟]")
+
+    def _two_correct(self, r: dict, given, got: str, opts) -> Optional[str]:
+        """驗算的 AI 覺得單選題不只一個選項對：回傳原因（存題時當不合格，重出還是一樣就不存）。
+        出題者的答案在 AI 認為對的選項裡、而且還有別的選項也對才算；AI 解出別的答案、沒說原答案也對的，照原本「答案對不上」處理。"""
+        n = len(opts or []) or 4
+        def letters(t) -> set:
+            t = "".join(map(str, t)) if isinstance(t, list) else str(t or "")
+            if re.fullmatch(r"\s*(無|沒有|none|n/?a|null|nil|-)?\s*[。.]?\s*", t, re.I):
+                return set()
+            return {c for c in re.findall(r"[A-E]", unicodedata.normalize("NFKC", t).upper()) if "ABCDE".index(c) < n}
+        mine = letters(given)
+        if len(mine) != 1:
+            return None
+        said = letters(r.get("also_correct")) | (letters(got) if len(letters(got)) == 1 else set())
+        others = said - mine
+        if mine <= said and others:
+            return f"{self.TWO_MARK}（{'、'.join(sorted(said))} 都可以算對），學生會有爭議"
+        issue = str(r.get("issue") or "")
+        if not self._no_issue(issue) and self._TWO_WORDS.search(issue):
+            return f"{self.TWO_MARK}：{issue.strip()[:60]}"
+        return None
 
     def _leak_reason(self, r: dict, q_type: str, opts, given, context: Optional[str]) -> Optional[str]:
         """驗算的 AI 判斷這題洩題：回傳原因（給老師看、也告訴重出的 AI 哪裡要改）。
@@ -541,14 +572,16 @@ class ExamService:
                "fill": "依序回答每個 ___ 的答案，多個答案用「；」分隔",
                "calculation": "回答最終答案（含單位）",
                "short": "寫出完整、正確的英文句子（照題目要求改寫或改正，其他部分不要改動）"}[q_type]
+        two = q_type == "single"
         system = (f"你是台灣{req.grade or ''}{subject}的老師，負責驗算和審查考卷。請只根據題目本身，獨立、仔細地解出每一題，"
                   f"先在 work 寫出簡短的過程，再在 answer {how}。題目沒有附答案，不要猜出題者的意思。" + self._REVIEW_RULE
-                  + (self._LEAK_RULE if leak else ""))
+                  + (self._TWO_RULE if two else "") + (self._LEAK_RULE if leak else ""))
         user = ((f"【題組共用題材】\n{context}\n\n" if context else "")
                 + f"請解出並審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n" + self._item_lines(items))
         props = {"work": {"type": "string"}, "answer": {"type": "string"}, "issue": {"type": "string"},
-                 **(self._LEAK_PROPS if leak else {})}
-        res = self._ask_checker(system, user, props, ["work", "answer", "issue"] + (["leak"] if leak else []), len(items))
+                 **({"also_correct": {"type": "string"}} if two else {}), **(self._LEAK_PROPS if leak else {})}
+        need = ["work", "answer", "issue"] + (["also_correct"] if two else []) + (["leak"] if leak else [])
+        res = self._ask_checker(system, user, props, need, len(items))
         self._record_checker(items, res)
         if res is None:
             return
@@ -556,8 +589,11 @@ class ExamService:
             r = r or {}
             got = str(r.get("answer") or "").strip()
             leaked = self._leak_reason(r, q_type, opts, given, context) if leak else None
+            both = self._two_correct(r, given, got, opts) if two else None
             if leaked:   # 洩題最優先：這題一定要換掉
                 out[i] = leaked
+            elif both:   # 兩個選項都對：不能存，換一題
+                out[i] = both
             elif got and not self._same_answer(q_type, given, got):
                 shown = "；".join(map(str, given)) if isinstance(given, list) else str(given)
                 out[i] = f"AI 另外算一次得到 {got[:40]}，和題目給的答案 {shown[:40]} 不一樣"
@@ -655,8 +691,28 @@ class ExamService:
             return sorted(na) == sorted(nb)   # 數字都一樣就算對（單位、寫法不同不算錯）
         return a in b or b in a               # 沒有數字：一邊包含另一邊就算對，寧可放過也不要誤殺
 
+    NO_ANSWER = "AI 沒有寫正確答案（沒有答案就沒辦法驗算，也查不了洩題）"
+
+    @staticmethod
+    def _raw_has_answer(q, q_type: str) -> bool:
+        """AI 回傳的一題（還沒存）有沒有附答案"""
+        if not isinstance(q, dict):
+            return False
+        if q_type in ("single", "multiple"):
+            given = q.get("answer") if q_type == "single" else (q.get("answers") or q.get("answer"))
+            text = "".join(map(str, given)) if isinstance(given, list) else str(given or "")
+            return bool(re.search(r"[A-E]", unicodedata.normalize("NFKC", text).upper()))
+        if q_type == "fill":
+            return any(str(a).strip() for a in (q.get("answers") or []))
+        if q_type == "short":
+            return bool(str(q.get("model_answer") or "").strip())
+        return bool(str(q.get("answer") or "").strip())
+
     def _bad_format(self, exam: ExamEntity, q_type: str) -> Optional[str]:
         """各題型的格式檢查（能用程式判斷的錯誤），不合格回傳原因。"""
+        if (q_type in ("single", "multiple") and exam.options_data
+                and not re.search(r"[A-E]", unicodedata.normalize("NFKC", exam.answer_text or "").upper())):
+            return self.NO_ANSWER
         if q_type == "fill":
             return self._bad_fill(exam)
         if q_type == "short":
@@ -1221,7 +1277,7 @@ class ExamService:
             item_types, req.documentContext, req.bloomTarget, concise=(prefer or self.ai.provider) == "cloudflare",
             avoid_stems=avoid_stems, avoid_contexts=earlier_contexts,
         )
-        schema = self.prompt.get_group_schema()
+        schema = self.prompt.get_group_schema(item_types)
         check_leak = sec.groupType not in READING_GROUPS
         self._group_fail, feedback, best = None, "", None
         for attempt in range(MAX_RETRIES + 1):
@@ -1235,6 +1291,16 @@ class ExamService:
                     if not why:
                         items = [json.dumps(q, ensure_ascii=False) for q in arr]
                         n_items = len(item_types)
+                        # 小題沒寫答案：驗算、洩題檢查都做不了（線上出現過整組「尚無答案」、12浬洩題沒擋到），整組重寫
+                        missing = [n for n, (q, t) in enumerate(zip(arr, item_types), 1) if not self._raw_has_answer(q, t)]
+                        if missing:
+                            nums = "、".join(map(str, missing))
+                            logger.warning("題組第 %d 次：第 %s 小題沒有寫答案", attempt + 1, nums)
+                            if best is None or len(missing) < best[0]:
+                                best = (len(missing), (ctx, items, None))
+                            feedback = (f"\n【上一次的題組不合格，請整組重寫】第 {nums} 小題沒有寫正確答案。"
+                                        "每一小題都要附答案（選擇題在 answer 寫正確選項的字母）。\n")
+                            continue
                         leaks = []   # (第幾小題, 題材裡洩漏答案的那句話)
                         for n, (q, t) in enumerate(zip(arr, item_types), 1):
                             hit = check_leak and isinstance(q, dict) and self._leak(

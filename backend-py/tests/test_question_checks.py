@@ -316,5 +316,87 @@ class GroupLeak(unittest.TestCase):
         self.assertIsNone(ExamService._duplicate_of(other, [q("十七世紀時，西班牙人在臺灣北部建立據點的原因為何？")]))
 
 
+class AnswerRequired(unittest.TestCase):
+    """線上實測：題組整組單選題 AI 都沒寫答案，存進題庫顯示「尚無答案」，驗算和洩題檢查都沒做（12浬的洩題就這樣漏掉）"""
+    CTX = "我國沿海向外12浬範圍內的領域屬於領海，領海向外延伸至距基線200浬則為經濟海域。"
+    OPTS = ["A. 12浬", "B. 24浬", "C. 100浬", "D. 200浬"]
+
+    def test_group_schema_requires_answer(self):
+        from services.prompt_service import PromptService
+        p = PromptService()
+        req = p.get_group_schema(["single", "single"])["properties"]["questions"]["items"]["required"]
+        self.assertIn("answer", req)
+        self.assertIn("options", req)
+        self.assertIn("answers", p.get_group_schema(["fill"])["properties"]["questions"]["items"]["required"])
+        self.assertNotIn("answer", p.get_group_schema()["properties"]["questions"]["items"]["required"])
+
+    def test_raw_and_saved_question_without_answer(self):
+        self.assertFalse(ExamService._raw_has_answer({"stem": "x", "options": self.OPTS}, "single"))
+        self.assertFalse(ExamService._raw_has_answer({"stem": "x", "options": self.OPTS, "answer": ""}, "single"))
+        self.assertTrue(ExamService._raw_has_answer({"stem": "x", "options": self.OPTS, "answer": "Ａ"}, "single"))
+        self.assertFalse(ExamService._raw_has_answer({"stem": "x", "answers": []}, "fill"))
+        self.assertTrue(ExamService._raw_has_answer({"stem": "x", "answers": ["12"]}, "fill"))
+        e = ExamEntity(stem_text="領海是幾浬？", options_data=self.OPTS, answer_text=None)
+        self.assertEqual(ExamService()._bad_format(e, "single"), ExamService.NO_ANSWER)
+        e.answer_text = "A"
+        self.assertNotEqual(ExamService()._bad_format(e, "single"), ExamService.NO_ANSWER)
+
+    def test_group_without_answers_is_rewritten(self):
+        from types import SimpleNamespace
+        svc = ExamService()
+        q = {"type": "single", "stem": "根據我國現行法規，我國的領海範圍是距離海岸向外延伸多遠？", "options": self.OPTS,
+             "explanation": "領海 12 浬"}
+        good_ctx = "漁民老陳出海捕魚，看著衛星定位器上的數字，擔心越界被扣船。"
+        answers = iter([
+            json.dumps({"context": good_ctx, "questions": [dict(q), dict(q, stem=q["stem"] + "（二）")]}, ensure_ascii=False),
+            json.dumps({"context": good_ctx, "questions": [dict(q, answer="A"), dict(q, stem=q["stem"] + "（二）", answer="A")]},
+                       ensure_ascii=False),
+        ])
+        prompts = []
+        def fake_batch(system, user, *args, **kw):
+            prompts.append(user)
+            return next(answers)
+        svc.ai.generate_batch = fake_batch
+        svc._verify = lambda *a, **k: [None, None]
+        sec = SimpleNamespace(groupType="soc_source_group", subType="single", title="題組")
+        ctx, items, _ = svc._group_with_retry(ExamGenerateReq(subject="社會", grade="國一", topic="領海"), sec,
+                                              ["single", "single"], 1)
+        self.assertEqual(len(prompts), 2)
+        self.assertIn("沒有寫正確答案", prompts[1])
+        self.assertEqual(json.loads(items[0])["answer"], "A")
+
+
+class TwoCorrect(unittest.TestCase):
+    """兩個選項都對的單選題不能存（線上實測：A 熱蘭遮城、D 安平古堡是同一個地方）"""
+    RAW = json.dumps({"stem": "荷蘭人在大員建立的第一個主要防禦與行政中心名稱為何？", "answer": "A",
+                      "options": ["A. 熱蘭遮城", "B. 普羅民遮城", "C. 聖薩爾瓦多城", "D. 安平古堡"]}, ensure_ascii=False)
+
+    def _run(self, reply):
+        svc = ExamService()
+        def fake_checker(system, user, props, required, n):
+            self.assertIn("also_correct", props)
+            svc._checked_by = "cloudflare"
+            return [reply]
+        svc._ask_checker = fake_checker
+        return svc._verify(ExamGenerateReq(subject="社會", grade="國一"), "single", [self.RAW])[0]
+
+    def test_also_correct_blocks(self):
+        out = self._run({"work": "", "answer": "A", "issue": "", "also_correct": "D"})
+        self.assertTrue(out.startswith(ExamService.TWO_MARK))
+        self.assertFalse(out.startswith(("AI 另外算", "AI 檢查覺得")))   # 不是「請老師確認」，是不存
+
+    def test_issue_saying_two_answers_blocks(self):
+        out = self._run({"work": "", "answer": "A", "issue": "選項A和D都正確，安平古堡就是熱蘭遮城", "also_correct": ""})
+        self.assertTrue(out.startswith(ExamService.TWO_MARK))
+
+    def test_single_answer_passes(self):
+        for also in ("", "無", "N/A", "A", "沒有"):
+            self.assertIsNone(self._run({"work": "", "answer": "A", "issue": "", "also_correct": also}), also)
+
+    def test_checker_disagrees_is_still_doubt(self):
+        out = self._run({"work": "", "answer": "B", "issue": "", "also_correct": ""})
+        self.assertTrue(out.startswith("AI 另外算"))
+
+
 if __name__ == "__main__":
     unittest.main()
