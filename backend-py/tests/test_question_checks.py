@@ -481,5 +481,89 @@ class TwoCorrect(unittest.TestCase):
         self.assertTrue(out.startswith("AI 另外算"))
 
 
+
+class WeakConceptPractice(unittest.TestCase):
+    """學生分析頁勾選常錯觀念出題：每題都只考那個觀念、換不同問法；常錯觀念對到課本單元"""
+
+    def test_focus_goes_into_every_prompt(self):
+        svc = ExamService()
+        svc.prompt.focus = "氣候圖判讀"
+        one = svc.prompt.build_user_prompt("社會", "國一", "氣候圖判讀", 1, "課本", "single", 2, None)
+        batch = svc.prompt.build_batch_user_prompt("社會", "國一", "氣候圖判讀", 3, "課本", "single", 2, None)
+        for p in (one, batch):
+            self.assertIn("這次只考一個觀念：「氣候圖判讀」", p)
+        svc.prompt.focus = ""
+        self.assertNotIn("只考一個觀念", svc.prompt.build_user_prompt("社會", "國一", "x", 1, None, "single", 2, None))
+
+    def test_focus_keeps_one_syllabus_point_with_different_angles(self):
+        import services.exam_service as es
+        svc = ExamService()
+        two = [{"code": "地Ab-Ⅳ-2", "text": "臺灣的氣候特色", "focus": "季風"},
+               {"code": "地Ab-Ⅳ-3", "text": "臺灣的水文", "focus": "河川"}]
+        orig = es.syl.plan
+        es.syl.plan = lambda *a, **k: (two, 6, None)
+        try:
+            req = ExamGenerateReq(subject="社會", grade="國一", topic="氣候圖判讀", focusConcept="氣候圖判讀",
+                                  questionTypes=[{"type": "single", "count": 3}], questionCount=3)
+            svc._plan_syllabus(req)
+        finally:
+            es.syl.plan = orig
+        self.assertEqual({s["code"] for s in svc._slots}, {"地Ab-Ⅳ-2"})
+        self.assertTrue(all(s["focus"] == "氣候圖判讀" for s in svc._slots))
+        self.assertEqual(len({s["angle"] for s in svc._slots}), 3)   # 三題三種問法
+
+    def test_weak_topic_unit_matching(self):
+        from mcp_servers.questions import _match_unit, _unit_core
+        self.assertEqual(_unit_core("臺灣的氣候 課後練習"), "臺灣的氣候")
+        self.assertEqual(_unit_core("分數的運算（隨堂練習）"), "分數的運算")
+        self.assertEqual(_match_unit("社會", "臺灣的氣候")["title"], "臺灣的氣候")
+        self.assertEqual(_match_unit("社會", "臺灣的地形 課後練習")["title"], "臺灣的地形")
+        self.assertIsNone(_match_unit("英文", "Unit 2 be 動詞"))
+        self.assertIsNone(_match_unit("社會", ""))
+
+
+    def test_textbook_figure_and_table_refs_need_figure(self):
+        for t in ("圖1-3-20中，等高線分布愈密集的區域，哪一個坡度最陡？", "圖中甲、乙、丙、丁四個位置，何者坡度最陡？",
+                  "根據表格資料，下列何者是三個地點的氣候特徵？",
+                  "觀察圖中等高線變化，判斷★標示的兩地屬於何種地形？"):
+            self.assertTrue(needs_figure(t), t)
+        for t in ("下列關於等高線地形圖的敘述，何者正確？", "繪製氣候圖時，長條代表什麼？", "等高線圖上數值愈大代表海拔愈高",
+                  "請根據下列表格判斷：\n月份｜1月｜7月\n氣溫(℃)｜16｜29"):
+            self.assertFalse(needs_figure(t), t)
+
+    def _focus_svc(self, reply):
+        svc = ExamService()
+        svc.prompt.focus = "氣候圖判讀"
+        self.seen = {}
+        def fake(system, user, props, required, n):
+            self.seen.update(system=system, props=props, required=required)
+            svc._checked_by = "gemini"
+            return [{"work": "", "answer": "B", "issue": "", "also_correct": "", **reply}]
+        svc._ask_checker = fake
+        return svc
+
+    def test_off_concept_question_is_replaced(self):
+        raw = json.dumps({"stem": "臺北日最低氣溫降至10℃以下稱為寒流，下列何者不是寒流？", "answer": "B",
+                          "options": ["A. 15→5", "B. 18→12", "C. 20→8", "D. 25→10"]}, ensure_ascii=False)
+        svc = self._focus_svc({"on_concept": False, "off_why": "寒流的定義"})
+        out = svc._verify(ExamGenerateReq(subject="社會", grade="國一"), "single", [raw], None)[0]
+        self.assertTrue(out.startswith(ExamService.OFF_MARK))
+        self.assertIn("on_concept", self.seen["required"])
+        self.assertIn("只考「氣候圖判讀」", self.seen["system"])
+        from services.exam_service import VERIFY_MARKS
+        self.assertFalse(out.startswith(VERIFY_MARKS))   # 不是「請確認答案」，是不合格：換一題
+
+    def test_on_concept_or_unsure_passes_and_normal_exam_unchanged(self):
+        raw = json.dumps({"stem": "某地 1 月 16℃、7 月 29℃，雨量集中夏季，屬於哪一種氣候？", "answer": "B",
+                          "options": ["A. 甲", "B. 乙", "C. 丙", "D. 丁"]}, ensure_ascii=False)
+        for reply in ({"on_concept": True}, {"on_concept": "是"}, {}):
+            svc = self._focus_svc(reply)
+            self.assertIsNone(svc._verify(ExamGenerateReq(subject="社會"), "single", [raw], None)[0])
+        svc = self._focus_svc({"on_concept": False})
+        svc.prompt.focus = ""   # 一般出題：不問、也不擋
+        self.assertIsNone(svc._verify(ExamGenerateReq(subject="社會"), "single", [raw], None)[0])
+        self.assertNotIn("on_concept", self.seen["props"])
+
+
 if __name__ == "__main__":
     unittest.main()

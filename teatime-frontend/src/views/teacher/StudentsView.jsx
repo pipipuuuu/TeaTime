@@ -24,6 +24,7 @@ import { MaterialService } from '../../../services/api.js';
 import { coreSubject } from '../../subjects.js';
 import { HomeworkPublish, HomeworkHistory, HomeworkEdit } from './HomeworkPanel.jsx';
 import HomeworkReport from './HomeworkReport.jsx';
+import WeakPractice from './WeakPractice.jsx';
 import { useAssignments, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { draftsOf, deleteDraft, DRAFT_STATUS, DRAFTS_EVENT } from '../../homework/drafts.js';
 import { friendlyError } from '../../errors.js';
@@ -985,7 +986,8 @@ function StudentMessagesCard({ s }) {
 // 卡片：學習進度（平均、趨勢、常錯觀念、推薦練習）
 function ProgressCard({ s, studentId }) {
     const perf = useTool('records', 'get_student_performance', { student_id: studentId });
-    const practice = useTool('questions', 'recommend_practice', { student_id: studentId, count: 3 });
+    // 最多 5 個觀念（和上面「最常錯的觀念」一樣多），底下「針對弱點出題」可以勾
+    const practice = useTool('questions', 'recommend_practice', { student_id: studentId, count: 5 });
     const p = perf.data;
 
     return (
@@ -1018,11 +1020,12 @@ function ProgressCard({ s, studentId }) {
                                 <li key={q.id} className="bg-[#F4F4F1] rounded px-3 py-2"><span className="text-xs text-[#BA8781] mr-2">{q.topic}</span>{q.stem}</li>
                             ))}
                             {practice.data.missing_topics.length > 0 && (
-                                <li className="text-[#8299A8] text-xs">題庫還沒有「{practice.data.missing_topics.join('」「')}」的題目，可以到「智能出題」產生。</li>
+                                <li className="text-[#8299A8] text-xs">題庫還沒有「{practice.data.missing_topics.join('」「')}」的題目，可以在下面勾選直接出題。</li>
                             )}
                             {practice.data.topics.length === 0 && <li className="text-[#B3B0A6]">目前沒有需要加強的觀念</li>}
                         </ul>
                     )}
+                    {practice.data && <WeakPractice key={studentId} practice={practice} />}
                     </div>
                 </div>
                 </>

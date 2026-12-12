@@ -77,10 +77,16 @@ class ExamService:
             e = syl.lookup(str(p.get("code") or ""))
             if e:
                 points.append({"code": e["code"], "text": e["text"], "focus": str(p.get("focus") or "")[:40]})
+        focus = (req.focusConcept or "").strip()[:30]
         if not points:
-            points, _, err = syl.plan(req.subject or "", req.grade or "", req.topic or "", req.documentContext or "", total)
+            points, _, err = syl.plan(req.subject or "", req.grade or "", focus or req.topic or "",
+                                      req.documentContext or "", total)
             if err:
                 logger.warning("對課綱考點失敗，照原本方式出題：%s", err)
+        if points and focus:
+            # 針對弱點出題：只考一個觀念，不要平均分到單元的其他考點；只留一條課綱，
+            # 每題換一種問法（直接考、生活情境、比較、判斷敘述、因果、讀數據），題目才不會長得一樣
+            points = [{**points[0], "focus": focus}]
         if points:
             self._plan = {p["code"]: p for p in points}
             self._slots = syl.slots(points, max(total, 1), req.subject or "")
@@ -407,6 +413,7 @@ class ExamService:
                   "要結合課本知識、或要比較、計算、推論才答得出來的，leak 填 false、leak_quote 寫空字串"
                   "（例如題材只寫「某大型遠東貿易組織在大員建立據點」，問這是哪個組織，答案「荷蘭東印度公司」題材裡沒有寫，不算洩題）。")
     _LEAK_PROPS = {"leak": {"type": "boolean"}, "leak_quote": {"type": "string"}}
+    _FOCUS_PROPS = {"on_concept": {"type": "boolean"}, "off_why": {"type": "string"}}   # 針對弱點出題：考的是不是那個觀念
 
     # 【System 2】選擇題不只一個選項對（老師要求：兩個正確答案的題目不能存）。
     # 線上實測：選項 A「熱蘭遮城」、D「安平古堡」是同一個地方，只靠 issue 自由填寫，驗算的 AI 沒提；改成每題都要明確回答。
@@ -498,6 +505,27 @@ class ExamService:
             return True
         grams = {q[k:k + 2] for k in range(len(q) - 1)}
         return sum(g in t for g in grams) / len(grams) >= 0.7
+
+    # 【System 2】針對弱點出題：每一題都要考勾選的那個觀念。
+    # 實測（氣候圖判讀）：AI 出了一題「寒流的定義」，驗算只看答案對不對，照樣通過。請驗算的 AI 順便判斷，考別的觀念就換一題
+    OFF_MARK = "這題考的不是"
+
+    def _focus_rule(self) -> str:
+        f = self.prompt.focus
+        return (f"\n這份練習只考「{f}」這一個觀念（學生最常錯的）。請逐題判斷：學生要用到「{f}」才答得出來嗎？"
+                f"是就在 on_concept 寫 true；明顯考的是別的觀念（例如要考氣候圖判讀，卻問寒流的定義）就寫 false，"
+                "並在 off_why 寫這題其實考什麼。拿不準就寫 true。") if f else ""
+
+    def _off_concept(self, r: dict) -> Optional[str]:
+        if not self.prompt.focus:
+            return None
+        on = r.get("on_concept")
+        if isinstance(on, str):
+            on = on.strip().lower() not in ("false", "否", "no", "0")
+        if on is not False:
+            return None
+        why = str(r.get("off_why") or "").strip()[:40]
+        return f"{self.OFF_MARK}「{self.prompt.focus}」" + (f"（考的是{why}）" if why else "")
 
     def _two_correct(self, r: dict, given, got: str, opts) -> Optional[str]:
         """驗算的 AI 覺得單選題不只一個選項對：回傳原因（存題時當不合格，重出還是一樣就不存）。
@@ -672,12 +700,14 @@ class ExamService:
         two = q_type == "single"
         system = (f"你是台灣{req.grade or ''}{subject}的老師，負責驗算和審查考卷。請只根據題目本身，獨立、仔細地解出每一題，"
                   f"先在 work 寫出簡短的過程，再在 answer {how}。題目沒有附答案，不要猜出題者的意思。" + self._REVIEW_RULE
-                  + (self._TWO_RULE if two else "") + (self._LEAK_RULE if leak else ""))
+                  + (self._TWO_RULE if two else "") + (self._LEAK_RULE if leak else "") + self._focus_rule())
         user = ((f"【題組共用題材】\n{context}\n\n" if context else "")
                 + f"請解出並審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n" + self._item_lines(items))
         props = {"work": {"type": "string"}, "answer": {"type": "string"}, "issue": {"type": "string"},
-                 **({"also_correct": {"type": "string"}} if two else {}), **(self._LEAK_PROPS if leak else {})}
-        need = ["work", "answer", "issue"] + (["also_correct"] if two else []) + (["leak"] if leak else [])
+                 **({"also_correct": {"type": "string"}} if two else {}), **(self._LEAK_PROPS if leak else {}),
+                 **(self._FOCUS_PROPS if self.prompt.focus else {})}
+        need = (["work", "answer", "issue"] + (["also_correct"] if two else []) + (["leak"] if leak else [])
+                + (["on_concept"] if self.prompt.focus else []))
         res = self._ask_checker(system, user, props, need, len(items))
         self._record_checker(items, res)
         if res is None:
@@ -687,10 +717,13 @@ class ExamService:
             got = str(r.get("answer") or "").strip()
             leaked = self._leak_reason(r, q_type, opts, given, context) if leak else None
             both = self._two_correct(r, given, got, opts) if two else None
+            off = self._off_concept(r)
             if leaked:   # 洩題最優先：這題一定要換掉
                 out[i] = leaked
             elif both:   # 兩個選項都對：不能存，換一題
                 out[i] = both
+            elif off:    # 針對弱點出題卻考別的觀念：換一題
+                out[i] = off
             elif got and not self._same_answer(q_type, given, got):
                 shown = "；".join(map(str, given)) if isinstance(given, list) else str(given)
                 out[i] = f"AI 另外算一次得到 {got[:40]}，和題目給的答案 {shown[:40]} 不一樣"
@@ -705,13 +738,15 @@ class ExamService:
                   "請判斷：(1) 出題者的答案是否正確——這類題目的正確答案可能不只一種寫法，只要是可以接受的正確答案就算對，"
                   "不要因為和你想的寫法不同就判錯；(2) 題目本身有沒有問題。"
                   "答案錯誤或題目有問題時 ok 填 false，並在 issue 寫出原因；兩者都沒問題 ok 填 true、issue 寫空字串。"
-                  + self._REVIEW_RULE + (self._LEAK_RULE if leak else ""))
+                  + self._REVIEW_RULE + (self._LEAK_RULE if leak else "") + self._focus_rule())
         user = ((f"【題組共用題材】\n{context}\n\n" if context else "")
                 + f"請審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n"
                 + self._item_lines(items, with_answer=True))
         res = self._ask_checker(system, user, {"ok": {"type": "boolean"}, "issue": {"type": "string"},
-                                               **(self._LEAK_PROPS if leak else {})},
-                                ["ok", "issue"] + (["leak"] if leak else []), len(items))
+                                               **(self._LEAK_PROPS if leak else {}),
+                                               **(self._FOCUS_PROPS if self.prompt.focus else {})},
+                                ["ok", "issue"] + (["leak"] if leak else []) + (["on_concept"] if self.prompt.focus else []),
+                                len(items))
         self._record_checker(items, res)
         if res is None:
             return
@@ -722,8 +757,9 @@ class ExamService:
                 ok = ok.strip().lower() not in ("false", "否", "no", "0")
             issue = r.get("issue")
             leaked = self._leak_reason(r, q_type, opts, given, context) if leak else None
-            if leaked:
-                out[i] = leaked
+            off = self._off_concept(r)
+            if leaked or off:
+                out[i] = leaked or off
                 logger.warning("第 %d 題%s（題目：%s）", i + 1, out[i], stem[:40])
             elif ok is False or (ok is not True and not self._no_issue(issue)):
                 out[i] = f"AI 檢查覺得：{str(issue or '答案不正確').strip()[:80]}"
@@ -985,6 +1021,7 @@ class ExamService:
         self.prompt.figures = [{"id": f.id, "page": f.page, "kind": f.kind, "description": f.description}
                                for f in self._figs.values()]
         req = self._prepare_context(req)
+        self.prompt.focus = (req.focusConcept or "").strip()[:30]   # 針對弱點出題：每題都只考這個觀念
         self._plan_syllabus(req)
         self.prompt.style_examples = [e for e in (req.styleExamples or []) if e and e.strip()][:8]
         if req.sections and any(self._section_count(s) > 0 for s in req.sections):

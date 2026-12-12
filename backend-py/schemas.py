@@ -66,6 +66,7 @@ class ExamGenerateReq(BaseModel):
     aiFirst: Optional[str] = None   # 先用哪個 AI：gemini／cloudflare；不填或 auto 照 .env 的 AI_PROVIDER
     figures: Optional[List[FigureRef]] = None      # 讀圖出題：教材裡的圖（文字說明），題目可以指定附哪一張
     syllabusPlan: Optional[List[Dict[str, Any]]] = None   # 課綱考點（plan_exam 對好的 [{code, text, focus}]）；不給就出題前自己對
+    focusConcept: Optional[str] = None   # 針對弱點出題：每一題都只考這個觀念（學生分析頁勾選的常錯觀念，例如「氣候圖判讀」）
 
 
 class ExamUpdateReq(BaseModel):

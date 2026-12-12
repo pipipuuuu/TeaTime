@@ -53,10 +53,14 @@ def copied_from(text: str, source: str, min_chars: int = 15) -> bool:
 # 【System 2】題目能不能單獨作答（Verification Log：教師版考卷第 1 題只有「此糖水溶液中的溶質有多少公克？」，
 # 條件只寫在解析裡；出版社試卷約 9% 的題目要看圖或表，AI 學了也寫「如附圖」，可是考卷不能附圖）
 # 要看圖或表才能作答：「如附圖」「下表」「由圖可知」「圖（一）」「示意圖」。「地圖」「代表」「表示」這類一般用字不算
-_REF_HEAD = r"(?:如|見|下|上|右|左|附|參考|根據|依據|由|從|在|於)\s*(?:附)?\s*"
+_REF_HEAD = r"(?:如|見|下|上|右|左|附|參考|根據|依據|由|從|在|於|觀察|看|讀)\s*(?:附)?\s*"
 IMAGE_REF = re.compile(_REF_HEAD + r"圖(?![示達現明情演格式面揚彰率決書])"
                        r"|示意圖|(?<!地)圖\s*[(（]\s*[一二三四五六七八九十\d]{1,2}\s*[)）]")
 TABLE_REF = re.compile(_REF_HEAD + r"表(?![示達現明情演格式現面揚彰率決])|(?<![代發儀外時年課報手])表\s*[(（]\s*[一二三四五\d]\s*[)）]")
+# 針對弱點出題實測（等高線判讀、氣候圖判讀）：AI 照課本寫「圖1-3-20中…」「圖中甲、乙、丙、丁…」「根據表格資料…」，
+# 上面兩條都沒抓到。課本式的圖號、句首的「圖中」一律算要看圖；「表格」沒附文字表格才算
+FIGURE_NO = re.compile(r"(?<![地])圖\s*\d{1,2}(?:\s*[-－–]\s*\d{1,3}){0,2}(?![\d年月日])|(?:^|[，。；：、！？\s（(])圖(?:中|上|內)")
+TABLE_WORD = re.compile(r"表格(?:中|內|裡|上|資料|所示|的資料|數據)|(?:根據|依據|由|從|如|見|參考|觀察)\s*(?:下|上|右|左|附)?\s*表格")
 # 文字表格（「時間(分)｜溫度(°C)」）：題目自己附了數據，寫「下表」不算缺資料。自然、社會的題組提示詞就是這樣要求的
 def _has_text_table(t: str) -> bool:
     """一行裡有兩個以上的「｜」，或有兩行以上用「｜」分欄。"""
@@ -71,7 +75,8 @@ PASSAGE_REF = re.compile(r"上文|前文|這篇|此篇|本篇|(?<!課)本文|根
 def needs_figure(text: str) -> bool:
     """題目（或題組題材）要看圖、表才能作答：提到圖一律算（考卷不能附圖）；提到表但沒有附文字表格才算。"""
     t = text or ""
-    return bool(IMAGE_REF.search(t) or (TABLE_REF.search(t) and not _has_text_table(t)))
+    return bool(IMAGE_REF.search(t) or FIGURE_NO.search(t)
+                or ((TABLE_REF.search(t) or TABLE_WORD.search(t)) and not _has_text_table(t)))
 
 
 def missing_context(stem: str, context: str = "") -> bool:

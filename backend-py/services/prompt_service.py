@@ -158,7 +158,21 @@ class PromptService:
     style_examples: List[str] = []
     assigned: list = []     # 這一批題目各考哪一條課綱（ExamService 每次叫 AI 前設定）
     syllabus_on: bool = False   # 有對課綱考點：schema 多一個 syllabus（這題考的代碼）
+    focus: str = ""      # 針對弱點出題：這次每一題都只考這個觀念（ExamService 出題前設定）
     figures: list = []   # 讀圖出題：教材裡的圖 [{id, page, kind, description}]，有的話提示詞和 schema 多一個 figure（圖的編號）
+
+    def focus_block(self) -> str:
+        """【針對弱點出題】學生分析頁勾選的常錯觀念：範圍很小，要每題都考到它、題目之間又不能只是換數字"""
+        if not self.focus:
+            return ""
+        return (f"\n【這次只考一個觀念：「{self.focus}」】這是學生最常錯的觀念。每一題都要讓學生實際用到「{self.focus}」才答得出來"
+                "（例如判讀、比較、推論、應用到新的情境），不要考教材裡其他觀念，也不要只考名詞定義。"
+                "觀念範圍很小，題目之間要換不同的情境、資料和問法，不可以只改數字、換地名或換句話說。"
+                "考卷不能附圖：需要圖表才能考的觀念（例如判讀氣候圖、等高線、統計圖），把要判讀的數據寫成文字表格"
+                "（用「｜」分欄、一列一行，例如「月份｜1月｜7月」換行「氣溫(℃)｜16｜29」）放進題幹，"
+                "或用文字描述圖上的特徵（例如「甲地等高線間距 0.5 公分，乙地 2 公分」）；"
+                "不可以寫「圖中」「如圖」「圖1-3-20」「根據表格」卻沒有附上。題目給的數據要夠推出答案（說幾個地點就給幾個地點的數據）。"
+                "下面的講義內容只是參考，題目以這個觀念為準。\n")
 
     def examples_block(self) -> str:
         """【命題範例】給 AI 看出版社試卷的題目，學段考的題型、難度、問法（few-shot）。
@@ -242,6 +256,7 @@ class PromptService:
         if concise:
             parts.append("‧ 回覆長度有限：context 控制在 250 字以內，每個 explanation 控制在 60 字以內\n")
         parts.append(assign_block(self.assigned))
+        parts.append(self.focus_block())
         parts.append(self.avoid_block(avoid_stems))
         parts.append(self.avoid_context_block(avoid_contexts))
         parts.append(self.examples_block())
@@ -319,6 +334,7 @@ class PromptService:
         parts.append(self.TYPE_SUFFIX.get(q_type, self.TYPE_SUFFIX["single"]))
         parts.append(self.sub_type_instruction(sub_type))
         parts.append(assign_block(self.assigned))
+        parts.append(self.focus_block())
         parts.append(self.avoid_block(avoid_stems))
         parts.append(self.examples_block())
         if document_context:
@@ -363,6 +379,7 @@ class PromptService:
         parts.append(self.sub_type_instruction(sub_type))
         parts.append("各題目之間題幹與選項須有明顯差異，避免重複。\n")
         parts.append(assign_block(self.assigned))
+        parts.append(self.focus_block())
         parts.append(self.avoid_block(avoid_stems))
         parts.append(self.examples_block())
         if document_context:

@@ -32,7 +32,7 @@ from typing import List, Optional, Union
 import anyio
 from mcp.server.mcpserver import Context, MCPServer
 
-from models import AttemptEntity, ExamEntity, FigureCacheEntity
+from models import AttemptEntity, ExamEntity, FigureCacheEntity, StudentEntity
 from schemas import ExamGenerateReq, ExamSectionEntry, FigureRef, PageImage
 from services.figure_service import FigureService, letters
 from services import syllabus_service as syl
@@ -545,7 +545,7 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
                         subject: Optional[str] = None, grade: Optional[str] = None, topic: Optional[str] = None,
                         bloom_target: Optional[str] = None, use_examples: bool = True,
                         ai_first: Optional[str] = None, figures: Optional[List[FigureRef]] = None,
-                        syllabus_plan: Optional[List[dict]] = None) -> dict:
+                        syllabus_plan: Optional[List[dict]] = None, focus_concept: Optional[str] = None) -> dict:
     """依試卷結構（sections：每個大題的題型、題數或題組）出一整份考卷，存進題庫。
     教材來源三選一：unit_ids（課本單元，從 library 的 list_curriculum 拿，可以選好幾課）、
     document_context（老師上傳或貼上的教材文字，可再用 material_range 指定範圍）、都不給（只依科目和主題出題）。
@@ -554,7 +554,9 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
     出題要幾分鐘：有帶 _meta.progressToken 會用 progress notification 回報第幾題。
     figures：讀圖出題，read_figures 看圖得到的圖（圖1、圖2…的文字說明和位置）。出題只用文字說明，Cloudflare 也能出；
     用到圖的題目記下 figure，回傳的 figures 告訴畫面要裁哪一頁的哪一塊，裁好再交給 attach_figure。
-    syllabus_plan：plan_exam 對好的課綱考點（不給就出題前自己對）；每題會記下考哪一條（content.syllabus）。"""
+    syllabus_plan：plan_exam 對好的課綱考點（不給就出題前自己對）；每題會記下考哪一條（content.syllabus）。
+    focus_concept：針對弱點出題，每一題都只考這個觀念（例如 recommend_practice 的 missing_topics「氣候圖判讀」），
+    題目的主題記成這個觀念，recommend_practice 之後就找得到；這時不用出版社範例題（範例會把題目帶到單元的其他觀念）。"""
     with guard.check(ctx) as actor:
         total = sum(sum(s.groupSizes or []) if s.kind == "group" else max(0, s.count) for s in sections)
         if total <= 0:
@@ -562,16 +564,18 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
         if total > MAX_QUESTIONS:
             raise fail(INVALID_PARAMS, f"單次最多出 {MAX_QUESTIONS} 題（目前 {total} 題）", "減少題數，或分兩次出題")
         units, examples, context_text = [], [], document_context or ""
+        focus = (focus_concept or "").strip()[:30] or None
         if unit_ids:
             await ctx.report_progress(0, total, "讀取課本內容…")
-            units, context_text, examples = await anyio.to_thread.run_sync(_unit_scope, unit_ids, use_examples)
+            units, context_text, examples = await anyio.to_thread.run_sync(_unit_scope, unit_ids, use_examples and not focus)
             material_range = ""
         first = units[0] if units else {}
         subj = subject or CORE_FOR_PROMPT.get(first.get("subject"), first.get("subject"))
         if not subj:
             raise fail(INVALID_PARAMS, "請指定科目（subject），或選課本單元", "例如 subject=數學")
         req = ExamGenerateReq(
-            subject=subj, grade=grade or first.get("grade") or "", topic=topic or "、".join(u["label"] for u in units) or subj,
+            subject=subj, grade=grade or first.get("grade") or "",
+            topic=topic or focus or "、".join(u["label"] for u in units) or subj, focusConcept=focus,
             questionCount=total, documentContext=context_text or None, materialRange=material_range or None,
             bloomTarget=bloom_target or None, sections=sections, styleExamples=examples or None,
             contextLimit=CONTEXT_LIMIT if units else None, aiFirst=ai_first,
@@ -1033,18 +1037,66 @@ def _weak_topics(db, student_id: str, subjects: Optional[List[str]]) -> List[str
     return [t for t, _ in sorted(counts.items(), key=lambda kv: -kv[1])]
 
 
+def _unit_core(unit: str) -> str:
+    """作業的單元名稱拿掉「（隨堂練習）」「課後練習」這類尾巴：臺灣的氣候 課後練習 → 臺灣的氣候"""
+    t = re.sub(r"[（(][^）)]*[）)]", "", unit or "")
+    return re.sub(r"\s*(課後練習|課後複習|隨堂練習|練習|複習)\s*$", "", t).strip()
+
+
+def _match_unit(subject: str, unit: str) -> Optional[dict]:
+    """作業的單元名稱 → 課本單元（同一科；標題一樣、互相包含，或六成以上的兩字詞一樣）。對不到回 None。"""
+    from curriculum import store as curriculum
+    core = _unit_core(unit)
+    if len(core) < 2:
+        return None
+    grams = lambda t: {t[k:k + 2] for k in range(len(t) - 1)}
+    mine = grams(core)
+
+    def score(u: dict) -> float:
+        title = u.get("title") or ""
+        if core in title or (len(title) >= 3 and title in core):
+            return 1.0
+        return len(mine & grams(title)) / len(mine)
+
+    best = max(curriculum.units(subject), key=score, default=None)
+    return best if best and score(best) >= 0.6 else None
+
+
+def _topic_info(db, student_id: str, topics: List[str], subjects: Optional[List[str]]) -> List[dict]:
+    """每個常錯觀念是哪一科、哪個單元的作業錯的，對到課本單元（「針對弱點出題」用：subject、grade、unit_ids 直接給 generate_exam）"""
+    q = db.query(AttemptEntity).filter(AttemptEntity.student_id == student_id)
+    if subjects is not None:
+        q = q.filter(AttemptEntity.subject.in_(subjects))
+    rows = q.order_by(AttemptEntity.taken_at.desc()).all()
+    st = db.get(StudentEntity, student_id)
+    out = []
+    for t in topics:
+        a = next((a for a in rows if t in (a.wrong_topics or [])), None)
+        if a is None:
+            continue
+        u = _match_unit(a.subject, a.unit)
+        out.append({"topic": t, "subject": a.subject, "unit": _unit_core(a.unit),
+                    "grade": (u or {}).get("grade") or (st.grade if st else "") or "",
+                    "unit_ids": [u["unit_id"]] if u else [], "unit_label": u["label"] if u else ""})
+    return out
+
+
 # 【第 11 週 P35 共享情境】讀 records 的作業紀錄（常錯觀念），再到題庫找題目；題庫沒有的列在 missing_topics
 @guard.tool(mcp, roles=TEACHER + STUDENT)
 def recommend_practice(ctx: Context, student_id: Optional[str] = None, count: int = 3) -> dict:
     """依學生最常錯的觀念，從題庫找練習題（題幹或主題有提到那個觀念、而且通過檢查的題目）。
-    題庫裡還沒有的觀念會列在 missing_topics，可以用 generate_questions 出新題。學生本人呼叫時可以不填 student_id。"""
+    題庫裡還沒有的觀念會列在 missing_topics，可以用 generate_exam（focus_concept）針對那個觀念出新題。
+    topic_info 寫每個觀念是哪一科、哪個單元錯的、對到哪個課本單元（unit_ids），出題時直接帶進 generate_exam。
+    學生本人呼叫時可以不填 student_id。"""
     with guard.check(ctx) as actor, db_session() as db:
         if not 1 <= count <= 10:
             raise fail(INVALID_PARAMS, "count 要在 1 到 10 之間")
         if actor.role == "student" and not student_id:
             me = student_of(db, actor)
             student_id = me.id if me else "-"
-        topics = _weak_topics(db, student_id, visible_subjects(db, actor, student_id))[:count]
+        subjects = visible_subjects(db, actor, student_id)
+        topics = _weak_topics(db, student_id, subjects)[:count]
+        info = _topic_info(db, student_id, topics, subjects) if actor.role == "teacher" else []
         # 題庫只找這位學生的老師出的題（老師：自己出的；學生：教自己的老師出的）
         from .library import _owners
         owners = _owners(db, actor)
@@ -1059,7 +1111,7 @@ def recommend_practice(ctx: Context, student_id: Optional[str] = None, count: in
             else:
                 missing.append(t)
     return {"student_id": student_id, "topics": topics, "questions": questions, "missing_topics": missing,
-            **meta("questions", based_on="records.attempts")}
+            "topic_info": info, **meta("questions", based_on="records.attempts")}
 
 
 if __name__ == "__main__":
