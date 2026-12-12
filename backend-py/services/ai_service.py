@@ -210,8 +210,15 @@ class AIService:
                 msg = data.get("error") or "今天的 Workers AI 免費額度已用完，台灣時間早上 8 點會重置。"
                 self.last_error = msg
                 raise AIQuotaError(msg)
+            err = str(data.get("error") or "")
+            gemini_err = err.split("備用也失敗", 1)[1].lower() if "額度已用完" in err and "備用也失敗" in err else ""
+            if resp.status_code != 200 and any(w in gemini_err for w in _QUOTA_WORDS):
+                # Workers AI 額度用完、Worker 裡的 Gemini 備用也額度用完：Worker 回 502，其實就是額度用完
+                # （線上實測：當成一般錯誤，沒有進冷卻，出題一題一題重試了 8 分鐘，最後只說「AI 暫時沒有回應」）
+                self.last_error = "今天的 Workers AI 免費額度已用完（Worker 裡的 Gemini 備用也用完了）"
+                raise AIQuotaError(self.last_error)
             if resp.status_code != 200 or "result" not in data:
-                self.last_error = data.get("error") or f"AI 服務錯誤（{resp.status_code}）"
+                self.last_error = err or f"AI 服務錯誤（{resp.status_code}）"
                 logger.error("Worker 錯誤 %d: %s", resp.status_code, str(data)[:500])
                 return None
             result = data["result"]

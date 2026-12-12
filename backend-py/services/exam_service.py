@@ -432,6 +432,8 @@ class ExamService:
         # 一題都沒出成功時，把 AI 服務的錯誤原因告訴老師，而不是只顯示 0 題
         if not results and self.ai.last_error:
             logger.warning("出題失敗：%s", self.ai.last_error)   # 原始錯誤只寫在後端紀錄
+            if self.ai.exhausted():
+                raise ValueError("今天的 AI 免費額度用完了，請明天早上 8 點後再試。")
             raise ValueError(friendly_ai_error(self.ai.last_error))
 
     def generate_with_progress(
@@ -1578,7 +1580,7 @@ class ExamService:
             # 兩邊的 AI 都額度用完：不要一題一題重試讓老師空等好幾分鐘，直接停下來說原因
             if self.ai.exhausted():
                 logger.warning("AI 都不能用，停止出題：%s", self.ai.last_error)
-                raise ValueError(f"{friendly_ai_error(self.ai.last_error)}（已經停止出題，已存 {len(results)} 題）")
+                raise ValueError(f"今天的 AI 免費額度用完了，請明天早上 8 點後再試（已經停止出題，已存 {len(results)} 題）")
 
         try:
             for si, sec in enumerate(sections):

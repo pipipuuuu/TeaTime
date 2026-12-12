@@ -985,5 +985,22 @@ class ProgramDrawnCharts(unittest.TestCase):
         self.assertIsNone(charts.uses_chart("contour", T, "下圖中的河流，河水大致往哪個方向流？", ["A. 東北", "B. 西南", "C. 東南", "D. 西北"]))
 
 
+
+class WorkerQuota(unittest.TestCase):
+    def test_worker_502_with_both_quotas_used_is_quota(self):
+        """Worker：Workers AI 額度用完、Gemini 備用也額度用完時回 502；要當成額度用完（進冷卻、馬上停下來說原因）"""
+        from unittest import mock
+        from services.ai_service import AIService, AIQuotaError
+        ai = AIService()
+        resp = mock.Mock(status_code=502)
+        resp.json.return_value = {"error": "Workers AI 額度已用完，Gemini 備用也失敗：You exceeded your current quota (429)"}
+        with mock.patch("services.ai_service.requests.post", return_value=resp):
+            with self.assertRaises(AIQuotaError):
+                ai._call_worker("s", "u")
+        resp.json.return_value = {"error": "Workers AI 額度已用完，Gemini 備用也失敗：連線逾時"}   # Gemini 是別的錯：不算
+        with mock.patch("services.ai_service.requests.post", return_value=resp):
+            self.assertIsNone(ai._call_worker("s", "u"))
+
+
 if __name__ == "__main__":
     unittest.main()
