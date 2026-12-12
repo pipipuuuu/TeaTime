@@ -299,6 +299,12 @@ class GroupLeak(unittest.TestCase):
         self.assertTrue(svc._leak_backed("single", ["A. 日本和歐洲", "B. 印度"], "A", "將中國的生絲、瓷器轉賣到日本與歐洲。"))
         self.assertTrue(svc._leak_backed("single", ["A. 傳教", "B. 向漢人收人頭稅"], "B", "荷蘭人對漢人徵收人頭稅。"))
         self.assertFalse(svc._leak_backed("single", ["A. 臺南安平", "B. 雞籠"], "A", "1624年他們在大員建立了一座城堡。"))
+        # 線上實測：答案是一整句敘述、把題材換句話說 → 字詞只對上兩成多也算有根據；答案是名稱的還是要對上一半
+        ctx2 = ("紀錄甲：『特令教士指導特定社群使用羅馬拼音字母，將其口語轉寫記錄，藉此讓原住民具備書寫契約及公文書信之能力。』"
+                "紀錄乙：『經總督府統計，本區受教士指導並接受洗禮之原住民人數日益增加，多數已改信基督教，並開始放棄部分傳統祭儀。』")
+        self.assertTrue(svc._leak_backed("single", ["A. 僅在澎湖設立商館", "B. 曾派遣傳教士向臺灣原住民傳播基督教並進行文化治理"],
+                                         "B", ctx2))
+        self.assertFalse(svc._leak_backed("single", ["A. 新港文書", "B. 臺灣府志"], "A", ctx2))
 
     def test_same_answer_reworded_is_duplicate(self):
         def q(stem):

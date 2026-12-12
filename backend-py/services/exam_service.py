@@ -426,7 +426,10 @@ class ExamService:
         線上實測：Cloudflare 驗算時，把「題材只寫『某大型遠東貿易聯合組織，於大員建立據點』，問這是哪個組織」
         這種要用課本知識推論的好題目也判成洩題，整組小題都被擋掉。換句話說的洩題（「日本與歐洲」→「日本和歐洲」、
         「對漢人徵收人頭稅」→「向漢人收人頭稅」）答案的字詞大多還是在題材裡，照樣擋得到。
-        答案只有一個字、判斷不了的，照 AI 的判斷。"""
+        答案只有一個字、判斷不了的，照 AI 的判斷。
+        答案是一整句敘述（「何者正確」的選項）時，換句話說會把大部分字詞換掉：同一句話裡有 4 個以上、兩成以上的
+        兩字詞對得上就算。線上實測：題材寫「受教士指導…多數已改信基督教」，答案「曾派遣傳教士向臺灣原住民傳播基督教」
+        只對上兩成多，AI 判洩題卻被放行；答案是名稱（「新港文書」「荷蘭東印度公司」）的照舊要對上一半。"""
         opts = [str(o) for o in (opts or [])]
         strip = lambda o: re.sub(r"^\s*[\(（]?[A-Ea-e][\)）.、．]\s*", "", o)
         if q_type in ("single", "multiple") and opts:
@@ -442,7 +445,8 @@ class ExamService:
             if not grams:
                 continue
             judged = True
-            if any(sum(g in s for g in grams) / len(grams) >= 0.5 for s in sentences):
+            best = max((sum(g in s for g in grams) for s in sentences), default=0)
+            if best / len(grams) >= 0.5 or (len(grams) >= 8 and best >= 4 and best / len(grams) >= 0.2):
                 return True
         return not judged
 
