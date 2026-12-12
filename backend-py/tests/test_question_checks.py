@@ -281,6 +281,25 @@ class GroupLeak(unittest.TestCase):
         svc._verify(req, "single", [raw], "荷蘭人對漢人徵收人頭稅。")   # 閱讀類題組不問洩題
         self.assertNotIn("leak", asked["props"])
 
+    def test_checker_leak_without_evidence_is_ignored(self):
+        # 線上實測：題材沒寫出組織名稱、要用課本知識推論，驗算的 AI 還是判洩題；答案的內容題材裡找不到就不算
+        svc = ExamService()
+        def fake_checker(system, user, props, required, n):
+            svc._checked_by = "cloudflare"
+            return [{"work": "", "answer": "B", "issue": "", "leak": True,
+                     "leak_quote": "吾等之船隊隸屬於某大型遠東貿易聯合組織，於大員建立據點後，積極串聯東亞各海港"}]
+        svc._ask_checker = fake_checker
+        raw = json.dumps({"stem": "根據手札內容判斷，該大型遠東貿易聯合組織是下列何者？", "answer": "B",
+                          "options": ["A. 西班牙王室", "B. 荷蘭東印度公司", "C. 英國東印度公司", "D. 葡萄牙商會"]},
+                         ensure_ascii=False)
+        ctx = "吾等之船隊隸屬於某大型遠東貿易聯合組織，於大員建立據點後，積極串聯東亞各海港。"
+        out = svc._verify(ExamGenerateReq(subject="社會", grade="國一"), "single", [raw], ctx, leak_check=True)
+        self.assertIsNone(out[0])
+        # 換句話說的洩題答案的字詞還在題材裡：照樣擋
+        self.assertTrue(svc._leak_backed("single", ["A. 日本和歐洲", "B. 印度"], "A", "將中國的生絲、瓷器轉賣到日本與歐洲。"))
+        self.assertTrue(svc._leak_backed("single", ["A. 傳教", "B. 向漢人收人頭稅"], "B", "荷蘭人對漢人徵收人頭稅。"))
+        self.assertFalse(svc._leak_backed("single", ["A. 臺南安平", "B. 雞籠"], "A", "1624年他們在大員建立了一座城堡。"))
+
     def test_same_answer_reworded_is_duplicate(self):
         def q(stem):
             return ExamEntity(stem_text=stem, options_data=["A. 臺灣", "B. 澎湖", "C. 金門", "D. 馬尼拉"], answer_text="B")

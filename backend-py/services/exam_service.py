@@ -402,18 +402,49 @@ class ExamService:
                   "就能選出或寫出答案——就算答案換了說法也算洩題（同義詞、順序對調、把題材的句子拆開或合併、"
                   "例如題材寫「生絲、瓷器轉賣到日本與歐洲」答案是「日本和歐洲」；題材寫「建立熱蘭遮城作為統治中心」答案是「統治臺灣」）。"
                   "洩題的 leak 填 true，並在 leak_quote 抄出題材裡洩題的那句話；"
-                  "要結合課本知識、或要比較、計算、推論才答得出來的，leak 填 false、leak_quote 寫空字串。")
+                  "要結合課本知識、或要比較、計算、推論才答得出來的，leak 填 false、leak_quote 寫空字串"
+                  "（例如題材只寫「某大型遠東貿易組織在大員建立據點」，問這是哪個組織，答案「荷蘭東印度公司」題材裡沒有寫，不算洩題）。")
     _LEAK_PROPS = {"leak": {"type": "boolean"}, "leak_quote": {"type": "string"}}
+    _FILLER = re.compile(r"[的之和與及並在是了為於等各其也而或跟]")
 
-    def _leak_reason(self, r: dict) -> Optional[str]:
-        """驗算的 AI 判斷這題洩題：回傳原因（給老師看、也告訴重出的 AI 哪裡要改）"""
+    def _leak_reason(self, r: dict, q_type: str, opts, given, context: Optional[str]) -> Optional[str]:
+        """驗算的 AI 判斷這題洩題：回傳原因（給老師看、也告訴重出的 AI 哪裡要改）。
+        AI 說洩題，還要題材裡真的找得到答案的內容才算（_leak_backed）。"""
         leak = r.get("leak")
         if isinstance(leak, str):
             leak = leak.strip().lower() in ("true", "是", "yes", "1")
         if leak is not True:
             return None
         quote = str(r.get("leak_quote") or "").strip()
+        if not self._leak_backed(q_type, opts, given, context or ""):
+            logger.info("驗算的 AI 說洩題（%s），但題材裡找不到答案的內容，不算洩題", quote[:40])
+            return None
         return f"{self.LEAK_MARK}（換句話說也算）" + (f"：「{quote[:40]}」" if quote else "")
+
+    def _leak_backed(self, q_type: str, opts, given, context: str) -> bool:
+        """答案的內容題材裡真的有：答案的兩字詞有一半以上出現在題材的同一句話裡。
+        線上實測：Cloudflare 驗算時，把「題材只寫『某大型遠東貿易聯合組織，於大員建立據點』，問這是哪個組織」
+        這種要用課本知識推論的好題目也判成洩題，整組小題都被擋掉。換句話說的洩題（「日本與歐洲」→「日本和歐洲」、
+        「對漢人徵收人頭稅」→「向漢人收人頭稅」）答案的字詞大多還是在題材裡，照樣擋得到。
+        答案只有一個字、判斷不了的，照 AI 的判斷。"""
+        opts = [str(o) for o in (opts or [])]
+        strip = lambda o: re.sub(r"^\s*[\(（]?[A-Ea-e][\)）.、．]\s*", "", o)
+        if q_type in ("single", "multiple") and opts:
+            letters = set(re.findall(r"[A-E]", unicodedata.normalize("NFKC", "".join(map(str, given if isinstance(given, list) else [given]))).upper()))
+            texts = [strip(o) for k, o in enumerate(opts) if k < 5 and "ABCDE"[k] in letters]
+        else:
+            texts = [str(x) for x in (given if isinstance(given, list) else [given]) if x]
+        sentences = [re.sub(r"[\W_]", "", s) for s in re.split(r"[。！？!?；;\n]", context) if s.strip()]
+        judged = False
+        for t in texts:
+            words = re.sub(r"[\W_]", "", self._FILLER.sub("", t))
+            grams = {words[i:i + 2] for i in range(len(words) - 1)}
+            if not grams:
+                continue
+            judged = True
+            if any(sum(g in s for g in grams) / len(grams) >= 0.5 for s in sentences):
+                return True
+        return not judged
 
     @staticmethod
     def _no_issue(t) -> bool:
@@ -517,11 +548,12 @@ class ExamService:
         self._record_checker(items, res)
         if res is None:
             return
-        for (i, stem, _, given), r in zip(items, res):
+        for (i, stem, opts, given), r in zip(items, res):
             r = r or {}
             got = str(r.get("answer") or "").strip()
-            if leak and self._leak_reason(r):   # 洩題最優先：這題一定要換掉
-                out[i] = self._leak_reason(r)
+            leaked = self._leak_reason(r, q_type, opts, given, context) if leak else None
+            if leaked:   # 洩題最優先：這題一定要換掉
+                out[i] = leaked
             elif got and not self._same_answer(q_type, given, got):
                 shown = "；".join(map(str, given)) if isinstance(given, list) else str(given)
                 out[i] = f"AI 另外算一次得到 {got[:40]}，和題目給的答案 {shown[:40]} 不一樣"
@@ -546,14 +578,15 @@ class ExamService:
         self._record_checker(items, res)
         if res is None:
             return
-        for (i, stem, *_), r in zip(items, res):
+        for (i, stem, opts, given), r in zip(items, res):
             r = r or {}
             ok = r.get("ok")
             if isinstance(ok, str):
                 ok = ok.strip().lower() not in ("false", "否", "no", "0")
             issue = r.get("issue")
-            if leak and self._leak_reason(r):
-                out[i] = self._leak_reason(r)
+            leaked = self._leak_reason(r, q_type, opts, given, context) if leak else None
+            if leaked:
+                out[i] = leaked
                 logger.warning("第 %d 題%s（題目：%s）", i + 1, out[i], stem[:40])
             elif ok is False or (ok is not True and not self._no_issue(issue)):
                 out[i] = f"AI 檢查覺得：{str(issue or '答案不正確').strip()[:80]}"
