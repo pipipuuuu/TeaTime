@@ -398,6 +398,8 @@ def _landform(c: dict, x: float, y: float) -> Tuple[str, float]:
     iv = c["interval"]
     for up, name in ((1, "山頂（在最內圈的封閉等高線裡，四周都比較低）"), (-1, "窪地（在最內圈的封閉等高線裡，四周都比較高）")):
         top = _climb(c, x, y, up)
+        if top is not None and abs(top - z0) < 1e-6:   # 這一點本身就是最高（低）點：山頂剛好等於某條等高線的高度也算
+            return name, g
         band = math.floor(z0 / iv) * iv if up > 0 else math.ceil(z0 / iv) * iv
         inside = abs(z0 - band) > iv * 0.12   # 在那條等高線上面（邊上）不算在圈裡
         if top and inside and math.floor(top / iv) == math.floor(z0 / iv) and abs(top - z0) < iv:
@@ -550,6 +552,13 @@ def _check_contour(c: dict, stem: str, opts: List[str], answer):
         pts = [c["points"][i] if i is not None else None for i in idx]
         steep = [_landform(c, p["x"], p["y"])[1] if p else None for p in pts]
         high = [elevation(c, p["x"], p["y"]) if p else None for p in pts]
+        for want, pat in (("山頂", r"山頂|山峰|最高峰"), ("窪地", r"窪地|盆地")):
+            # 「哪一個地點是山頂（窪地）」：程式判斷每個地點的地形，剛好一個是才算得出答案
+            if _re.search(f"(哪一?個?|何者|何處|哪裡).{{0,12}}({pat})|({pat}).{{0,8}}(是|為)(哪|何)", stem):
+                hits = [k for k, p in enumerate(pts) if p and _landform(c, p["x"], p["y"])[0].startswith(want)]
+                if len(hits) != 1:
+                    return "unclear", (f"圖上有 {len(hits)} 個地點是{want}，答案要剛好一個（把一個地點放在{want}最內圈）")
+                return _verdict(hits[0], opts, answer, f"{want}的地點")
         asks = [(k, w) for k, w in (
             ("steep", _re.search(r"最陡|較陡|坡度最大|坡度較大|最費力|最難爬", stem)),
             ("gentle", _re.search(r"最緩|較緩|最平緩|較平緩|坡度最小|坡度較小|最省力|較省力|最平坦|最容易", stem)),

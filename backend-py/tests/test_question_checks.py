@@ -647,7 +647,9 @@ class WeakPracticeDiversity(unittest.TestCase):
         try:
             svc._plan_syllabus(req)
             first = [s["focus"] for s in svc._slots]
-            svc._earlier = [ExamEntity(stem_text="舊題")] * 3   # 題庫裡已經有 3 題：接著從第 4 個子題出
+            names0 = [p["focus"] for p in concept_parts.parts_for("等高線判讀")]
+            # 題庫裡已經有 3 題，記錄考的是前 3 個子題：接著出還沒考過的
+            svc._earlier = [ExamEntity(stem_text="舊題", content={"syllabus": {"focus": f"等高線判讀：{n}"}}) for n in names0[:3]]
             svc._plan_syllabus(req)
             second = [s["focus"] for s in svc._slots]
         finally:
@@ -902,7 +904,10 @@ class ProgramDrawnCharts(unittest.TestCase):
         es.syl.plan = lambda *a, **k: ([{"code": "地Ab-Ⅳ-1", "text": "地形", "focus": ""}], 6, None)
         try:
             svc.prompt.focus = "等高線判讀"
-            svc._earlier = [ExamEntity(stem_text="舊題")] * 3   # 從第 4 個子題（登山路線）開始
+            from services import concept_parts
+            names0 = [p["focus"] for p in concept_parts.parts_for("等高線判讀")]
+            svc._earlier = [ExamEntity(stem_text="舊題", content={"syllabus": {"focus": f"等高線判讀：{n}"}})
+                            for n in names0[:3]]   # 前 3 個子題考過了：從第 4 個（登山路線）開始
             svc._plan_syllabus(ExamGenerateReq(subject="社會", grade="國一", focusConcept="等高線判讀",
                                                questionTypes=[{"type": "single", "count": 3}], questionCount=3))
         finally:
@@ -926,6 +931,29 @@ class ProgramDrawnCharts(unittest.TestCase):
         # 找一個剛好在 700 公尺線上的點：在線上不算山頂
         r = next(r / 10 for r in range(1, 400) if charts.elevation(clean, 50 + r / 10, 50) <= 700)
         self.assertFalse(charts._landform(clean, 50 + r, 50)[0].startswith("山頂"))
+
+
+    def test_parts_ranked_by_what_earlier_questions_covered(self):
+        """老師原本的舊題沒有子題記錄：看題目內容考過哪些子題，考過的排後面；用不到的留著補題時換"""
+        import services.exam_service as es
+        svc = ExamService()
+        svc.ai._complete = lambda *a, **k: None
+        svc._earlier = [ExamEntity(stem_text="志明要規畫一條省力平緩的健行步道，哪一個地點最適合？", options_data=["A. 甲地", "B. 乙地"])]
+        orig = es.syl.plan
+        es.syl.plan = lambda *a, **k: ([{"code": "地Ab-Ⅳ-1", "text": "地形", "focus": ""}], 6, None)
+        try:
+            svc.prompt.focus = "等高線判讀"
+            svc._plan_syllabus(ExamGenerateReq(subject="社會", grade="國一", focusConcept="等高線判讀",
+                                               questionTypes=[{"type": "single", "count": 3}], questionCount=3))
+        finally:
+            es.syl.plan = orig
+        chosen = " ".join(x["focus"] for x in svc._slots)
+        self.assertNotIn("登山路線", chosen)    # 舊題考過「步道」
+        self.assertNotIn("坡度陡緩", chosen)    # 舊題考過「平緩」
+        self.assertEqual(len(svc._spare), 3)
+        # 補題時換子題：第 1 題改考備用的子題
+        svc._slot_override[1] = svc._spare.pop(0)
+        self.assertEqual(svc._slot(1)["focus"], svc._slot_override[1]["focus"])
 
 
 if __name__ == "__main__":

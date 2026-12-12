@@ -68,7 +68,7 @@ class ExamService:
         """出題前對考點：教材對到哪幾條 108 課綱學習內容（plan_exam 對好了就直接用），再把每一題分配到一條。
         這個科目沒有課綱清單、或 AI 沒對成功，就照原本的方式出題（不擋）。
         針對弱點出題（focusConcept）：先把觀念拆成幾個不同的判讀重點，每題分到一個（_focus_parts）。"""
-        self._slots, self._plan = [], {}
+        self._slots, self._plan, self._spare, self._slot_override = [], {}, [], {}
         self.prompt.syllabus_on, self.prompt.assigned = False, []
         has_syl = bool(syl.entries(req.subject, req.grade))
         focus = (req.focusConcept or "").strip()[:30]
@@ -91,9 +91,12 @@ class ExamService:
             # 前兩題的正解一樣，還用「何者正確」把疏密、V 字全列進選項，等於寫出第三題的答案。
             # 所以先把觀念拆成不同的判讀重點，每題考一個、用不同的資料方式出
             base = points[0] if points else {"code": "", "text": focus}
-            parts = self._focus_parts(req, focus, total)
-            points = ([{"code": base["code"], "text": base["text"], "focus": f"{focus}：{x['focus']}", "form": x["form"],
-                        "ask": x.get("ask", "")} for x in parts] or ([{**base, "focus": focus}] if points else []))
+            parts = [{"code": base["code"], "text": base["text"], "focus": f"{focus}：{x['focus']}", "form": x["form"],
+                      "ask": x.get("ask", "")} for x in self._focus_parts(req, focus, total)]
+            k = max(1, min(total or 1, len(parts)))
+            # 用不到的子題留著：某一題重出幾次都不合格，補題時換一個子題出（線上實測：指定的子題和題庫舊題重複，三次都被擋）
+            self._spare = [{**x, "angle": ""} for x in parts[k:]]
+            points = parts[:k] or ([{**base, "focus": focus}] if points else [])
         if points:
             self._plan = {p["code"]: p for p in points if p["code"]}
             self._slots = syl.slots(points, max(total, 1), req.subject or "")
@@ -154,10 +157,24 @@ class ExamService:
         從題庫裡已經有幾題往下接著輪；表裡沒有的觀念才請 AI 拆（最多 6 個），AI 沒拆成功就回空的（照原本只分問法）。"""
         builtin = concept_parts.parts_for(focus)
         if builtin:
-            start = len(getattr(self, "_earlier", None) or [])
-            out = concept_parts.rotate(builtin, start, max(total, 1))
-            logger.info("「%s」照內建子題出（從第 %d 個開始）：%s", focus, start % len(builtin) + 1,
-                        "；".join(x["focus"] for x in out))
+            # 題庫裡以前的題目已經考過哪些子題：有記錄的照記錄算，舊題（沒有記錄）看題目裡有沒有那個子題的關鍵字。
+            # 考得最少的排前面（線上實測：照「題庫有幾題」往下輪，輪到的「登山路線」和老師原本的「平緩健行步道」重複）
+            earlier = getattr(self, "_earlier", None) or []
+            def covered(part):
+                n = 0
+                for e in earlier:
+                    done = (((e.content or {}) if isinstance(e.content, dict) else {}).get("syllabus") or {}).get("focus") or ""
+                    if done:
+                        n += part["focus"] in done
+                    elif part.get("ask"):
+                        text = " ".join([e.stem_text or ""] + [str(o) for o in e.options_data or []])
+                        n += bool(re.search(part["ask"], text))
+                return n
+            cover = [covered(p) for p in builtin]
+            out = [builtin[i] for i in sorted(range(len(builtin)), key=lambda i: (cover[i], i))]
+            logger.info("「%s」照內建子題出（題庫舊題考過的次數：%s）：%s", focus,
+                        "、".join(f"{p['focus']}={c}" for p, c in zip(builtin, cover)),
+                        "；".join(x["focus"] for x in out[:max(total, 1)]))
             return out
         k = max(1, min(total or 1, 6))
         system = self._PARTS_SYSTEM.format(grade=req.grade or "", subject=req.subject or "", focus=focus, total=total, k=k)
@@ -183,6 +200,9 @@ class ExamService:
         return out[:k]
 
     def _slot(self, order: int) -> Optional[dict]:
+        override = (getattr(self, "_slot_override", None) or {}).get(order)
+        if override:   # 補題時換成別的子題
+            return override
         if not getattr(self, "_slots", None) or order < 1:
             return None
         return self._slots[(order - 1) % len(self._slots)]
@@ -1465,8 +1485,10 @@ class ExamService:
         def keep_doubt(o):
             """補題也換不掉的題目：還是存進題庫（題數不能少），標記請老師確認答案"""
             exam, bad = doubt.pop(o)
-            if self._dup(exam, results):
-                skipped.append({"order": o, "stem": exam.stem_text, "dup": True, "reason": "沒有存"})
+            dup = self._dup(exam, results)
+            if dup:
+                skipped.append({"order": o, "stem": exam.stem_text, "dup": True,
+                                "reason": f"{self._dup_why(dup)}（AI 驗算也對不上答案），沒有存"})
                 return
             exam.is_valid = False
             exam.feedback_log = (exam.feedback_log or []) + [{
@@ -1604,6 +1626,10 @@ class ExamService:
                         logger.info("%s 少 %d 題，第 %d 輪補題", sec_title, len(pending), rounds)
                         avoid = [r.stem_text for r in results if r.stem_text] + [sk.get("stem") or "" for sk in pending]
                         avoid.append("（補題：前面有題目重複或不合格被擋下來，請換教材裡還沒考過的觀念、段落或問法）")
+                        for t in pending[:n]:   # 針對弱點出題：同一個子題重出幾次都不合格，換一個還沒用過的子題
+                            if self._spare and t["order"] not in self._slot_override:
+                                self._slot_override[t["order"]] = self._spare.pop(0)
+                                logger.info("第 %d 題改考「%s」", t["order"], self._slot_override[t["order"]]["focus"])
                         self._assign([t["order"] for t in pending[:n]])
                         batch = self._batch_with_retry(req, q_type, batch_start, n, pending[0]["order"], sec.subType, avoid)
                         self.prompt.assigned = []
