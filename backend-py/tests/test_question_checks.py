@@ -330,6 +330,18 @@ class AnswerRequired(unittest.TestCase):
         self.assertIn("answers", p.get_group_schema(["fill"])["properties"]["questions"]["items"]["required"])
         self.assertNotIn("answer", p.get_group_schema()["properties"]["questions"]["items"]["required"])
 
+    def test_group_prompt_keeps_causes_out_of_passage(self):
+        # 線上實測：題材寫「丙測站因地處高海拔，氣溫偏低」又問成因，答案「地勢愈高氣溫越低」只是換句話說
+        from services.prompt_service import PromptService
+        p = PromptService()
+        for concise in (False, True):
+            text = p.build_group_user_prompt("社會", "國一", "臺灣的氣候", "soc_source_group", "single", "題組",
+                                             ["single"] * 3, "講義", None, concise=concise)
+            self.assertIn("不要寫出原因", text)
+        reading = p.build_group_user_prompt("英文", "國一", "閱讀", "en_reading_group", "single", "閱讀測驗",
+                                            ["single"] * 3, "", None)
+        self.assertNotIn("不要寫出原因", reading)
+
     def test_raw_and_saved_question_without_answer(self):
         self.assertFalse(ExamService._raw_has_answer({"stem": "x", "options": self.OPTS}, "single"))
         self.assertFalse(ExamService._raw_has_answer({"stem": "x", "options": self.OPTS, "answer": ""}, "single"))
