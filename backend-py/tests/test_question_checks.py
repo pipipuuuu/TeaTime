@@ -504,13 +504,13 @@ class WeakConceptPractice(unittest.TestCase):
         es.syl.plan = lambda *a, **k: (two, 6, None)
         svc.ai._complete = lambda *a, **k: None   # 拆判讀重點失敗：照原本只留一條、每題換問法
         try:
-            req = ExamGenerateReq(subject="社會", grade="國一", topic="氣候圖判讀", focusConcept="氣候圖判讀",
+            req = ExamGenerateReq(subject="社會", grade="國一", topic="板塊運動", focusConcept="板塊運動",
                                   questionTypes=[{"type": "single", "count": 3}], questionCount=3)
             svc._plan_syllabus(req)
         finally:
             es.syl.plan = orig
         self.assertEqual({s["code"] for s in svc._slots}, {"地Ab-Ⅳ-2"})
-        self.assertTrue(all(s["focus"] == "氣候圖判讀" for s in svc._slots))
+        self.assertTrue(all(s["focus"] == "板塊運動" for s in svc._slots))
         self.assertEqual(len({s["angle"] for s in svc._slots}), 3)   # 三題三種問法
 
     def test_weak_topic_unit_matching(self):
@@ -620,13 +620,13 @@ class WeakPracticeDiversity(unittest.TestCase):
         svc.ai._complete = lambda *a, **k: json.dumps({"parts": parts}, ensure_ascii=False)
         orig = es.syl.plan
         es.syl.plan = lambda *a, **k: ([{"code": "地Ab-Ⅳ-2", "text": "地形", "focus": ""}], 6, None)
-        try:
-            svc._plan_syllabus(ExamGenerateReq(subject="社會", grade="國一", focusConcept="等高線判讀",
+        try:   # 內建子題表裡沒有的觀念：請 AI 拆
+            svc._plan_syllabus(ExamGenerateReq(subject="社會", grade="國一", focusConcept="地形剖面",
                                                questionTypes=[{"type": "single", "count": 3}], questionCount=3))
         finally:
             es.syl.plan = orig
         self.assertEqual([s["form"] for s in svc._slots], [p["form"] for p in parts])
-        self.assertTrue(all(s["focus"].startswith("等高線判讀：") for s in svc._slots))
+        self.assertTrue(all(s["focus"].startswith("地形剖面：") for s in svc._slots))
         block = assign_block(svc._slots)
         self.assertIn("給資料的方式：兩條步道的間距數據表", block)
         self.assertIn("syllabus 欄位", block)
@@ -634,6 +634,45 @@ class WeakPracticeDiversity(unittest.TestCase):
         plain = assign_block([{"code": "", "text": "x", "focus": "現在完成式", "form": "對話"}])
         self.assertNotIn("syllabus", plain)
         self.assertIn("重點：現在完成式", plain)
+
+    def test_builtin_parts_assigned_by_program_and_rotate(self):
+        import services.exam_service as es
+        from services import concept_parts
+        svc = ExamService()
+        svc.ai._complete = lambda *a, **k: self.fail("內建子題的觀念不該叫 AI 拆")
+        orig = es.syl.plan
+        es.syl.plan = lambda *a, **k: ([{"code": "地Ab-Ⅳ-1", "text": "地形", "focus": ""}], 6, None)
+        req = ExamGenerateReq(subject="社會", grade="國一", focusConcept="等高線判讀",
+                              questionTypes=[{"type": "single", "count": 3}], questionCount=3)
+        try:
+            svc._plan_syllabus(req)
+            first = [s["focus"] for s in svc._slots]
+            svc._earlier = [ExamEntity(stem_text="舊題")] * 3   # 題庫裡已經有 3 題：接著從第 4 個子題出
+            svc._plan_syllabus(req)
+            second = [s["focus"] for s in svc._slots]
+        finally:
+            es.syl.plan = orig
+        names = [p["focus"] for p in concept_parts.parts_for("等高線判讀")]
+        self.assertEqual(first, [f"等高線判讀：{n}" for n in names[:3]])
+        self.assertEqual(second, [f"等高線判讀：{n}" for n in names[3:6]])
+        self.assertEqual(len(set(first + second)), 6)   # 兩次出題的 6 題 6 個子題
+        self.assertIsNone(concept_parts.parts_for("板塊運動"))
+        self.assertIsNotNone(concept_parts.parts_for(" 等高線判讀 "))
+
+    def test_same_options_and_earlier_bank(self):
+        a = ExamEntity(stem_text=self.Q1, options_data=["A. 甲地為山脊，地勢較周圍高", "B. 乙地為河谷，容易有流水聚集",
+                                                        "C. 丙地等高線密集，代表坡度陡峭", "D. 丁地等高線稀疏，代表坡度較陡"], answer_text="A")
+        b = ExamEntity(stem_text=self.Q2, options_data=["A. 甲地為盆地地形，中央地勢最低", "B. 乙地為河谷地形，容易匯集流水",
+                                                        "C. 丙地等高線較密集，代表坡度較陡峭", "D. 丁地等高線較稀疏，代表坡度較陡峭"], answer_text="B")
+        self.assertGreaterEqual(ExamService._same_options(a, b), 2)
+        self.assertEqual(ExamService._duplicate_of(b, [a]), 1)
+        short = ExamEntity(stem_text="哪一個地點最適合規畫平緩的健行步道？", options_data=["A. 甲地", "B. 乙地", "C. 丙地", "D. 丁地"], answer_text="B")
+        self.assertEqual(ExamService._same_options(short, short), 0)   # 「甲地」這種短選項不算
+        svc = ExamService()
+        svc._earlier = [a]
+        self.assertEqual(svc._dup(b, []), ExamService.EARLIER)   # 和題庫裡以前出的題目重複
+        self.assertIn("題庫裡以前出過", svc._dup_why(svc._dup(b, [])))
+        self.assertIsNone(svc._dup(short, []))
 
     def _svc(self, reply):
         svc = ExamService()
@@ -678,6 +717,180 @@ class WeakPracticeDiversity(unittest.TestCase):
         svc.prompt.focus = ""
         self.assertIsNone(svc._verify(ExamGenerateReq(subject="社會"), "single", [self.RAW], None)[0])
         self.assertEqual(self.asked, [])
+
+
+
+class ProgramDrawnCharts(unittest.TestCase):
+    """AI 出資料、程式畫圖：氣候圖、等高線圖。圖上的數字和題目一致，程式算的事實交給驗算的 AI 對答案"""
+    TERRAIN = {"interval": 100, "base": 100, "features": [
+        {"kind": "山", "x": 40, "y": 60, "height": 800, "radius": 40, "stretch": 1, "angle": 0},
+        {"kind": "山", "x": 62, "y": 40, "height": 400, "radius": 18, "stretch": 2.5, "angle": -45}],
+        "points": [{"name": "甲", "x": 40, "y": 60}, {"name": "乙", "x": 66, "y": 36}, {"name": "丁", "x": 85, "y": 85}],
+        "river": [{"x": 30, "y": 20}, {"x": 15, "y": 10}, {"x": 4, "y": 4}]}
+    CLIMATE = {"stations": [{"name": "臺北", "temps": [16, 16.5, 18.5, 22, 25, 28, 30, 29.5, 27.5, 24.5, 21.5, 18],
+                             "rains": [95, 170, 180, 175, 235, 330, 245, 325, 360, 150, 85, 75]}]}
+
+    def test_climate_chart_and_facts(self):
+        from services import charts
+        r = charts.render("climate", self.CLIMATE)
+        self.assertTrue(r["image"].startswith("data:image/svg+xml;base64,"))
+        self.assertIn("年溫差 14.0°C", r["facts"])
+        self.assertIn("最多雨 9 月 360 mm", r["facts"])
+        bad = {"stations": [{"name": "x", "temps": [20] * 11, "rains": [100] * 12}]}   # 只有 11 個月
+        self.assertIsNone(charts.render("climate", bad))
+
+    def test_contour_chart_facts(self):
+        from services import charts
+        r = charts.render("contour", self.TERRAIN)
+        self.assertIn("<path", __import__("base64").b64decode(r["image"].split(",")[1]).decode("utf-8"))
+        f = r["facts"]
+        self.assertIn("甲（x=40, y=60）：海拔約", f)
+        self.assertIn("地形：山頂", f.split("\n")[0])
+        self.assertIn("地形：山脊", f.split("\n")[1])   # 長條形的山：等高線向低處凸出
+        self.assertIn("海拔由高到低：甲＞乙＞丁", f)
+        self.assertIn("往西南流", f)
+        self.assertIsNone(charts.render("contour", {**self.TERRAIN, "interval": 5}))   # 等高線太多
+        self.assertIsNone(charts.render("contour", {**self.TERRAIN, "points": [{"name": "甲", "x": 140, "y": 5}]}))
+
+    def test_schema_and_prompt_only_for_chart_concepts(self):
+        from services.prompt_service import PromptService
+        p = PromptService()
+        p.focus, p.chart = "等高線判讀", "contour"
+        sch = p.get_response_schema("single")
+        self.assertIn("chart", sch["properties"])
+        self.assertIn("chart", sch["required"])
+        self.assertIn("chart", p.get_batch_schema("single")["properties"]["questions"]["items"]["properties"])
+        self.assertNotIn("chart", p.get_group_schema(["single"])["properties"]["questions"]["items"]["properties"])
+        self.assertIn("等高線地形圖", p.focus_block())
+        self.assertIn("文字表格", p.focus_block(chart_ok=False))   # 題組：題材還是用文字
+        p.chart = ""
+        self.assertNotIn("chart", p.get_response_schema("single")["properties"])
+
+    def _svc(self):
+        from services import concept_parts
+        svc = ExamService()
+        svc.prompt.focus = "等高線判讀"
+        svc.prompt.chart = concept_parts.chart_kind("等高線判讀")
+        return svc
+
+    def test_saved_question_gets_drawn_figure(self):
+        svc = self._svc()
+        raw = json.dumps({"type": "single", "stem": "下圖是某座山的等高線地形圖，甲、乙、丁三地哪裡坡度最陡？",
+                          "options": ["A. 甲", "B. 乙", "C. 丁", "D. 一樣陡"], "answer": "B", "explanation": "乙附近等高線最密",
+                          "chart": self.TERRAIN}, ensure_ascii=False)
+        req = ExamGenerateReq(subject="社會", grade="國一", topic="等高線判讀", focusConcept="等高線判讀")
+        e = svc._build_exam(req, raw, svc.validator.run_pipeline(raw, "single"), "single", 5, 1, 1, __import__("uuid").uuid4())
+        fig = e.content["figure"]
+        self.assertTrue(fig["image"].startswith("data:image/svg+xml"))
+        self.assertNotIn("chart", e.content)
+        self.assertIsNone(ExamService._unanswerable(e))   # 題目寫「下圖」，但有附圖：可以作答
+        bad = json.loads(raw); bad["chart"] = {"interval": 100, "features": [], "points": []}
+        e2 = svc._build_exam(req, json.dumps(bad, ensure_ascii=False), svc.validator.run_pipeline(raw, "single"),
+                             "single", 5, 1, 1, __import__("uuid").uuid4())
+        self.assertNotIn("figure", e2.content)
+        self.assertIsNotNone(ExamService._unanswerable(e2))   # 畫不出來：當成缺圖，重出
+
+    def test_checker_gets_program_facts(self):
+        svc = self._svc()
+        seen = []
+        def checker(system, user, *a, **k):
+            seen.append(user)
+            svc._checked_by = "cloudflare"
+            return [{"work": "", "answer": "B", "issue": "", "also_correct": "", "on_concept": True}]
+        svc._ask_checker = checker
+        svc.ai.ask_only = lambda *a, **k: json.dumps({"results": [{"overlap": False, "with": "", "why": ""}]})
+        raw = json.dumps({"stem": "下圖是某座山的等高線地形圖，哪一地坡度最陡？", "options": ["A. 甲", "B. 乙", "C. 丁", "D. 一樣"],
+                          "answer": "B", "chart": self.TERRAIN}, ensure_ascii=False)
+        svc._verify(ExamGenerateReq(subject="社會", grade="國一"), "single", [raw], None)
+        self.assertIn("坡度由陡到緩", seen[0])
+        self.assertIn("一定正確", seen[0])
+
+
+    def test_program_computes_answers(self):
+        from services import charts
+        T = self.TERRAIN
+        self.assertEqual(charts.check_answer("contour", T, "哪一地坡度最陡？", ["A. 甲地", "B. 乙地", "C. 丁地"], "B")[0], "ok")
+        bad = charts.check_answer("contour", T, "哪一地最適合規畫平緩的步道（最省力）？", ["A. 甲", "B. 乙", "C. 丁"], "B")
+        self.assertEqual(bad[0], "wrong")
+        self.assertIn("C（丁）", bad[1])
+        self.assertEqual(charts.check_answer("contour", T, "乙地位在什麼地形上？", ["A. 山頂", "B. 山脊", "C. 山谷", "D. 窪地"], "B")[0], "ok")
+        self.assertEqual(charts.check_answer("contour", T, "河水大致往哪個方向流？", ["A. 東北", "B. 西南", "C. 東南", "D. 西北"], "B")[0], "ok")
+        same = {"interval": 100, "base": 0, "features": [{"kind": "山", "x": 50, "y": 50, "height": 800, "radius": 40}],
+                "points": [{"name": "甲", "x": 30, "y": 50}, {"name": "乙", "x": 70, "y": 50}]}   # 圓的山、左右對稱：坡度一樣
+        self.assertEqual(charts.check_answer("contour", same, "哪一地坡度較陡？", ["A. 甲", "B. 乙"], "A")[0], "unclear")
+        C = self.CLIMATE
+        self.assertEqual(charts.check_answer("climate", C, "哪個月雨量最多？", ["A. 6月", "B. 7月", "C. 8月", "D. 9月"], "D")[0], "ok")
+        self.assertEqual(charts.check_answer("climate", C, "年溫差約為多少？", ["A. 10°C", "B. 14°C", "C. 18°C", "D. 30°C"], "A")[0], "wrong")
+        self.assertIsNone(charts.check_answer("climate", C, "這個地方的氣候屬於哪一種？", ["A. 熱帶", "B. 溫帶"], "A"))
+        # 本機實測漏掉的：「最暖月和最冷月分別是」答 7月和1月，圖上最暖是 8 月
+        A = {"stations": [{"name": "甲地", "temps": [15, 16, 18, 20, 22, 25, 28, 30, 28, 25, 22, 18], "rains": [50] * 12}]}
+        self.assertEqual(charts.check_answer("climate", A, "甲地的最暖月和最冷月分別是哪兩個月？",
+                                             ["A. 7月和1月", "B. 8月和2月", "C. 6月和12月", "D. 8月和1月"], "A")[0], "wrong")
+        B = {"stations": [{"name": "甲地", "temps": [15, 18, 22, 25, 30, 32, 35, 32, 28, 22, 18, 15], "rains": [50] * 12},
+                          {"name": "乙地", "temps": [5, 8, 12, 15, 18, 20, 22, 20, 18, 15, 12, 8], "rains": [20] * 12}]}
+        self.assertEqual(charts.check_answer("climate", B, "哪個地方的緯度或海拔較高？",
+                                             ["A. 甲地", "B. 乙地", "C. 甲地和乙地相同", "D. 無法判斷"], "B")[0], "ok")
+        self.assertEqual(charts.check_answer("climate", B, "哪個地方的緯度或海拔較高？",
+                                             ["A. 甲地", "B. 乙地", "C. 甲地和乙地相同", "D. 無法判斷"], "C")[0], "wrong")
+        # 本機實測漏掉的：兩地都不在等高線上，卻問確切的高度差
+        H = {"interval": 50, "base": 0, "features": [{"kind": "山", "x": 50, "y": 50, "height": 400, "radius": 40}],
+             "points": [{"name": "甲", "x": 30, "y": 40}, {"name": "乙", "x": 70, "y": 60}]}
+        self.assertEqual(charts.check_answer("contour", H, "甲、乙兩地的高度差為多少？",
+                                             ["A. 100公尺", "B. 150公尺", "C. 200公尺", "D. 250公尺"], "C")[0], "unclear")
+
+    def test_program_wrong_answer_is_regenerated_not_flagged(self):
+        svc = self._svc()
+        svc._ask_checker = lambda *a, **k: (setattr(svc, "_checked_by", "cloudflare") or
+                                            [{"work": "", "answer": "B", "issue": "", "also_correct": "", "on_concept": True}])
+        svc.ai.ask_only = lambda *a, **k: json.dumps({"results": [{"overlap": False, "with": "", "why": ""}]})
+        raw = json.dumps({"stem": "下圖是某座山的等高線地形圖，哪一地坡度最緩？", "options": ["A. 甲", "B. 乙", "C. 丁"],
+                          "answer": "B", "chart": self.TERRAIN}, ensure_ascii=False)
+        out = svc._verify(ExamGenerateReq(subject="社會", grade="國一"), "single", [raw], None)[0]
+        from services.exam_service import VERIFY_MARKS
+        self.assertTrue(out.startswith("程式依圖算出"))   # AI 說 B 對也一樣：以程式算的為準
+        self.assertFalse(out.startswith(VERIFY_MARKS))
+        ok = raw.replace("坡度最緩", "坡度最陡")
+        self.assertIsNone(svc._verify(ExamGenerateReq(subject="社會", grade="國一"), "single", [ok], None)[0])
+        e = ExamEntity(stem_text="x", options_data=[], answer_text="B", content={})
+        svc._attach_check(e, ok)
+        self.assertIn("程式依圖算過", e.content["ai_check"]["program"])
+
+    def test_textbook_figure_number_blocked_even_with_chart(self):
+        e = ExamEntity(stem_text="圖1-3-20中，哪些位置位在河谷？", options_data=[], content={"figure": {"kind": "chart", "image": "data:x"}})
+        self.assertIn("課本的圖", ExamService._unanswerable(e))
+        e.stem_text = "圖中甲、乙兩地，哪一地坡度較陡？"
+        self.assertIsNone(ExamService._unanswerable(e))
+
+
+    def test_question_must_not_tell_what_the_chart_shows(self):
+        from services import charts
+        T = self.TERRAIN
+        self.assertIsNotNone(charts.tells_chart("contour", T, "圖中甲地位於等高線向低處凸出的山脊上，乙地呢？", []))
+        self.assertIsNotNone(charts.tells_chart("contour", T, "甲地海拔為 250 公尺，乙地呢？", []))
+        self.assertIsNotNone(charts.tells_chart("contour", T, "哪一地最陡？", ["A. 甲地（等高線最為密集）", "B. 乙地"]))
+        self.assertIsNone(charts.tells_chart("contour", T, "若要從甲地走到山頂，哪條路線最省力？", []))
+        self.assertIsNone(charts.tells_chart("contour", T, "甲地位在什麼地形上？", []))
+        C = {"stations": [{"name": "甲地"}, {"name": "乙地"}]}
+        self.assertIsNone(charts.tells_chart("climate", C, "甲地的最暖月是幾月？", []))
+        self.assertIsNotNone(charts.tells_chart("climate", C, "甲地的最暖月為 8 月，年溫差為多少？", []))
+
+    def test_many_points_statement_options_rejected(self):
+        bad = ["A. 甲地為山脊，地勢較周圍高", "B. 乙地為河谷，容易有流水聚集", "C. 丙地等高線密集，代表坡度陡峭", "D. 丁地等高線稀疏，代表坡度較陡"]
+        self.assertIsNotNone(ExamService._many_points_statement(bad))
+        self.assertIsNone(ExamService._many_points_statement(["A. 甲地", "B. 乙地", "C. 丙地", "D. 丁地"]))
+        svc = self._svc()
+        svc._ask_checker = lambda *a, **k: (setattr(svc, "_checked_by", "cloudflare") or
+                                            [{"work": "", "answer": "C", "issue": "", "also_correct": "", "on_concept": True}])
+        svc.ai.ask_only = lambda *a, **k: json.dumps({"results": [{"overlap": False, "with": "", "why": ""}]})
+        raw = json.dumps({"stem": "下圖是某座山的等高線地形圖，下列敘述何者正確？", "options": bad, "answer": "C", "chart": self.TERRAIN},
+                         ensure_ascii=False)
+        out = svc._verify(ExamGenerateReq(subject="社會", grade="國一"), "single", [raw], None)[0]
+        from services.exam_service import VERIFY_MARKS
+        self.assertTrue(out and not out.startswith(VERIFY_MARKS))   # 擋下來重出（這例子選項也在描述圖，兩個原因都算）
+        no_chart = json.loads(raw); no_chart.pop("chart")
+        svc.prompt.chart = ""
+        out = svc._verify(ExamGenerateReq(subject="社會", grade="國一"), "single", [json.dumps(no_chart, ensure_ascii=False)], None)[0]
+        self.assertIn("何者正確", out)   # 沒附圖的針對弱點出題也擋
 
 
 if __name__ == "__main__":

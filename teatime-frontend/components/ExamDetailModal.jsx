@@ -166,6 +166,10 @@ export default function ExamDetailModal({ exam, onClose, onEdit, onDelete, onExp
                                     : `⚠ ${content.ai_check.leak_note || 'Gemini 沒有判斷到洩題'}，請老師看一下答案是不是題材裡就寫了`}
                             </p>
                         )}
+                        {content.ai_check?.program && (
+                            // 程式依資料畫的圖：程式自己算過答案（哪一地最陡、哪個月最多雨…）
+                            <p className="mt-1 text-xs font-sans text-[#7E9A80]">✓ {content.ai_check.program}</p>
+                        )}
                         {content.ai_check?.overlap_note && (
                             // 針對弱點出題：Gemini 沒檢查到這題和同一份練習的其他題有沒有重複、互相洩題
                             <p className="mt-1 text-xs font-sans text-[#9A6B1F]">⚠ {content.ai_check.overlap_note}，請老師對照同一份的其他題看一下</p>

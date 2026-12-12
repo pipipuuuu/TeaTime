@@ -3,6 +3,7 @@
 # 這是什麼：組出題用的 system prompt／user prompt，以及要求 AI 回傳的 JSON Schema（結構化輸出）。
 # 對應課程（PPT）：【第 5 週 P14–P17】提示設計原則；【第 6 週 P26】提示是 AI 推理的橋樑
 # ======================================================================
+from services import charts
 from services.syllabus_service import assign_block
 import re
 from typing import Optional, Dict, Any, List
@@ -159,12 +160,15 @@ class PromptService:
     assigned: list = []     # 這一批題目各考哪一條課綱（ExamService 每次叫 AI 前設定）
     syllabus_on: bool = False   # 有對課綱考點：schema 多一個 syllabus（這題考的代碼）
     focus: str = ""      # 針對弱點出題：這次每一題都只考這個觀念（ExamService 出題前設定）
+    chart: str = ""      # 針對弱點出題：這個觀念的題目附程式畫的圖（climate／contour，charts.py）；題組不附
     figures: list = []   # 讀圖出題：教材裡的圖 [{id, page, kind, description}]，有的話提示詞和 schema 多一個 figure（圖的編號）
 
-    def focus_block(self) -> str:
-        """【針對弱點出題】學生分析頁勾選的常錯觀念：範圍很小，要每題都考到它、題目之間又不能只是換數字"""
+    def focus_block(self, chart_ok: bool = True) -> str:
+        """【針對弱點出題】學生分析頁勾選的常錯觀念：範圍很小，要每題都考到它、題目之間又不能只是換數字。
+        chart_ok：這一題可以附程式畫的圖（題組不行：題組的題材還是用文字表格）"""
         if not self.focus:
             return ""
+        draw = charts.rule(self.chart) if (chart_ok and self.chart) else ""
         return (f"\n【這次只考一個觀念：「{self.focus}」】這是學生最常錯的觀念。每一題都要讓學生實際用到「{self.focus}」才答得出來"
                 "（例如判讀、比較、推論、應用到新的情境），不要考教材裡其他觀念，也不要只考名詞定義。"
                 "觀念範圍很小，題目之間要換不同的情境、資料和問法，不可以只改數字、換地名或換句話說。"
@@ -172,11 +176,12 @@ class PromptService:
                 "不可以每題都用同一種模板（例如每題都是「甲、乙、丙、丁四個地點的特徵如下」）。"
                 "不要出把好幾個重點的說法全部列在選項裡的「下列敘述何者正確」題：同一份練習的其他題會被這些選項洩題，"
                 "錯誤選項也只圍繞這一題的重點。題幹不可以先寫出答案（例如題幹寫了「形成山脊」，再問那是什麼地形）。"
-                "考卷不能附圖：需要圖表才能考的觀念（例如判讀氣候圖、等高線、統計圖），把要判讀的數據寫成文字表格"
-                "（用「｜」分欄、一列一行，例如「月份｜1月｜7月」換行「氣溫(℃)｜16｜29」）放進題幹，"
-                "或用文字描述圖上的特徵（例如「甲地等高線間距 0.5 公分，乙地 2 公分」）；"
-                "不可以寫「圖中」「如圖」「圖1-3-20」「根據表格」卻沒有附上。題目給的數據要夠推出答案（說幾個地點就給幾個地點的數據）。"
-                "下面的講義內容只是參考，題目以這個觀念為準。\n")
+                + (draw or
+                   "考卷不能附圖：需要圖表才能考的觀念（例如判讀氣候圖、等高線、統計圖），把要判讀的數據寫成文字表格"
+                   "（用「｜」分欄、一列一行，例如「月份｜1月｜7月」換行「氣溫(℃)｜16｜29」）放進題幹，"
+                   "或用文字描述圖上的特徵（例如「甲地等高線間距 0.5 公分，乙地 2 公分」）；"
+                   "不可以寫「圖中」「如圖」「圖1-3-20」「根據表格」卻沒有附上。題目給的數據要夠推出答案（說幾個地點就給幾個地點的數據）。")
+                + "下面的講義內容只是參考，題目以這個觀念為準。\n")
 
     def examples_block(self) -> str:
         """【命題範例】給 AI 看出版社試卷的題目，學段考的題型、難度、問法（few-shot）。
@@ -260,7 +265,7 @@ class PromptService:
         if concise:
             parts.append("‧ 回覆長度有限：context 控制在 250 字以內，每個 explanation 控制在 60 字以內\n")
         parts.append(assign_block(self.assigned))
-        parts.append(self.focus_block())
+        parts.append(self.focus_block(chart_ok=False))
         parts.append(self.avoid_block(avoid_stems))
         parts.append(self.avoid_context_block(avoid_contexts))
         parts.append(self.examples_block())
@@ -426,6 +431,9 @@ class PromptService:
             out = {**out, "properties": {**out["properties"], "figure": FIGURE_SCHEMA}}
         if self.syllabus_on:   # 課綱考點：這題考的代碼
             out = {**out, "properties": {**out["properties"], "syllabus": {"type": "string"}}}
+        if self.focus and charts.schema(self.chart):   # 針對弱點出題：程式畫圖要的資料（必填，題目才一定有圖）
+            out = {**out, "properties": {**out["properties"], "chart": charts.schema(self.chart)},
+                   "required": list(out.get("required", [])) + ["chart"]}
         return out
 
     def get_batch_schema(self, q_type: str) -> Dict[str, Any]:

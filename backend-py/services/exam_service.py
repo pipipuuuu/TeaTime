@@ -20,7 +20,7 @@ from schemas import ExamGenerateReq, ExamUpdateReq, QuestionTypeEntry
 from services.ai_service import AIService, friendly_ai_error
 from services.errors import user_message
 from services.prompt_service import PromptService
-from services import syllabus_service as syl
+from services import charts, concept_parts, syllabus_service as syl
 from services.validation_service import (ValidationPipelineService, ValidationResult, answer_in_context, copied_from,
                                          missing_context, needs_figure, similar_stem)
 from services.prompt_catalog import READING_GROUPS
@@ -100,6 +100,32 @@ class ExamService:
             self.prompt.syllabus_on = bool(self._plan)
             logger.info("考點：%s", "、".join(p["code"] or p["focus"] for p in points))
 
+    @staticmethod
+    def _many_points_statement(opts) -> Optional[str]:
+        """「下列敘述何者正確」把好幾個地點的特徵全列進選項（你一開始抓到的：等高線判讀三題，
+        選項列了甲地山脊、乙地河谷、丙地密集、丁地稀疏），同一份練習的其他題就被洩題了"""
+        names = set()
+        for o in opts or []:
+            t = re.sub(r"^\s*[\(（]?[A-Ea-e][\)）.、．]\s*", "", str(o))
+            m = re.match(r"([甲乙丙丁戊])(地|點|處|站|城|國|河|山)?", t)
+            if m and len(t) >= 8:
+                names.add(m.group(1))
+        if len(names) >= 3:
+            return "選項把好幾個地點的特徵全列出來（「下列敘述何者正確」），會洩掉同一份練習其他題的答案"
+        return None
+
+    def _earlier_on_focus(self, req: ExamGenerateReq, db: Session) -> List[ExamEntity]:
+        """題庫裡以前針對同一個觀念出過的題目（同一位老師、同一個主題，最近 30 題）：
+        新題目不能和它們重複，子題也從上次用到的下一個接著出"""
+        if not self.teacher_id or not req.topic:
+            return []
+        try:
+            return (db.query(ExamEntity).filter(ExamEntity.teacher_id == self.teacher_id, ExamEntity.topic == req.topic)
+                    .order_by(ExamEntity.created_at.desc()).limit(30).all())
+        except Exception:
+            logger.exception("讀題庫裡以前出的同觀念題目失敗（照樣出題，只是不會和舊題比）")
+            return []
+
     _PARTS_SYSTEM = (
         "你是台灣國中{grade}{subject}的資深命題老師。學生最常錯的觀念是「{focus}」，老師要出 {total} 題練習。"
         "請把這個觀念拆成 {k} 個不同的判讀重點（學生要會做的小技能），每個重點出一題："
@@ -112,11 +138,22 @@ class ExamService:
         "required": ["focus", "form"]}}}, "required": ["parts"]}
 
     def _focus_parts(self, req: ExamGenerateReq, focus: str, total: int) -> List[dict]:
-        """把一個觀念拆成幾個不同的判讀重點（最多 6 個），每題分到一個。AI 沒拆成功就回空的（照原本只分問法）。"""
+        """每題考哪個子題。常錯觀念的子題寫在 concept_parts（程式指定，不讓 AI 自己決定），
+        從題庫裡已經有幾題往下接著輪；表裡沒有的觀念才請 AI 拆（最多 6 個），AI 沒拆成功就回空的（照原本只分問法）。"""
+        builtin = concept_parts.parts_for(focus)
+        if builtin:
+            start = len(getattr(self, "_earlier", None) or [])
+            out = concept_parts.rotate(builtin, start, max(total, 1))
+            logger.info("「%s」照內建子題出（從第 %d 個開始）：%s", focus, start % len(builtin) + 1,
+                        "；".join(x["focus"] for x in out))
+            return out
         k = max(1, min(total or 1, 6))
         system = self._PARTS_SYSTEM.format(grade=req.grade or "", subject=req.subject or "", focus=focus, total=total, k=k)
         material = (req.documentContext or "").strip()[:3000]
-        user = f"觀念：{focus}\n" + (f"\n【課本內容節錄】\n{material}\n" if material else "") + f"\n請回傳 {k} 個判讀重點。"
+        earlier = [e.stem_text[:60] for e in (getattr(self, "_earlier", None) or [])[:10] if e.stem_text]
+        user = (f"觀念：{focus}\n" + (f"\n【課本內容節錄】\n{material}\n" if material else "")
+                + ("\n【題庫裡已經出過的題目，換別的重點】\n" + "\n".join(f"- {t}" for t in earlier) + "\n" if earlier else "")
+                + f"\n請回傳 {k} 個判讀重點。")
         try:
             raw = self.ai._complete(system, user, self._PARTS_SCHEMA, max_tokens=1024, temperature=0.4, timeout=60,
                                     prefer=PREFER)
@@ -188,12 +225,19 @@ class ExamService:
             out += [t for t in (example_stem(ex), ctx) if t]
         return out
 
+    # 課本的圖號（圖1-3-20、圖 2）。附了程式畫的圖時「圖中甲地」可以，寫課本圖號不行
+    TEXTBOOK_FIG_NO = re.compile(r"(?<![地下上])圖\s*\d{1,2}(?:\s*[-－–]\s*\d{1,3}){0,2}(?![\d年月日])")
+
     # 【System 2】題目要能單獨作答：學生只看得到題幹、選項（題組再加上題材），看不到解析；考卷也不能附圖
     # （讀圖出題附了圖的題目例外：那張圖會印在題目下面）
     @staticmethod
     def _unanswerable(exam: ExamEntity, context: Optional[str] = None) -> Optional[str]:
         stem = exam.stem_text or ""
-        has_fig = isinstance(exam.content, dict) and bool(exam.content.get("figure"))
+        fig = (exam.content or {}).get("figure") if isinstance(exam.content, dict) else None
+        has_fig = bool(fig)
+        if (fig or {}).get("kind") == "chart" and ExamService.TEXTBOOK_FIG_NO.search(stem):
+            # 附的是程式畫的圖（「下圖」），題目卻寫課本的圖號（實測：「圖1-3-20中，哪些位置位在河谷？」）
+            return "題目引用課本的圖（例如圖1-3-20），但附的是程式依資料畫的圖"
         if not has_fig and needs_figure(" ".join([stem, context or ""] + [str(o) for o in exam.options_data or []])):
             return "題目要看圖（或沒附上的表）才能作答，但考卷不能附圖"
         if missing_context(stem, context or ""):
@@ -329,7 +373,8 @@ class ExamService:
                                  # 讀圖出題：哪些題目要附圖、附哪一頁的哪一塊（前端裁好圖再交回來看圖驗算）
                                  "figures": [{"id": str(e.id), "page": e.content["figure"]["page"],
                                               "box_2d": e.content["figure"]["box_2d"]}
-                                             for e in results if isinstance(e.content, dict) and e.content.get("figure")]})
+                                             for e in results if isinstance(e.content, dict)
+                                             and (e.content.get("figure") or {}).get("page") is not None]})
         except GenerationCancelled:
             # 取消＝這次出題整個不算：已經存進題庫的題目全部刪掉
             for exam in results:
@@ -394,6 +439,7 @@ class ExamService:
         science = any(w in subject for w in VERIFY_SUBJECT_WORDS)
         made_by = self.ai.last_provider
         solve_items, judge_items = [], []
+        program_bad = {}   # 程式依圖算出來答案不對（或圖上分不出答案）的題目：以程式為準
         for i, raw in enumerate(raws):
             if not raw or self._is_mock(raw):
                 continue
@@ -408,11 +454,25 @@ class ExamService:
             fig = self._clean_figure(node.get("figure"))
             if fig:   # 讀圖出題：驗算的 AI 看不到圖，把圖的文字說明附上（看圖驗算另外在畫面裁好圖之後做）
                 stem += f"（這題附圖，圖的內容：{fig['description']}）"
+            drawn = charts.render(self.prompt.chart, node.get("chart")) if (self.prompt.chart and node.get("chart")) else None
+            if drawn:   # 程式畫的圖：資料和程式算好的事實就是標準答案，答案和它不合就是錯的
+                stem += (f"\n（這題附一張程式依資料畫的{charts.CHART_NAMES[self.prompt.chart]}。圖上的資料和程式算好的事實"
+                         f"（一定正確，請以這些為準判斷答案）：\n{drawn['facts']}）")
             given = (node.get("answers") if q_type in ("fill", "multiple")
                      else node.get("model_answer") if q_type == "short" else node.get("answer"))
             if not given:
                 continue
             opts = node.get("options") or []
+            prog = charts.check_answer(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts, given) if drawn else None
+            told = (charts.tells_chart(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts) if drawn else None) \
+                or (self._many_points_statement(opts) if self.prompt.focus else None)
+            if told:
+                prog = ("bad", told)
+            if prog:   # 程式自己算答案（哪一地最陡、哪個月最多雨、年溫差…）
+                self._vlog[raw]["program_check"] = prog[1]
+                if prog[0] != "ok":
+                    program_bad[i] = prog[1]
+                    logger.warning("第 %d 題%s（題目：%s）", i + 1, prog[1], stem[:40])
             unique = (q_type in ("single", "multiple")
                       or (q_type in ("fill", "calculation") and science)
                       or (q_type == "short" and "英" in subject and re.search(r"句型改寫|改正錯誤", stem)))
@@ -428,6 +488,8 @@ class ExamService:
             self._leak_second_opinion(req, q_type, solve_items + judge_items, context, out)
         if self.prompt.focus and (solve_items or judge_items):
             self._overlap_check(req, q_type, solve_items + judge_items, context, out)
+        for i, why in program_bad.items():   # 程式算的比 AI 準：換一題（不是標「請確認答案」）
+            out[i] = why
         for items, how in ((solve_items, "獨立解題"), (judge_items, "審查答案")):
             for i, *_ in items:
                 rec = self._vlog[raws[i]]
@@ -539,7 +601,8 @@ class ExamService:
         "兩題重疊時只標後面那一題（本批的題目排在已存的題目後面）。只挑真的有問題的，沒有就 overlap 寫 false、with 和 why 寫空字串。")
 
     def _overlap_check(self, req: ExamGenerateReq, q_type: str, items, context: Optional[str], out: list) -> None:
-        saved = [e for e in (getattr(self, "_results_ref", None) or []) if e.stem_text]
+        saved = ([e for e in (getattr(self, "_earlier", None) or [])[:12] if e.stem_text]
+                 + [e for e in (getattr(self, "_results_ref", None) or []) if e.stem_text])
         if len(items) + len(saved) < 2:
             return
         def saved_line(k, e):
@@ -722,6 +785,8 @@ class ExamService:
             check.update(leak_by=rec["leak_by"], leak_note=rec.get("leak_note") or "")
         if rec and rec.get("overlap_note"):   # 針對弱點出題：Gemini 沒檢查到題目之間有沒有重複
             check["overlap_note"] = rec["overlap_note"]
+        if rec and rec.get("program_check"):   # 程式畫的圖：程式依圖算過答案
+            check["program"] = rec["program_check"]
         exam.content = {**(exam.content or {}), "ai_check": check}
 
     def verification_summary(self, req: ExamGenerateReq, results: List[ExamEntity]) -> dict:
@@ -1048,6 +1113,37 @@ class ExamService:
         c = exam.content if isinstance(exam.content, dict) else {}
         return (c.get("figure") or {}).get("id")
 
+    EARLIER = "題庫"
+
+    def _dup(self, exam: ExamEntity, results: List[ExamEntity]):
+        """重複題：和這次的題目比（回第幾題）；針對弱點出題時也和題庫裡以前出過的同觀念題目比（回 EARLIER）"""
+        k = self._duplicate_of(exam, results)
+        if k:
+            return k
+        earlier = getattr(self, "_earlier", None) or []
+        return self.EARLIER if earlier and self._duplicate_of(exam, earlier) else None
+
+    def _dup_why(self, dup) -> str:
+        return "和題庫裡以前出過的同觀念題目重複" if dup == self.EARLIER else f"和第 {dup or '前面'} 題重複"
+
+    @staticmethod
+    def _same_options(a: ExamEntity, b: ExamEntity) -> int:
+        """兩題有幾個選項幾乎一樣（只比 5 字以上的選項：「甲地」「12」這種短選項很多題都一樣，不算）。
+        線上實測：兩題「何者正確」的選項「丙地等高線密集，代表坡度陡峭」「丁地等高線稀疏，代表坡度較陡」
+        只差「較」字，題幹也只換了開頭，問的是同一件事"""
+        def norm(o):
+            return re.sub(r"[\W_]", "", re.sub(r"^\s*[\(（]?[A-Da-d][\)）.、．]\s*", "", str(o)))
+        xs = [norm(o) for o in (a.options_data or [])]
+        ys = [norm(o) for o in (b.options_data or [])]
+        xs, ys = [x for x in xs if len(x) >= 5], [y for y in ys if len(y) >= 5]
+        used, n = set(), 0
+        for x in xs:
+            for j, y in enumerate(ys):
+                if j not in used and SequenceMatcher(None, x, y).ratio() >= 0.75:
+                    used.add(j); n += 1
+                    break
+        return n
+
     @classmethod
     def _duplicate_of(cls, exam: ExamEntity, results: List[ExamEntity]) -> Optional[int]:
         fig = cls._figure_id(exam)
@@ -1069,6 +1165,10 @@ class ExamService:
                     return k + 1
                 continue
             if similar_stem(exam.stem_text, prev.stem_text):
+                return k + 1
+            # 比「選項內容是什麼」：三個選項幾乎一樣，或兩個一樣、題幹又有一半一樣，就是同一題換說法
+            same = cls._same_options(exam, prev)
+            if same >= 3 or (same >= 2 and SequenceMatcher(None, exam.stem_text, prev.stem_text).ratio() >= 0.5):
                 return k + 1
             # 正確答案的文字一樣、題幹又有一半以上一樣：換句話問同一題
             # （實測：「荷蘭東印度公司最初試圖占領哪個島嶼」和「…曾占領哪個島嶼，但被沈有容勸退」都答澎湖）。
@@ -1130,7 +1230,9 @@ class ExamService:
                                for f in self._figs.values()]
         req = self._prepare_context(req)
         self.prompt.focus = (req.focusConcept or "").strip()[:30]   # 針對弱點出題：每題都只考這個觀念
+        self.prompt.chart = concept_parts.chart_kind(self.prompt.focus)   # 氣候圖、等高線：AI 出資料、程式畫圖
         self._results_ref = results   # 這次已經存的題目（針對弱點出題時，新題目要和它們比有沒有重複、互相洩題）
+        self._earlier = self._earlier_on_focus(req, db) if self.prompt.focus else []
         self._plan_syllabus(req)
         self.prompt.style_examples = [e for e in (req.styleExamples or []) if e and e.strip()][:8]
         if req.sections and any(self._section_count(s) > 0 for s in req.sections):
@@ -1164,17 +1266,17 @@ class ExamService:
 
                     validation = self.validator.run_pipeline(ai_response, q_type)
                     exam = self._build_exam(req, ai_response, validation, q_type, type_entry.points, global_idx, total, batch_id)
-                    dup = self._duplicate_of(exam, results) or ("範例" if self._copied_example(exam) else None)
+                    dup = self._dup(exam, results) or ("範例" if self._copied_example(exam) else None)
                     if dup:
                         # 重出一題換掉；還是重複就不存，告訴老師少了幾題
-                        logger.warning("第 %d 題和第 %d 題重複，重出一次", global_idx, dup)
+                        logger.warning("第 %d 題%s，重出一次", global_idx, self._dup_why(dup))
                         again = self._fallback_single(req, q_type, batch_start, 1, global_idx)[0]
                         if not self._is_mock(again):
                             exam = self._build_exam(req, again, self.validator.run_pipeline(again, q_type),
                                                     q_type, type_entry.points, global_idx, total, batch_id)
-                            dup = self._duplicate_of(exam, results) or ("範例" if self._copied_example(exam) else None)
+                            dup = self._dup(exam, results) or ("範例" if self._copied_example(exam) else None)
                         if dup or self._is_mock(again):
-                            why = "和出版社的範例題太像（只能參考風格）" if dup == "範例" else f"和第 {dup or '前面'} 題重複"
+                            why = "和出版社的範例題太像（只能參考風格）" if dup == "範例" else self._dup_why(dup)
                             skipped.append({"order": global_idx, "stem": exam.stem_text, "reason": f"{why}，重出一次還是一樣，沒有存"})
                             callback(global_idx, total)
                             continue
@@ -1233,15 +1335,19 @@ class ExamService:
         """逐題出題。avoid_stems：已經出過的題幹（補重複題用）；context：題組的共用題材（換掉題組裡的一個小題用）；
         reading：讀文章的題組（答案可以是文章裡的細節）。"""
         system_prompt = self.prompt.build_system_prompt(req.subject or "", req.grade or "", q_type)
-        schema = self.prompt.get_response_schema(q_type)
-        results = []
-        for i in range(count):
-            user_prompt = self.prompt.build_user_prompt(
+        chart, self.prompt.chart = self.prompt.chart, ("" if context else self.prompt.chart)   # 題組的小題不附圖
+        try:
+            schema = self.prompt.get_response_schema(q_type)
+            prompts = [self.prompt.build_user_prompt(
                 req.subject or "", req.grade or "", req.topic or "",
                 batch_start + i, req.documentContext, q_type,
                 req.difficultyLevel, req.bloomTarget, sub_type, avoid_stems,
                 group_context=context, reading=reading,
-            )
+            ) for i in range(count)]
+        finally:
+            self.prompt.chart = chart
+        results = []
+        for i, user_prompt in enumerate(prompts):
             raw = self.ai.generate_question(
                 system_prompt, user_prompt,
                 req.subject or "", req.topic or "", global_start + i, q_type, schema,
@@ -1288,7 +1394,7 @@ class ExamService:
                                     q_type, points, o, total, batch_id)
             exam.content = {**(exam.content or {}), **extra, **({"_sub_type": sub_type} if sub_type else {})}
             self._drop_repeated_context(exam, context)
-            dup = self._duplicate_of(exam, results)
+            dup = self._dup(exam, results)
             alike = None if dup else self._overlap_of(exam, results)
             bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
                    or self._answer_given(exam, q_type, leak_ctx) or self._bad_format(exam, q_type) or wrong)
@@ -1299,7 +1405,7 @@ class ExamService:
             # 洩題只重出一次：題材本身把答案寫了，同一段題材一直重出也很難好（還有下面的補題再試）
             while (dup or bad or alike) and tries < (1 if (bad or "").startswith(self.LEAK_MARK) else DUP_RETRIES):
                 tries += 1
-                why = f"和第 {dup} 題重複" if dup else bad or f"選項和第 {alike} 題用的是同幾句課文"
+                why = self._dup_why(dup) if dup else bad or f"選項和第 {alike} 題用的是同幾句課文"
                 logger.warning("第 %d 題%s，第 %d 次重出", o, why, tries)
                 avoid = [r.stem_text for r in results if r.stem_text] + ([exam.stem_text] if exam.stem_text else [])
                 if alike:
@@ -1317,14 +1423,14 @@ class ExamService:
                                         q_type, points, o, total, batch_id)
                 exam.content = {**(exam.content or {}), **extra, **({"_sub_type": sub_type} if sub_type else {})}
                 self._drop_repeated_context(exam, context)
-                dup = self._duplicate_of(exam, results)
+                dup = self._dup(exam, results)
                 alike = None if dup else self._overlap_of(exam, results)
                 bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
                        or self._answer_given(exam, q_type, leak_ctx) or self._bad_format(exam, q_type)
                        or self._verify(req, q_type, [again], context, leak_check=leak_check)[0])
             self._attach_check(exam, raw_now)
             if dup or (bad and not bad.startswith(VERIFY_MARKS)):
-                why = f"和第 {dup} 題重複" if dup else bad
+                why = self._dup_why(dup) if dup else bad
                 if not quiet:
                     skipped.append({"order": o, "stem": exam.stem_text, "dup": bool(dup), "reason": f"{why}，沒有存"})
                 return False
@@ -1342,7 +1448,7 @@ class ExamService:
         def keep_doubt(o):
             """補題也換不掉的題目：還是存進題庫（題數不能少），標記請老師確認答案"""
             exam, bad = doubt.pop(o)
-            if self._duplicate_of(exam, results):
+            if self._dup(exam, results):
                 skipped.append({"order": o, "stem": exam.stem_text, "dup": True, "reason": "沒有存"})
                 return
             exam.is_valid = False
@@ -1670,6 +1776,14 @@ class ExamService:
                 node["figure"] = fig
             else:
                 node.pop("figure", None)
+            chart = node.pop("chart", None)
+            if chart is not None and self.prompt.chart:
+                # AI 出資料、程式畫圖：畫不出來（資料不合理）就不附圖，題目寫了「下圖」會被當成缺圖擋下來重出
+                drawn = charts.render(self.prompt.chart, chart)
+                if drawn:
+                    node["figure"] = drawn
+                else:
+                    logger.warning("第 %d 題的%s資料不合理，畫不出來", batch_order, charts.CHART_NAMES.get(self.prompt.chart, "圖"))
             exam.content = node
 
         except Exception as e:

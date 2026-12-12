@@ -176,6 +176,10 @@ export default function WeakPractice({ practice }) {
                                                 <button onClick={() => setDetail(e)}
                                                         className="w-full text-left rounded border border-[#E8E6E1] bg-white px-2.5 py-1.5 hover:border-[#8299A8]">
                                                     <span className="block text-[#5D5963] text-xs leading-relaxed line-clamp-3 whitespace-pre-line">{i + 1}. {e.stemText}</span>
+                                                    {e.content?.figure?.image && (
+                                                        // 程式依資料畫的氣候圖、等高線圖（點開看大圖）
+                                                        <img src={e.content.figure.image} alt="題目附圖" className="mt-1 max-h-32 rounded border border-[#E8E6E1]" />
+                                                    )}
                                                     <span className="block text-[11px] text-[#8299A8] mt-0.5">
                                                         答案 {e.answerText || '—'}
                                                         {c && <span className={`ml-2 ${c[1]}`}>{c[0]}</span>}

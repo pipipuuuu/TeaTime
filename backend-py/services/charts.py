@@ -1,0 +1,709 @@
+# ======================================================================
+# 檔案：backend-py/services/charts.py
+# 這是什麼：AI 出資料、程式畫圖。針對弱點出題的「氣候圖判讀」「等高線判讀」：
+#   AI 在題目的 chart 欄位寫數字（各月氣溫雨量／山在哪、多高、地點在哪），程式照數字畫成 SVG，
+#   存在題目的 content.figure（和讀圖出題的附圖同一個欄位，題目詳細、編輯、匯出排版都會印出來）。
+#   好處：圖上的數字一定和題目一致；程式也會自己算出年溫差、最多雨月份、各地點海拔、坡度、山脊山谷、
+#   河流流向，交給驗算的 AI 當標準答案對（多一道驗算）。
+#   資料不合理（月份不是 12 個、地點超出地圖、等高線太少）就畫不出來，題目寫了「下圖」卻沒附圖會被擋下重出。
+# ======================================================================
+import base64
+import math
+from typing import Dict, List, Optional, Tuple
+
+NUM = {"type": "number"}
+STR = {"type": "string"}
+
+CHART_SCHEMAS = {
+    "climate": {"type": "object", "properties": {
+        "stations": {"type": "array", "items": {"type": "object", "properties": {
+            "name": STR, "temps": {"type": "array", "items": NUM}, "rains": {"type": "array", "items": NUM}},
+            "required": ["name", "temps", "rains"]}}},
+        "required": ["stations"]},
+    "contour": {"type": "object", "properties": {
+        "interval": NUM, "base": NUM,
+        "features": {"type": "array", "items": {"type": "object", "properties": {
+            "kind": STR, "x": NUM, "y": NUM, "height": NUM, "radius": NUM, "stretch": NUM, "angle": NUM},
+            "required": ["kind", "x", "y", "height", "radius"]}},
+        "points": {"type": "array", "items": {"type": "object", "properties": {"name": STR, "x": NUM, "y": NUM},
+                                              "required": ["name", "x", "y"]}},
+        "river": {"type": "array", "items": {"type": "object", "properties": {"x": NUM, "y": NUM}, "required": ["x", "y"]}}},
+        "required": ["interval", "features", "points"]},
+}
+
+CHART_NAMES = {"climate": "氣候圖", "contour": "等高線地形圖"}
+
+CHART_RULES = {
+    "climate": (
+        "chart 欄位寫氣候圖的資料：stations 寫 1 個測站（比較兩地的題目寫 2 個），每個測站寫 name（地名或「甲地」）、"
+        "temps（1～12 月的月均溫，12 個數字，°C）、rains（1～12 月的月雨量，12 個數字，mm）。"
+        "數字要合理（例如臺北冬天約 16°C、夏天約 30°C；冬雨型的地方冬天雨多）。"
+        "問「哪個月最多雨」「哪一站年溫差較大」這類題目，答案要明顯（第一名和第二名差很多）。"),
+    "contour": (
+        "chart 欄位寫等高線地形圖的資料：座標都是 0～100（x 向東變大、y 向北變大），"
+        "interval 是等高距（公尺，例如 50 或 100），base 是地圖上最低處的海拔；"
+        "features 是山或窪地，每個寫 kind（「山」或「窪地」）、x、y、height（比周圍高或低幾公尺）、"
+        "radius（範圍，10～45）、stretch（1 是圓的；2～3 是長條形，用來做山脊或山谷）、angle（長條的方向，0 是東西向、90 是南北向）；"
+        "points 寫題目要用的地點（name 用甲、乙、丙、丁，座標在 5～95 之間）；"
+        "有河流的題目才寫 river（河流經過的點，3～8 個，沿著山谷畫）。"
+        "等高線要有 4～15 條（最高處減 base 除以 interval）。"
+        "地點要放在差很多的地方（問坡度就一個放在等高線很密的山坡、一個放在很疏的地方；問地形就放在明顯的山頂、山脊或山谷上；"
+        "問高度差就把地點放在等高線上）。題幹不要寫地點的海拔或等高線長什麼樣子"
+        "（例如「甲地海拔 800 公尺」「V 字尖端指向北方」），這些要學生自己從圖上讀。"),
+}
+
+
+def schema(kind: str) -> Optional[dict]:
+    return CHART_SCHEMAS.get(kind)
+
+
+def rule(kind: str) -> str:
+    """出題提示詞：這份練習的題目要附程式畫的圖"""
+    if kind not in CHART_RULES:
+        return ""
+    name = CHART_NAMES[kind]
+    return (f"\n【這份練習每一題都附一張{name}】程式會照你寫在 chart 欄位的數字畫{name}，印在題目下面。"
+            + CHART_RULES[kind]
+            + f"題幹寫「下圖是…的{name}」，讓學生自己讀圖：不要在題幹或選項把圖上的數字全部列出來，"
+            "也不要寫成文字表格；答案、解析要和 chart 的數字一致（程式會照數字算出答案再驗算一次）。\n")
+
+
+def render(kind: str, data) -> Optional[dict]:
+    """照資料畫圖。回 {image: data URL, w, h, kind: "chart", chart_kind, chart: 清乾淨的資料, facts: 程式算的事實}；
+    資料不合理回 None（題目寫了「下圖」卻沒附圖，會被當成要看圖的題目擋下來重出）"""
+    try:
+        if kind == "climate":
+            clean = _clean_climate(data)
+            if not clean:
+                return None
+            svg, w, h = _climate_svg(clean)
+            facts = climate_facts(clean)
+        elif kind == "contour":
+            clean = _clean_contour(data)
+            if not clean:
+                return None
+            svg, w, h = _contour_svg(clean)
+            facts = contour_facts(clean)
+        else:
+            return None
+    except Exception:
+        return None
+    url = "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+    return {"image": url, "w": w, "h": h, "kind": "chart", "chart_kind": kind, "chart": clean, "facts": facts,
+            "description": f"程式依資料畫的{CHART_NAMES[kind]}"}
+
+
+def _num(v, lo, hi) -> Optional[float]:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if lo <= f <= hi and not math.isnan(f) else None
+
+
+# ── 氣候圖 ──────────────────────────────────────────────────────────────
+def _clean_climate(data) -> Optional[dict]:
+    st = (data or {}).get("stations") if isinstance(data, dict) else None
+    if not isinstance(st, list) or not 1 <= len(st) <= 2:
+        return None
+    out = []
+    for s in st:
+        if not isinstance(s, dict):
+            return None
+        temps = [_num(t, -40, 45) for t in (s.get("temps") or [])]
+        rains = [_num(r, 0, 2500) for r in (s.get("rains") or [])]
+        if len(temps) != 12 or len(rains) != 12 or None in temps or None in rains:
+            return None
+        name = str(s.get("name") or "").strip()[:10] or f"測站{len(out) + 1}"
+        out.append({"name": name, "temps": [round(t, 1) for t in temps], "rains": [round(r) for r in rains]})
+    return {"stations": out}
+
+
+def climate_facts(c: dict) -> str:
+    lines = []
+    for s in c["stations"]:
+        t, r = s["temps"], s["rains"]
+        hot, cold = max(range(12), key=lambda i: t[i]), min(range(12), key=lambda i: t[i])
+        wet, dry = max(range(12), key=lambda i: r[i]), min(range(12), key=lambda i: r[i])
+        total = sum(r)
+        summer = sum(r[4:10])   # 5～10 月
+        lines.append(
+            f"{s['name']}：月均溫 " + "、".join(f"{i + 1}月{t[i]:g}" for i in range(12)) + "（°C）；"
+            f"月雨量 " + "、".join(f"{i + 1}月{r[i]:g}" for i in range(12)) + "（mm）。"
+            f"程式算的：最暖 {hot + 1} 月 {t[hot]:g}°C、最冷 {cold + 1} 月 {t[cold]:g}°C、年溫差 {t[hot] - t[cold]:.1f}°C、"
+            f"年均溫 {sum(t) / 12:.1f}°C；年雨量 {total:g} mm、最多雨 {wet + 1} 月 {r[wet]:g} mm、最少雨 {dry + 1} 月 {r[dry]:g} mm、"
+            f"5～10 月的雨量占全年 {summer / total * 100 if total else 0:.0f}%。")
+    if len(c["stations"]) == 2:
+        a, b = c["stations"]
+        ra = max(a["temps"]) - min(a["temps"])
+        rb = max(b["temps"]) - min(b["temps"])
+        lines.append(f"比較：年溫差較大的是{a['name'] if ra > rb else b['name']}；"
+                     f"年雨量較多的是{a['name'] if sum(a['rains']) > sum(b['rains']) else b['name']}；"
+                     f"冬季（12～2 月）雨量 {a['name']} {a['rains'][11] + a['rains'][0] + a['rains'][1]:g} mm、"
+                     f"{b['name']} {b['rains'][11] + b['rains'][0] + b['rains'][1]:g} mm。")
+    return "\n".join(lines)
+
+
+def _nice(v: float, step: float, up: bool) -> float:
+    return (math.ceil(v / step) if up else math.floor(v / step)) * step
+
+
+def _climate_svg(c: dict) -> Tuple[str, int, int]:
+    W1, H = 340, 260
+    n = len(c["stations"])
+    W = W1 * n
+    allt = [t for s in c["stations"] for t in s["temps"]]
+    allr = [r for s in c["stations"] for r in s["rains"]]
+    # 刻度：氣溫每格 5 或 10 度，雨量每格取整數（左右兩邊格數一樣，格線才對得齊）
+    tmin, tmax = min(_nice(min(allt), 5, False), 0), max(_nice(max(allt), 5, True), 10)
+    tstep = 5 if tmax - tmin <= 40 else 10
+    tmax = tmin + math.ceil((tmax - tmin) / tstep) * tstep
+    ticks = int((tmax - tmin) / tstep)
+    rstep = next((v for v in (10, 20, 25, 50, 100, 150, 200, 250, 300, 400, 500, 1000) if v * ticks >= max(allr)), 1000)
+    rmax = rstep * ticks
+    parts = [f"<svg xmlns='http://www.w3.org/2000/svg' width='{W}' height='{H}' viewBox='0 0 {W} {H}' "
+             "font-family='Noto Sans TC, Microsoft JhengHei, PingFang TC, sans-serif'>",
+             f"<rect width='{W}' height='{H}' fill='white'/>"]
+    for k, s in enumerate(c["stations"]):
+        ox = k * W1
+        L, R, T, B = ox + 46, ox + W1 - 46, 34, H - 34
+        def ty(t):
+            return B - (t - tmin) / (tmax - tmin) * (B - T)
+        def ry(r):
+            return B - r / rmax * (B - T)
+        cw = (R - L) / 12
+        parts.append(f"<text x='{(L + R) / 2:.0f}' y='18' font-size='14' text-anchor='middle' font-weight='bold'>{_esc(s['name'])}</text>")
+        # 格線與座標軸
+        for i in range(ticks + 1):
+            y = B - i * (B - T) / ticks
+            parts.append(f"<line x1='{L}' y1='{y:.1f}' x2='{R}' y2='{y:.1f}' stroke='#ddd'/>")
+            parts.append(f"<text x='{L - 5}' y='{y + 4:.1f}' font-size='10' text-anchor='end' fill='#c0392b'>{tmin + i * tstep:g}</text>")
+            parts.append(f"<text x='{R + 5}' y='{y + 4:.1f}' font-size='10' fill='#2471a3'>{rstep * i:g}</text>")
+        parts.append(f"<text x='{L - 5}' y='{T - 10}' font-size='10' text-anchor='end' fill='#c0392b'>°C</text>")
+        parts.append(f"<text x='{R + 5}' y='{T - 10}' font-size='10' fill='#2471a3'>mm</text>")
+        # 雨量長條
+        for i, r in enumerate(s["rains"]):
+            x = L + i * cw + cw * 0.15
+            parts.append(f"<rect x='{x:.1f}' y='{ry(r):.1f}' width='{cw * 0.7:.1f}' height='{B - ry(r):.1f}' fill='#7fb3d5'/>")
+            parts.append(f"<text x='{L + (i + 0.5) * cw:.1f}' y='{B + 14}' font-size='10' text-anchor='middle'>{i + 1}</text>")
+        parts.append(f"<text x='{(L + R) / 2:.0f}' y='{H - 4}' font-size='10' text-anchor='middle'>月</text>")
+        # 氣溫折線
+        pts = " ".join(f"{L + (i + 0.5) * cw:.1f},{ty(t):.1f}" for i, t in enumerate(s["temps"]))
+        parts.append(f"<polyline points='{pts}' fill='none' stroke='#c0392b' stroke-width='2'/>")
+        for i, t in enumerate(s["temps"]):
+            parts.append(f"<circle cx='{L + (i + 0.5) * cw:.1f}' cy='{ty(t):.1f}' r='2.5' fill='#c0392b'/>")
+        parts.append(f"<rect x='{L}' y='{T}' width='{R - L}' height='{B - T}' fill='none' stroke='#555'/>")
+    parts.append("</svg>")
+    return "".join(parts), W, H
+
+
+# ── 等高線地形圖 ────────────────────────────────────────────────────────
+def _clean_contour(data) -> Optional[dict]:
+    if not isinstance(data, dict):
+        return None
+    interval = _num(data.get("interval"), 5, 1000)
+    base = _num(data.get("base", 0) or 0, -500, 5000)
+    if interval is None or base is None:
+        return None
+    feats = []
+    for f in (data.get("features") or [])[:8]:
+        if not isinstance(f, dict):
+            continue
+        x, y = _num(f.get("x"), -20, 120), _num(f.get("y"), -20, 120)
+        h, r = _num(f.get("height"), 1, 6000), _num(f.get("radius"), 4, 80)
+        if None in (x, y, h, r):
+            continue
+        sign = -1 if "窪" in str(f.get("kind") or "") or "谷" in str(f.get("kind") or "") else 1
+        feats.append({"kind": "窪地" if sign < 0 else "山", "x": x, "y": y, "height": h, "radius": r,
+                      "stretch": _num(f.get("stretch", 1) or 1, 1, 5) or 1, "angle": _num(f.get("angle", 0) or 0, -360, 360) or 0})
+    pts, seen = [], set()
+    for p in (data.get("points") or [])[:6]:
+        if not isinstance(p, dict):
+            continue
+        name = str(p.get("name") or "").strip()[:3]
+        x, y = _num(p.get("x"), 3, 97), _num(p.get("y"), 3, 97)
+        if not name or name in seen or x is None or y is None:
+            return None   # 地點在地圖外面：題目會讀不到
+        seen.add(name)
+        pts.append({"name": name, "x": x, "y": y})
+    river = []
+    for p in (data.get("river") or [])[:12]:
+        x, y = _num((p or {}).get("x"), 0, 100), _num((p or {}).get("y"), 0, 100)
+        if x is not None and y is not None:
+            river.append({"x": x, "y": y})
+    if not feats or not pts:
+        return None
+    c = {"interval": interval, "base": base, "features": feats, "points": pts, "river": river if len(river) >= 2 else []}
+    z = _grid(c)
+    zs = [v for row in z for v in row]
+    levels = _levels(c, min(zs), max(zs))
+    if not 3 <= len(levels) <= 25:
+        return None   # 等高線太少看不出地形、太多擠成一團
+    return c
+
+
+GN = 81   # 取樣格點：0～100 分成 80 格
+
+
+def elevation(c: dict, x: float, y: float) -> float:
+    z = c["base"]
+    for f in c["features"]:
+        a = math.radians(f["angle"])
+        dx, dy = x - f["x"], y - f["y"]
+        u = dx * math.cos(a) + dy * math.sin(a)    # 長條方向
+        v = -dx * math.sin(a) + dy * math.cos(a)
+        sg = f["radius"] / 2
+        e = math.exp(-((u / (sg * f["stretch"])) ** 2 + (v / sg) ** 2) / 2)
+        z += (f["height"] if f["kind"] == "山" else -f["height"]) * e
+    return z
+
+
+def _grid(c: dict) -> List[List[float]]:
+    step = 100 / (GN - 1)
+    return [[elevation(c, i * step, j * step) for i in range(GN)] for j in range(GN)]
+
+
+def _levels(c: dict, lo: float, hi: float) -> List[float]:
+    iv = c["interval"]
+    first = math.floor(lo / iv) * iv + iv
+    out, v = [], first
+    while v < hi and len(out) < 40:
+        out.append(round(v, 6))
+        v += iv
+    return out
+
+
+def _segments(z, level) -> List[Tuple[Tuple[float, float], Tuple[float, float]]]:
+    """marching squares：一條等高線在每一格裡的線段（座標是 0～100 的地圖座標）"""
+    step = 100 / (GN - 1)
+    segs = []
+    for j in range(GN - 1):
+        for i in range(GN - 1):
+            a, b, cc, d = z[j][i], z[j][i + 1], z[j + 1][i + 1], z[j + 1][i]   # (i,j)(i+1,j)(i+1,j+1)(i,j+1)
+            idx = (a > level) | ((b > level) << 1) | ((cc > level) << 2) | ((d > level) << 3)
+            if idx in (0, 15):
+                continue
+            def lerp(v1, v2):
+                return 0.5 if v1 == v2 else (level - v1) / (v2 - v1)
+            x0, y0 = i * step, j * step
+            e = {0: (x0 + lerp(a, b) * step, y0), 1: (x0 + step, y0 + lerp(b, cc) * step),
+                 2: (x0 + lerp(d, cc) * step, y0 + step), 3: (x0, y0 + lerp(a, d) * step)}
+            table = {1: [(3, 0)], 2: [(0, 1)], 3: [(3, 1)], 4: [(1, 2)], 6: [(0, 2)], 7: [(3, 2)], 8: [(2, 3)],
+                     9: [(0, 2)], 11: [(1, 2)], 12: [(1, 3)], 13: [(0, 1)], 14: [(3, 0)]}
+            if idx in (5, 10):   # 鞍部：看格子中心決定怎麼連
+                center = (a + b + cc + d) / 4 > level
+                pairs = ([(3, 0), (1, 2)] if (idx == 5) != center else [(3, 2), (0, 1)])
+            else:
+                pairs = table[idx]
+            for p, q in pairs:
+                segs.append((e[p], e[q]))
+    return segs
+
+
+def _chain(segs) -> List[List[Tuple[float, float]]]:
+    """把小線段接成一條條折線（檔案小、標高度的位置也好找）"""
+    def key(p):
+        return (round(p[0], 3), round(p[1], 3))
+    ends: Dict[tuple, List[int]] = {}
+    for k, (p, q) in enumerate(segs):
+        ends.setdefault(key(p), []).append(k)
+        ends.setdefault(key(q), []).append(k)
+    used = [False] * len(segs)
+    lines = []
+    for k in range(len(segs)):
+        if used[k]:
+            continue
+        used[k] = True
+        line = [segs[k][0], segs[k][1]]
+        for forward in (True, False):
+            while True:
+                tip = line[-1] if forward else line[0]
+                nxt = next((m for m in ends.get(key(tip), []) if not used[m]), None)
+                if nxt is None:
+                    break
+                used[nxt] = True
+                p, q = segs[nxt]
+                other = q if key(p) == key(tip) else p
+                if forward:
+                    line.append(other)
+                else:
+                    line.insert(0, other)
+        lines.append(line)
+    return lines
+
+
+def _contour_svg(c: dict) -> Tuple[str, int, int]:
+    S, M = 4, 20   # 1 單位 = 4px，四周留白 20px
+    W = H = 100 * S + 2 * M
+    def px(x, y):   # 地圖座標（y 向北）→ 畫面座標
+        return M + x * S, M + (100 - y) * S
+    z = _grid(c)
+    zs = [v for row in z for v in row]
+    parts = [f"<svg xmlns='http://www.w3.org/2000/svg' width='{W}' height='{H + 22}' viewBox='0 0 {W} {H + 22}' "
+             "font-family='Noto Sans TC, Microsoft JhengHei, PingFang TC, sans-serif'>",
+             f"<rect width='{W}' height='{H + 22}' fill='white'/>",
+             f"<rect x='{M}' y='{M}' width='{100 * S}' height='{100 * S}' fill='none' stroke='#555'/>"]
+    labels = []
+    for lv in _levels(c, min(zs), max(zs)):
+        for line in _chain(_segments(z, lv)):
+            if len(line) < 3:
+                continue
+            d = "M" + "L".join(f"{px(x, y)[0]:.1f} {px(x, y)[1]:.1f}" for x, y in line)
+            parts.append(f"<path d='{d}' fill='none' stroke='#8d6e63' stroke-width='1.2'/>")
+            if len(line) >= 12:
+                # 標高度的位置：離甲乙丙丁最遠的地方（不要蓋住地點的字）
+                spot = max(line[2:-2:3] or line, key=lambda q: min(
+                    [math.hypot(q[0] - p["x"], q[1] - p["y"]) for p in c["points"]] + [12]))
+                labels.append((len(line), lv, spot))
+    # 每個高度標一次（標在最長那一條的中間）
+    done = set()
+    for _, lv, (x, y) in sorted(labels, reverse=True):
+        if lv in done:
+            continue
+        done.add(lv)
+        X, Y = px(x, y)
+        parts.append(f"<text x='{X:.1f}' y='{Y + 3.5:.1f}' font-size='10' text-anchor='middle' fill='#5d4037' "
+                     f"stroke='white' stroke-width='3' paint-order='stroke'>{lv:g}</text>")
+    if c["river"]:
+        pts = " ".join(f"{px(p['x'], p['y'])[0]:.1f},{px(p['x'], p['y'])[1]:.1f}" for p in c["river"])
+        parts.append(f"<polyline points='{pts}' fill='none' stroke='#2e86c1' stroke-width='2.2'/>")
+    for p in c["points"]:
+        X, Y = px(p["x"], p["y"])
+        parts.append(f"<circle cx='{X:.1f}' cy='{Y:.1f}' r='3.5' fill='#111'/>")
+        parts.append(f"<text x='{X + 6:.1f}' y='{Y - 5:.1f}' font-size='14' font-weight='bold' stroke='white' "
+                     f"stroke-width='3' paint-order='stroke'>{_esc(p['name'])}</text>")
+    # 指北、等高距
+    parts.append(f"<text x='{W - M - 4}' y='{M + 16}' font-size='12' text-anchor='end'>N↑</text>")
+    parts.append(f"<text x='{M}' y='{H + 12}' font-size='12'>等高距 {c['interval']:g} 公尺（單位：公尺）</text>")
+    parts.append("</svg>")
+    return "".join(parts), W, H + 22
+
+
+_DIRS = ["東", "東北", "北", "西北", "西", "西南", "南", "東南"]
+
+
+def _compass(dx: float, dy: float) -> str:
+    ang = math.degrees(math.atan2(dy, dx)) % 360
+    return _DIRS[int((ang + 22.5) // 45) % 8]
+
+
+def _landform(c: dict, x: float, y: float) -> Tuple[str, float]:
+    """程式判斷一個地點的地形和坡度（每單位距離升降幾公尺）"""
+    h = 1.5
+    z0 = elevation(c, x, y)
+    gx = (elevation(c, x + h, y) - elevation(c, x - h, y)) / (2 * h)
+    gy = (elevation(c, x, y + h) - elevation(c, x, y - h)) / (2 * h)
+    g = math.hypot(gx, gy)
+    iv = c["interval"]
+    for up, name in ((1, "山頂（在最內圈的封閉等高線裡，四周都比較低）"), (-1, "窪地（在最內圈的封閉等高線裡，四周都比較高）")):
+        top = _climb(c, x, y, up)
+        if top and math.floor(top / iv) == math.floor(z0 / iv) and abs(top - z0) < iv:
+            return name, g
+    if g < c["interval"] / 100:
+        return "平坦", g
+    ux, uy = -gy / g, gx / g   # 沿著等高線的方向
+    d = 4
+    side = (elevation(c, x + d * ux, y + d * uy) + elevation(c, x - d * ux, y - d * uy)) / 2 - z0
+    if side < -0.3 * g * d:
+        return "山脊（等高線向低處凸出）", g
+    if side > 0.3 * g * d:
+        return "山谷（等高線向高處凸出）", g
+    return "山坡", g
+
+
+def _climb(c: dict, x: float, y: float, up: int) -> Optional[float]:
+    """從這一點往高處（up=1）或低處（up=-1）走到山頂／谷底，走 12 單位內到得了就回那裡的海拔"""
+    z = elevation(c, x, y)
+    walked = 0.0
+    while walked < 12:
+        best = None
+        for k in range(16):
+            t = k * math.pi / 8
+            nx, ny = x + 0.5 * math.cos(t), y + 0.5 * math.sin(t)
+            nz = elevation(c, nx, ny)
+            if (nz - z) * up > 1e-6 and (best is None or (nz - best[2]) * up > 0):
+                best = (nx, ny, nz)
+        if best is None:
+            return z   # 到頂（底）了
+        x, y, z = best
+        walked += 0.5
+    return None
+
+
+def contour_facts(c: dict) -> str:
+    iv = c["interval"]
+    lines, info = [], []
+    for p in c["points"]:
+        z = elevation(c, p["x"], p["y"])
+        form, g = _landform(c, p["x"], p["y"])
+        lo = math.floor(z / iv) * iv
+        near = min((lo, lo + iv), key=lambda v: abs(v - z))
+        where = (f"在 {near:g} 公尺等高線上" if abs(near - z) < iv * 0.12
+                 else f"介於 {lo:g}～{lo + iv:g} 公尺的等高線之間（圖上只讀得出這個範圍）")
+        info.append((p["name"], z, g))
+        lines.append(f"{p['name']}（x={p['x']:g}, y={p['y']:g}）：海拔約 {z:.0f} 公尺，{where}；地形：{form}")
+    if len(info) >= 2:
+        order = sorted(info, key=lambda t: -t[2])
+        lines.append("坡度由陡到緩（附近等高線由密到疏）：" + "＞".join(n for n, _, _ in order))
+        lines.append("海拔由高到低：" + "＞".join(n for n, _, _ in sorted(info, key=lambda t: -t[1])))
+        pairs = []
+        for i in range(len(info)):
+            for j in range(i + 1, len(info)):
+                a, b = info[i], info[j]
+                pa = next(p for p in c["points"] if p["name"] == a[0])
+                pb = next(p for p in c["points"] if p["name"] == b[0])
+                dist = math.hypot(pa["x"] - pb["x"], pa["y"] - pb["y"])
+                pairs.append(f"{a[0]}→{b[0]} 高度差約 {abs(a[1] - b[1]):.0f} 公尺、圖上距離 {dist:.0f}")
+        lines.append("；".join(pairs))
+    if c["river"]:
+        s, e = c["river"][0], c["river"][-1]
+        zs, ze = elevation(c, s["x"], s["y"]), elevation(c, e["x"], e["y"])
+        hi, lo = (s, e) if zs > ze else (e, s)
+        lines.append(f"河流：一端（x={s['x']:g}, y={s['y']:g}）海拔約 {zs:.0f} 公尺，另一端（x={e['x']:g}, y={e['y']:g}）約 {ze:.0f} 公尺，"
+                     f"所以河水大致往{_compass(lo['x'] - hi['x'], lo['y'] - hi['y'])}流（由高處流向低處）")
+    lines.append(f"地圖上方是北方，等高距 {iv:g} 公尺")
+    return "\n".join(lines)
+
+
+def _esc(t: str) -> str:
+    return str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&#39;")
+
+
+# ── 程式自己算答案（多一道驗算）────────────────────────────────────────────
+# 題目是「哪一地最陡」「哪個月最多雨」「年溫差多少」這種圖上算得出來的，程式照資料算一次，和題目給的答案對；
+# 對不上就是錯題（重出），兩個地點差不多（分不出答案）也重出。算不出來的題型回 None，交給驗算的 AI。
+import re as _re
+
+_LETTERS = "ABCDE"
+
+
+def _opt(o) -> str:
+    return _re.sub(r"^\s*[\(（]?[A-Ea-e][\)）.、．]\s*", "", str(o)).strip().rstrip("。")
+
+
+def _given_index(answer, n: int) -> Optional[int]:
+    m = _re.search(r"[A-E]", str(answer or "").upper())
+    i = _LETTERS.index(m.group(0)) if m else -1
+    return i if 0 <= i < n else None
+
+
+_OTHER_OPT = r"(一樣|相同|差不多|無法判斷|不能判斷|無法比較|都一樣|以上皆非|都不是).*|.*(一樣|相同)$"
+
+
+def _pick(names: List[str], opts: List[str]) -> Optional[List[Optional[int]]]:
+    """選項是不是地名（「甲」「甲地」「甲點」）：回每個選項對到第幾個地名；
+    「兩地相同」「無法判斷」這種選項對到 None。至少要有兩個地名選項，其他選項不是地名就回 None（這題程式算不了）"""
+    strip = lambda t: _re.sub(r"(測站|地|點|處|站)$", "", _re.sub(r"\s*[（(][^）)]*[）)]\s*$", "", t.strip()))
+    keys = [strip(n) for n in names]
+    out = []
+    for o in opts:
+        t = strip(o)
+        if t and t in keys:
+            out.append(keys.index(t))
+        elif _re.fullmatch(_OTHER_OPT, o):
+            out.append(None)
+        else:
+            return None
+    return out if sum(1 for x in out if x is not None) >= 2 else None
+
+
+def check_answer(kind: str, chart: dict, stem: str, options, answer) -> Optional[Tuple[str, str]]:
+    """回 ("ok", 說明)、("wrong", 原因)、("unclear", 原因) 或 None（這題程式算不了）"""
+    try:
+        if kind == "contour":
+            c = _clean_contour(chart)
+            return _check_contour(c, stem, [_opt(o) for o in options or []], answer) if c else None
+        if kind == "climate":
+            c = _clean_climate(chart)
+            return _check_climate(c, stem, [_opt(o) for o in options or []], answer) if c else None
+    except Exception:
+        return None
+    return None
+
+
+def _verdict(want: int, opts: List[str], answer, what: str) -> Tuple[str, str]:
+    got = _given_index(answer, len(opts))
+    if got == want:
+        return "ok", f"程式依圖算過：{what}是 {_LETTERS[want]}（{opts[want]}），和答案一樣"
+    return "wrong", (f"程式依圖算出{what}是 {_LETTERS[want]}（{opts[want]}），"
+                     f"和題目給的答案 {_LETTERS[got] if got is not None else answer} 不一樣")
+
+
+def _best(vals: List[Optional[float]], opts: List[str], answer, high: bool, what: str, close: float):
+    """vals 和選項對齊；None 是「兩地相同」「無法判斷」這種選項（不參加比較，答它就是錯的）"""
+    order = sorted((i for i in range(len(vals)) if vals[i] is not None), key=lambda i: -vals[i] if high else vals[i])
+    if len(order) >= 2 and abs(vals[order[0]] - vals[order[1]]) < close:
+        return "unclear", f"圖上{opts[order[0]]}和{opts[order[1]]}差不多，分不出{what}（要把地點放在差很多的地方）"
+    return _verdict(order[0], opts, answer, what)
+
+
+def _check_contour(c: dict, stem: str, opts: List[str], answer):
+    names = [p["name"] for p in c["points"]]
+    diff = _check_height_diff(c, names, stem, opts, answer)
+    if diff:
+        return diff
+    idx = _pick(names, opts) if opts else None
+    if idx is not None:
+        pts = [c["points"][i] if i is not None else None for i in idx]
+        steep = [_landform(c, p["x"], p["y"])[1] if p else None for p in pts]
+        high = [elevation(c, p["x"], p["y"]) if p else None for p in pts]
+        asks = [(k, w) for k, w in (
+            ("steep", _re.search(r"最陡|較陡|坡度最大|坡度較大|最費力|最難爬", stem)),
+            ("gentle", _re.search(r"最緩|較緩|最平緩|較平緩|坡度最小|坡度較小|最省力|較省力|最平坦|最容易", stem)),
+            ("high", _re.search(r"海拔最高|地勢最高|最高的|海拔較高|地勢較高", stem)),
+            ("low", _re.search(r"海拔最低|地勢最低|最低的|海拔較低|地勢較低", stem))) if w]
+        if len(asks) != 1:
+            return None
+        k = asks[0][0]
+        if k in ("steep", "gentle"):
+            close = max(v for v in steep if v is not None) * 0.15
+            return _best(steep, opts, answer, k == "steep", "坡度最陡的地點" if k == "steep" else "坡度最緩的地點", close)
+        return _best(high, opts, answer, k == "high", "海拔最高的地點" if k == "high" else "海拔最低的地點", c["interval"] / 2)
+    forms = {"山頂": "山頂", "山峰": "山頂", "山脊": "山脊", "稜線": "山脊", "山谷": "山谷", "河谷": "山谷", "窪地": "窪地", "盆地": "窪地"}
+    mapped = [next((v for k, v in forms.items() if k in o), None) for o in opts]
+    named = [n for n in names if _re.search(f"{n}(地|點|處)", stem)]
+    if opts and all(mapped) and len(set(mapped)) == len(mapped) and len(named) == 1:
+        p = c["points"][names.index(named[0])]
+        form = _landform(c, p["x"], p["y"])[0][:2]
+        if form not in mapped:
+            return "unclear", f"程式判斷{named[0]}地是{form}，選項裡沒有（地點要放在明顯的山頂、山脊或山谷上）"
+        return _verdict(mapped.index(form), opts, answer, f"{named[0]}地的地形")
+    if c["river"] and _re.search(r"流向|往.{0,5}流|流去|流動", stem) and opts and all(
+            _re.fullmatch(r"(向|往|朝)?(東北|東南|西北|西南|東|西|南|北)(方|方向|邊)?(流)?", o) for o in opts):
+        s, e = c["river"][0], c["river"][-1]
+        hi, lo = (s, e) if elevation(c, s["x"], s["y"]) > elevation(c, e["x"], e["y"]) else (e, s)
+        d = _compass(lo["x"] - hi["x"], lo["y"] - hi["y"])
+        dirs = [_re.sub(r"^(向|往|朝)|(方|方向|邊|流)+$", "", o) for o in opts]
+        if d not in dirs:
+            return "unclear", f"程式算出河水往{d}流，選項裡沒有"
+        return _verdict(dirs.index(d), opts, answer, "河水流向")
+    return None
+
+
+def _check_height_diff(c: dict, names: List[str], stem: str, opts: List[str], answer):
+    """「甲、乙兩地的高度差（相對高度）是多少」：兩個地點都要在等高線上，圖上才讀得出確切的高度差"""
+    if not _re.search(r"高度差|相對高度|高差|相差.{0,4}公尺|高出.{0,4}公尺", stem) or not opts:
+        return None
+    vals = [_re.fullmatch(r"(?:約\s*)?(\d+(?:\.\d+)?)\s*(公尺|m|M)?", o.replace(",", "")) for o in opts]
+    named = [n for n in names if _re.search(f"{n}(地|點|處|、|和|與|兩)", stem)]
+    if not all(vals) or len(named) != 2:
+        return None
+    iv = c["interval"]
+    zs = []
+    for n in named:
+        p = c["points"][names.index(n)]
+        z = elevation(c, p["x"], p["y"])
+        near = round(z / iv) * iv
+        if abs(near - z) > iv * 0.12:
+            return "unclear", f"{n}地不在等高線上，圖上讀不出確切的海拔，高度差算不出來（地點要放在等高線上）"
+        zs.append(near)
+    want = abs(zs[0] - zs[1])
+    nums = [float(m.group(1)) for m in vals]
+    best = min(range(len(nums)), key=lambda i: abs(nums[i] - want))
+    if abs(nums[best] - want) > iv / 2:
+        return "wrong", f"程式依圖算出{named[0]}、{named[1]}兩地高度差是 {want:g} 公尺，選項裡沒有"
+    return _verdict(best, opts, answer, f"{named[0]}、{named[1]}兩地的高度差")
+
+
+def _months(opts: List[str]) -> Optional[List[int]]:
+    out = []
+    for o in opts:
+        m = _re.fullmatch(r"(\d{1,2})\s*月(份)?", o)
+        if not m or not 1 <= int(m.group(1)) <= 12:
+            return None
+        out.append(int(m.group(1)) - 1)
+    return out
+
+
+def _check_climate(c: dict, stem: str, opts: List[str], answer):
+    st = c["stations"]
+    if not opts:
+        return None
+    if len(st) == 1 and _re.search(r"最(暖|熱).{0,8}最冷|最冷.{0,8}最(暖|熱)", stem):
+        # 「最暖月和最冷月分別是」：選項是「7月和1月」
+        pairs = [_re.fullmatch(r"(\d{1,2})\s*月\s*(?:和|與|、|，|及)\s*(\d{1,2})\s*月", o) for o in opts]
+        if all(pairs):
+            t = st[0]["temps"]
+            hot = max(range(12), key=lambda i: t[i])
+            cold = min(range(12), key=lambda i: t[i])
+            if sorted(t)[-1] - sorted(t)[-2] < 0.5 or sorted(t)[1] - sorted(t)[0] < 0.5:
+                return "unclear", "圖上最暖（或最冷）的月份有兩個差不多，分不出答案"
+            hot_first = _re.search(r"最(暖|熱)", stem).start() < _re.search(r"最冷", stem).start()
+            want = (hot + 1, cold + 1) if hot_first else (cold + 1, hot + 1)
+            got = [(int(m.group(1)), int(m.group(2))) for m in pairs]
+            if want not in got:
+                return "wrong", f"程式依圖算出是 {want[0]} 月和 {want[1]} 月，選項裡沒有"
+            return _verdict(got.index(want), opts, answer, "最暖月和最冷月")
+        return None
+    months = _months(opts)
+    if months is not None and len(st) == 1:
+        t, r = st[0]["temps"], st[0]["rains"]
+        for pat, vals, high, what in ((r"最多雨|雨量最多|降雨最多|雨量最高", r, True, "雨量最多的月份"),
+                                      (r"最少雨|雨量最少|降雨最少|雨量最低", r, False, "雨量最少的月份"),
+                                      (r"最暖|最熱|氣溫最高|均溫最高", t, True, "氣溫最高的月份"),
+                                      (r"最冷|氣溫最低|均溫最低", t, False, "氣溫最低的月份")):
+            if _re.search(pat, stem):
+                return _best([vals[m] for m in months], opts, answer, high, what, 0.5 if vals is t else 5)
+        return None
+    if _re.search(r"年溫差", stem) and len(st) == 1:
+        nums = [_re.fullmatch(r"(?:約\s*)?(-?\d+(?:\.\d+)?)\s*(°C|℃|度)?", o) for o in opts]
+        if all(nums):
+            want = max(st[0]["temps"]) - min(st[0]["temps"])
+            vals = [float(m.group(1)) for m in nums]
+            best = min(range(len(vals)), key=lambda i: abs(vals[i] - want))
+            if abs(vals[best] - want) > 0.6:
+                return "unclear", f"程式算出年溫差 {want:.1f}°C，選項裡沒有"
+            return _verdict(best, opts, answer, "年溫差")
+        return None
+    names = [s["name"] for s in st]
+    idx = _pick(names, opts) if len(st) == 2 else None
+    if idx is not None and len([i for i in idx if i is not None]) == len({i for i in idx if i is not None}):
+        ss = [st[i] if i is not None else None for i in idx]
+        mean = lambda s: sum(s["temps"]) / 12
+        for pat, f, high, what, close in (
+                (r"(緯度|海拔).{0,6}(較高|最高)|年均溫.{0,4}(較低|最低)|氣溫.{0,4}(較低|最低)|較冷",
+                 mean, False, "年均溫較低（緯度或海拔較高）的測站", 1),
+                (r"(緯度|海拔).{0,6}(較低|最低)|年均溫.{0,4}(較高|最高)|氣溫.{0,4}(較高|最高)|較暖|較熱",
+                 mean, True, "年均溫較高（緯度或海拔較低）的測站", 1),
+                (r"年溫差.{0,4}(較大|最大|大)", lambda s: max(s["temps"]) - min(s["temps"]), True, "年溫差較大的測站", 1),
+                (r"年溫差.{0,4}(較小|最小|小)", lambda s: max(s["temps"]) - min(s["temps"]), False, "年溫差較小的測站", 1),
+                (r"(年雨量|年降雨量|全年雨量).{0,4}(較多|最多|多)", lambda s: sum(s["rains"]), True, "年雨量較多的測站", 100),
+                (r"(年雨量|年降雨量|全年雨量).{0,4}(較少|最少|少)", lambda s: sum(s["rains"]), False, "年雨量較少的測站", 100),
+                (r"冬(季|天).{0,6}(雨量|降雨|雨).{0,4}(較多|最多|多)|冬雨",
+                 lambda s: s["rains"][11] + s["rains"][0] + s["rains"][1], True, "冬季雨量較多的測站", 30)):
+            if _re.search(pat, stem):
+                return _best([f(s) if s else None for s in ss], opts, answer, high, what, close)
+    return None
+
+
+# 題目把圖上要讀的東西直接寫出來（本機實測：「乙地位於等高線分布極為密集的山坡」「甲地海拔為 250 公尺」、
+# 選項「甲地（等高線最為密集）」），學生不用讀圖就答得出來
+_TELLS = {
+    "contour": r"(密集|稀疏|尖端|凸出|山脊|山谷|河谷|山頂|窪地|陡坡|緩坡|海拔\s*\d+)",
+    "climate": r"((最暖|最熱|最冷|最多雨|最少雨|雨量最多|雨量最少)的?(月|月份)?(為|是|在)\s*\d+\s*月|(年溫差|年雨量|年均溫)(為|是|約|達)\s*\d+)",
+}
+# 地名後面接「位於、在、為、的、（」這種描述它的詞，才算在描述那個地點（「從甲地走到山頂」的山頂是目的地，不算）
+_LINK = r"(位於|位在|處於|在|為|是|的|附近|一帶|[（(]|海拔(為|是|約)?)"
+
+
+def tells_chart(kind: str, chart, stem: str, options) -> Optional[str]:
+    """題幹或選項在地名（測站名）後面直接寫了圖上要讀的特徵：回原因，沒有回 None"""
+    pat = _TELLS.get(kind)
+    if not pat or not isinstance(chart, dict):
+        return None
+    if kind == "contour":
+        names = [str(p.get("name") or "") for p in chart.get("points") or [] if isinstance(p, dict)]
+    else:
+        names = [str(s.get("name") or "") for s in chart.get("stations") or [] if isinstance(s, dict)]
+    names = [_re.escape(_re.sub(r"(地|測站|站)$", "", n)) for n in names if n]
+    if not names:
+        return None
+    if kind == "contour":
+        near = _re.compile(f"({'|'.join(names)})(地|點|處)?(?:{_LINK}[^，。；？?]{{0,12}}?{pat}|的?海拔(為|是|約)?\\s*\\d+)")
+    else:
+        near = _re.compile(f"({'|'.join(names)})(地|測站|站)?[^，。；？?]{{0,6}}?{pat}")
+    for text in [stem or ""] + [str(o) for o in options or []]:
+        m = near.search(text)
+        if m:
+            return f"題目直接寫出圖上要讀的東西（「{m.group(0)[:24]}」），學生不用讀圖就答得出來"
+    return None
