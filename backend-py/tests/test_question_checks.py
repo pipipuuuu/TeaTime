@@ -9,7 +9,12 @@ import unittest
 from fractions import Fraction
 
 from mcp_servers.questions import arithmetic_value, check_question, fix_question, mark_duplicates, number_value
-from services.validation_service import missing_context, needs_figure
+import json
+
+from models import ExamEntity
+from schemas import ExamGenerateReq
+from services.exam_service import ExamService
+from services.validation_service import answer_in_context, missing_context, needs_figure
 
 
 def failed(result):
@@ -220,6 +225,70 @@ class Answerable(unittest.TestCase):
     def test_text_table_counts_as_attached(self):
         # 自然、社會的題組提示詞要求用文字表格（｜分欄）附數據：題目自己附了表，寫「下表」不算缺資料
         self.assertFalse(needs_figure("下表為加熱時間與溫度：\n時間(分)｜0｜2｜4\n溫度(°C)｜20｜35｜50\n何時溫度最高？"))
+
+
+class GroupLeak(unittest.TestCase):
+    """題組的答案不能直接寫在題材裡（實測：社會題組把課本重點寫成題材，小題再照著問，學生照抄就答得出來）"""
+    CTX = ("十七世紀初，荷蘭聯合東印度公司為拓展貿易曾占領澎湖，但被明朝將領沈有容勸退。"
+           "荷蘭人轉往臺灣南部發展，建立熱蘭遮城作為統治中心。西元1642年，荷蘭人驅逐西班牙人，進占臺灣北部。")
+    SOURCE = "《臺灣外記》載：「崇禎年間，紅毛番築城於大員，名曰熱蘭遮，設官收稅，漢人與番人皆往貿易。」"
+
+    def test_answers_copied_from_context_are_caught(self):
+        for stem, ans in [("荷蘭聯合東印度公司最初試圖占領哪個島嶼？", "澎湖"),
+                          ("荷蘭人在臺灣南部建立的統治中心稱為什麼？", "熱蘭遮城"),
+                          ("哪一年荷蘭人驅逐西班牙人，進占臺灣北部？", "1642年"),
+                          ("荷蘭人在臺灣南部建立 ___ 作為統治中心。", "熱蘭遮城"),
+                          ("根據題材，下列敘述何者正確？", "荷蘭人驅逐西班牙人進占臺灣北部")]:
+            self.assertTrue(answer_in_context(stem, ans, self.CTX), stem)
+
+    def test_reworded_or_spread_out_leaks_are_caught(self):
+        # 本機實測漏掉的：答案「日本和歐洲」題材寫「日本與歐洲」；題幹前半抄另一句，答案那句只對到「鹿皮」「收購」
+        ctx = ("1624年，荷蘭人在臺灣南部大員建立熱蘭遮城，作為統治中心。荷蘭人招募漢人來臺開墾，並以臺灣作為轉口貿易站，"
+               "將中國的生絲、瓷器轉賣到日本與歐洲。同時，荷蘭人也向原住民收購鹿皮出口到日本。")
+        for stem, ans in [("荷蘭人在臺灣的轉口貿易中，中國的生絲和瓷器主要是轉賣到哪兩個地區？", "日本和歐洲"),
+                          ("荷蘭人在臺灣進行轉口貿易的主要商品中，鹿皮是從哪裡收購的？", "原住民"),
+                          ("荷蘭人在臺灣的轉口貿易中，鹿皮是主要出口到哪個地區？", "日本")]:
+            self.assertTrue(answer_in_context(stem, ans, ctx), stem)
+
+    def test_inference_questions_pass(self):
+        for stem, ans in [("資料中築城的「紅毛番」是指哪一國人？", "荷蘭"),
+                          ("資料中「設官收稅」反映當時統治者的哪一項目的？", "經濟利益"),
+                          ("文中「大員」最可能是現今哪一個地方？", "臺南安平")]:
+            self.assertFalse(answer_in_context(stem, ans, self.SOURCE), stem)
+
+    def test_numbers_and_english_are_not_checked(self):
+        self.assertFalse(answer_in_context("小明一共要付多少元？", "500", "小明買了500元的書"))
+        self.assertFalse(answer_in_context("What did Tom buy?", "an umbrella", "Tom bought an umbrella."))
+
+    def test_data_table_reading_passes(self):
+        self.assertFalse(answer_in_context("第5分鐘時的溫度是多少？", "35°C", "時間(分)｜溫度(°C)\n0｜20\n5｜35"))
+
+    def test_reworded_leak_from_checker_blocks_the_question(self):
+        # 換句話說的洩題程式抓不到，要靠驗算的 AI 判斷：判斷洩題就回傳 LEAK_MARK 開頭的原因（存題時會擋下來重出）
+        svc = ExamService()
+        asked = {}
+        def fake_checker(system, user, props, required, n):
+            asked.update(system=system, props=props)
+            svc._checked_by = "cloudflare"
+            return [{"work": "", "answer": "B", "issue": "", "leak": True, "leak_quote": "荷蘭人對漢人徵收人頭稅"}]
+        svc._ask_checker = fake_checker
+        raw = json.dumps({"stem": "荷蘭人在臺灣對漢人的政策主要是什麼？", "answer": "B",
+                          "options": ["A. 傳教", "B. 徵收人頭稅並招募來臺開墾", "C. 驅逐", "D. 通婚"]}, ensure_ascii=False)
+        req = ExamGenerateReq(subject="社會", grade="國一")
+        out = svc._verify(req, "single", [raw], "荷蘭人對漢人徵收人頭稅，並招募漢人來臺開墾。", leak_check=True)
+        self.assertTrue(out[0].startswith(ExamService.LEAK_MARK), out[0])
+        self.assertIn("leak", asked["props"])
+        svc._verify(req, "single", [raw], "荷蘭人對漢人徵收人頭稅。")   # 閱讀類題組不問洩題
+        self.assertNotIn("leak", asked["props"])
+
+    def test_same_answer_reworded_is_duplicate(self):
+        def q(stem):
+            return ExamEntity(stem_text=stem, options_data=["A. 臺灣", "B. 澎湖", "C. 金門", "D. 馬尼拉"], answer_text="B")
+        first = q("荷蘭聯合東印度公司最初試圖占領哪個島嶼？")
+        again = q("荷蘭聯合東印度公司為拓展貿易曾占領哪個島嶼，但被明朝將領沈有容勸退？")
+        other = q("明朝將領沈有容曾勸退荷蘭人離開哪裡？")
+        self.assertEqual(ExamService._duplicate_of(again, [first]), 1)
+        self.assertIsNone(ExamService._duplicate_of(other, [q("十七世紀時，西班牙人在臺灣北部建立據點的原因為何？")]))
 
 
 if __name__ == "__main__":

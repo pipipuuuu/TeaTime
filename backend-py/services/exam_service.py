@@ -7,6 +7,7 @@
 import json
 import re
 import unicodedata
+from difflib import SequenceMatcher
 from fractions import Fraction
 import uuid
 import logging
@@ -20,8 +21,9 @@ from services.ai_service import AIService, friendly_ai_error
 from services.errors import user_message
 from services.prompt_service import PromptService
 from services import syllabus_service as syl
-from services.validation_service import (ValidationPipelineService, ValidationResult, copied_from, missing_context,
-                                         needs_figure, similar_stem)
+from services.validation_service import (ValidationPipelineService, ValidationResult, answer_in_context, copied_from,
+                                         missing_context, needs_figure, similar_stem)
+from services.prompt_catalog import READING_GROUPS
 from services.range_service import select_range
 from services.scan_service import ScanService
 from services.prompt_service import CONTEXT_LIMIT, example_parts, example_stem
@@ -179,14 +181,47 @@ class ExamService:
             exam.stem_text = rest
             exam.content = {**(exam.content or {}), "stem": rest}
 
-    def _bad_context(self, ctx: str) -> Optional[str]:
-        """題組的共用題材不合格的原因：要看圖、本身是題目、照抄範例。"""
+    # 洩題（題組的答案題材裡已經寫了）的原因都用 LEAK_MARK 開頭：存題時重出次數比較少（同一段題材很難換出不洩題的題目）
+    LEAK_MARK = "答案題材裡已經寫了"
+    LEAK_REASON = LEAK_MARK + "，學生照抄就答得出來（要改問需要推論、判讀的問題）"
+
+    @staticmethod
+    def _answer_texts(q_type: str, stem: str, options, answer, answers) -> List[str]:
+        """單選題、填充題的正確答案文字（選擇題是答案那個選項的內容，不是字母）。多選、計算、簡答不檢查。"""
+        if q_type == "fill":
+            return [str(a) for a in (answers or []) if a]
+        if q_type != "single" or not options or not answer:
+            return []
+        m = re.search(r"[A-D]", str(answer).upper())
+        i = "ABCD".index(m.group(0)) if m else -1
+        return [re.sub(r"^\s*[\(（]?[A-Da-d][\)）.、．]\s*", "", str(options[i]))] if 0 <= i < len(options) else []
+
+    def _leak(self, q_type: str, stem: str, options, answer, answers, context: Optional[str]) -> str:
+        """【System 2】題組小題的答案題材裡已經寫明：回傳題材裡洩漏答案的那句話，沒有回傳空字串"""
+        if not context:
+            return ""
+        for a in self._answer_texts(q_type, stem, options, answer, answers):
+            hit = answer_in_context(stem, a, context)
+            if hit:
+                return hit
+        return ""
+
+    def _answer_given(self, exam: ExamEntity, q_type: str, context: Optional[str]) -> Optional[str]:
+        if self._leak(q_type, exam.stem_text or "", exam.options_data, exam.answer_text, exam.answers_data, context):
+            return self.LEAK_REASON
+        return None
+
+    def _bad_context(self, ctx: str, earlier: Optional[List[str]] = None) -> Optional[str]:
+        """題組的共用題材不合格的原因：要看圖、本身是題目、照抄範例、和前面的題組題材幾乎一樣。"""
         if needs_figure(ctx) and not getattr(self, "_figs", None):   # 讀圖出題時題材可以提到附的圖
             return "題材要看圖（或沒附上的表），但考卷不能附圖；請改用文字把數據寫清楚，表格寫成文字表格（用「｜」分欄）"
         if re.search(r"[？?]\s*$", ctx):
             return "題材本身是一道題目；題材要寫情境、實驗或資料，問題放在小題"
         if any(similar_stem(ctx, src) or copied_from(ctx, src) for src in self._example_texts()):
             return "題材照抄了命題範例；情境、數字都要重新設計"
+        for k, prev in enumerate(earlier or []):
+            if similar_stem(ctx, prev) or copied_from(ctx, prev):
+                return f"題材和前面第 {k + 1} 組題組幾乎一樣；要換別的事件、資料或情境"
         return None
 
     # ── 公開 API ─────────────────────────────────────────────────────────────
@@ -298,13 +333,16 @@ class ExamService:
     # 【System 2】存進題庫之前先比對：和這次已經存的題目重複就不存（期中 Verification 國文 Case 2）
     # ── 【System 2】解題 Agent：另一個模型獨立解題，答案對不上就重出 ──────────────
 
-    def _verify(self, req: ExamGenerateReq, q_type: str, raws: List[str], context: Optional[str] = None) -> List[Optional[str]]:
+    def _verify(self, req: ExamGenerateReq, q_type: str, raws: List[str], context: Optional[str] = None,
+                leak_check: bool = False) -> List[Optional[str]]:
         """【System 2】另一個模型檢查一批題目，回傳和 raws 對齊的清單：有問題的是原因字串，沒問題、驗不了的是 None。
         兩種檢查方式（同一批通常只叫一次 AI）：
         ‧ 解題：答案唯一的題目（選擇題、數理的填充／計算、英文句型改寫／改正錯誤）→ 不給答案讓它自己解，答案要對得上；
           同時順便「審題」：題目有錯字文法錯、條件不足、不只一個答案、誘答選項不合理，也要挑出來。
         ‧ 判斷：答案不只一種的題目（國文／英文／社會的填充、簡答、造原問句…）→ 附上出題者的答案，
-          問它「這個答案能不能接受、題目本身有沒有問題」，不要求一字不差。"""
+          問它「這個答案能不能接受、題目本身有沒有問題」，不要求一字不差。
+        leak_check（題組，讀文章的題組除外）：同一次順便問「答案是不是題材裡已經寫了（換句話說也算）」。
+        程式只抓得到字面一樣的（answer_in_context），換句話說的洩題要靠 AI 判斷。洩題的原因字串以 LEAK_MARK 開頭。"""
         out: List[Optional[str]] = [None] * len(raws)
         subject = req.subject or ""
         science = any(w in subject for w in VERIFY_SUBJECT_WORDS)
@@ -335,10 +373,11 @@ class ExamService:
             (solve_items if unique else judge_items).append((i, stem, opts, given))
 
         self._cur_raws = raws
+        leak = bool(leak_check and context)
         if solve_items:
-            self._verify_solve(req, q_type, solve_items, context, out)
+            self._verify_solve(req, q_type, solve_items, context, out, leak)
         if judge_items:
-            self._verify_judge(req, q_type, judge_items, context, out)
+            self._verify_judge(req, q_type, judge_items, context, out, leak)
         for items, how in ((solve_items, "獨立解題"), (judge_items, "審查答案")):
             for i, *_ in items:
                 rec = self._vlog[raws[i]]
@@ -357,6 +396,24 @@ class ExamService:
                     "不只一個選項正確、某個選項明顯荒謬或和其他選項不同類、看完題目還是不知道要答什麼、"
                     "作答需要的數據或情境沒寫在題目裡（只寫在解析不算）、要看圖或表才能作答但題目沒有附），"
                     "沒有問題就寫空字串。只挑真正的錯誤，不要挑寫作風格或難易度。")
+
+    # 【System 2】題組洩題：換句話說也算（老師要求：「不可以換句話說洩題」）
+    _LEAK_RULE = ("另外請判斷每一題是不是「題材洩題」：學生不需要課本學過的知識，只要在題組題材裡找到對應的句子，"
+                  "就能選出或寫出答案——就算答案換了說法也算洩題（同義詞、順序對調、把題材的句子拆開或合併、"
+                  "例如題材寫「生絲、瓷器轉賣到日本與歐洲」答案是「日本和歐洲」；題材寫「建立熱蘭遮城作為統治中心」答案是「統治臺灣」）。"
+                  "洩題的 leak 填 true，並在 leak_quote 抄出題材裡洩題的那句話；"
+                  "要結合課本知識、或要比較、計算、推論才答得出來的，leak 填 false、leak_quote 寫空字串。")
+    _LEAK_PROPS = {"leak": {"type": "boolean"}, "leak_quote": {"type": "string"}}
+
+    def _leak_reason(self, r: dict) -> Optional[str]:
+        """驗算的 AI 判斷這題洩題：回傳原因（給老師看、也告訴重出的 AI 哪裡要改）"""
+        leak = r.get("leak")
+        if isinstance(leak, str):
+            leak = leak.strip().lower() in ("true", "是", "yes", "1")
+        if leak is not True:
+            return None
+        quote = str(r.get("leak_quote") or "").strip()
+        return f"{self.LEAK_MARK}（換句話說也算）" + (f"：「{quote[:40]}」" if quote else "")
 
     @staticmethod
     def _no_issue(t) -> bool:
@@ -442,7 +499,7 @@ class ExamService:
             lines.append(t)
         return "\n\n".join(lines)
 
-    def _verify_solve(self, req, q_type, items, context, out) -> None:
+    def _verify_solve(self, req, q_type, items, context, out, leak: bool = False) -> None:
         subject = req.subject or ""
         how = {"single": "回答正確選項的字母（A/B/C/D）",
                "multiple": "回答所有正確選項的字母，用逗號分隔（例如 A,C）",
@@ -450,47 +507,55 @@ class ExamService:
                "calculation": "回答最終答案（含單位）",
                "short": "寫出完整、正確的英文句子（照題目要求改寫或改正，其他部分不要改動）"}[q_type]
         system = (f"你是台灣{req.grade or ''}{subject}的老師，負責驗算和審查考卷。請只根據題目本身，獨立、仔細地解出每一題，"
-                  f"先在 work 寫出簡短的過程，再在 answer {how}。題目沒有附答案，不要猜出題者的意思。" + self._REVIEW_RULE)
+                  f"先在 work 寫出簡短的過程，再在 answer {how}。題目沒有附答案，不要猜出題者的意思。" + self._REVIEW_RULE
+                  + (self._LEAK_RULE if leak else ""))
         user = ((f"【題組共用題材】\n{context}\n\n" if context else "")
                 + f"請解出並審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n" + self._item_lines(items))
-        res = self._ask_checker(system, user, {"work": {"type": "string"}, "answer": {"type": "string"},
-                                               "issue": {"type": "string"}}, ["work", "answer", "issue"], len(items))
+        props = {"work": {"type": "string"}, "answer": {"type": "string"}, "issue": {"type": "string"},
+                 **(self._LEAK_PROPS if leak else {})}
+        res = self._ask_checker(system, user, props, ["work", "answer", "issue"] + (["leak"] if leak else []), len(items))
         self._record_checker(items, res)
         if res is None:
             return
-        for (i, _, _, given), r in zip(items, res):
+        for (i, stem, _, given), r in zip(items, res):
             r = r or {}
             got = str(r.get("answer") or "").strip()
-            if got and not self._same_answer(q_type, given, got):
+            if leak and self._leak_reason(r):   # 洩題最優先：這題一定要換掉
+                out[i] = self._leak_reason(r)
+            elif got and not self._same_answer(q_type, given, got):
                 shown = "；".join(map(str, given)) if isinstance(given, list) else str(given)
                 out[i] = f"AI 另外算一次得到 {got[:40]}，和題目給的答案 {shown[:40]} 不一樣"
             elif not self._no_issue(r.get("issue")):
                 out[i] = f"AI 檢查覺得：{str(r.get('issue')).strip()[:80]}"
             if out[i]:
-                logger.warning("第 %d 題%s", i + 1, out[i])
+                logger.warning("第 %d 題%s（題目：%s）", i + 1, out[i], stem[:40])
 
-    def _verify_judge(self, req, q_type, items, context, out) -> None:
+    def _verify_judge(self, req, q_type, items, context, out, leak: bool = False) -> None:
         subject = req.subject or ""
         system = (f"你是台灣{req.grade or ''}{subject}的資深老師，負責審查同事出的考卷。每題都附上出題者的答案。"
                   "請判斷：(1) 出題者的答案是否正確——這類題目的正確答案可能不只一種寫法，只要是可以接受的正確答案就算對，"
                   "不要因為和你想的寫法不同就判錯；(2) 題目本身有沒有問題。"
                   "答案錯誤或題目有問題時 ok 填 false，並在 issue 寫出原因；兩者都沒問題 ok 填 true、issue 寫空字串。"
-                  + self._REVIEW_RULE)
+                  + self._REVIEW_RULE + (self._LEAK_RULE if leak else ""))
         user = ((f"【題組共用題材】\n{context}\n\n" if context else "")
                 + f"請審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n"
                 + self._item_lines(items, with_answer=True))
-        res = self._ask_checker(system, user, {"ok": {"type": "boolean"}, "issue": {"type": "string"}},
-                                ["ok", "issue"], len(items))
+        res = self._ask_checker(system, user, {"ok": {"type": "boolean"}, "issue": {"type": "string"},
+                                               **(self._LEAK_PROPS if leak else {})},
+                                ["ok", "issue"] + (["leak"] if leak else []), len(items))
         self._record_checker(items, res)
         if res is None:
             return
-        for (i, *_), r in zip(items, res):
+        for (i, stem, *_), r in zip(items, res):
             r = r or {}
             ok = r.get("ok")
             if isinstance(ok, str):
                 ok = ok.strip().lower() not in ("false", "否", "no", "0")
             issue = r.get("issue")
-            if ok is False or (ok is not True and not self._no_issue(issue)):
+            if leak and self._leak_reason(r):
+                out[i] = self._leak_reason(r)
+                logger.warning("第 %d 題%s（題目：%s）", i + 1, out[i], stem[:40])
+            elif ok is False or (ok is not True and not self._no_issue(issue)):
                 out[i] = f"AI 檢查覺得：{str(issue or '答案不正確').strip()[:80]}"
                 logger.warning("第 %d 題%s", i + 1, out[i])
 
@@ -681,6 +746,13 @@ class ExamService:
                 continue
             if similar_stem(exam.stem_text, prev.stem_text):
                 return k + 1
+            # 正確答案的文字一樣、題幹又有一半以上一樣：換句話問同一題
+            # （實測：「荷蘭東印度公司最初試圖占領哪個島嶼」和「…曾占領哪個島嶼，但被沈有容勸退」都答澎湖）。
+            # 數字答案不算（數學常常好幾題答案剛好都是 4）
+            va = cls._answer_value(exam)
+            if (len(va) >= 2 and re.search(r"[\u3400-\u9fff]", va) and va == cls._answer_value(prev)
+                    and SequenceMatcher(None, exam.stem_text, prev.stem_text).ratio() >= 0.55):
+                return k + 1
         return None
 
     @staticmethod
@@ -820,16 +892,19 @@ class ExamService:
     def _fallback_single(
         self, req: ExamGenerateReq, q_type: str, batch_start: int, count: int, global_start: int,
         sub_type: Optional[str] = None, avoid_stems: Optional[List[str]] = None, context: Optional[str] = None,
+        reading: bool = False,
     ) -> List[str]:
-        """逐題出題。avoid_stems：已經出過的題幹（補重複題用）；context：改用這段材料出題（題組的共用題材）。"""
+        """逐題出題。avoid_stems：已經出過的題幹（補重複題用）；context：題組的共用題材（換掉題組裡的一個小題用）；
+        reading：讀文章的題組（答案可以是文章裡的細節）。"""
         system_prompt = self.prompt.build_system_prompt(req.subject or "", req.grade or "", q_type)
         schema = self.prompt.get_response_schema(q_type)
         results = []
         for i in range(count):
             user_prompt = self.prompt.build_user_prompt(
                 req.subject or "", req.grade or "", req.topic or "",
-                batch_start + i, context if context else req.documentContext, q_type,
+                batch_start + i, req.documentContext, q_type,
                 req.difficultyLevel, req.bloomTarget, sub_type, avoid_stems,
+                group_context=context, reading=reading,
             )
             raw = self.ai.generate_question(
                 system_prompt, user_prompt,
@@ -864,12 +939,15 @@ class ExamService:
         doubt: dict = {}               # 題號 → (題目, 原因)：驗算對不上、先放著等補題換掉的題目
         batch_id = uuid.uuid4()
         idx = 0
+        group_contexts: List[str] = []   # 前面幾組題組的題材：下一組要換別的內容，不要再寫同幾句課文
 
-        def save(ai_response, q_type, points, extra, sub_type=None, context=None, wrong=None, order=None, quiet=False):
+        def save(ai_response, q_type, points, extra, sub_type=None, context=None, wrong=None, order=None, quiet=False,
+                 leak_check=False):
             """存一題（不合格會重出）。order：題號（補題時用被擋下來那一題的位置）；quiet：補題時存不成就算了，不另外記一筆。
-            回傳有沒有存進題庫。"""
+            leak_check：題組小題要檢查答案是不是題材裡已經寫明（讀文章的題組不檢查）。回傳有沒有存進題庫。"""
             o = order or idx
             raw_now = ai_response
+            leak_ctx = context if leak_check else None
             exam = self._build_exam(req, ai_response, self.validator.run_pipeline(ai_response, q_type),
                                     q_type, points, o, total, batch_id)
             exam.content = {**(exam.content or {}), **extra, **({"_sub_type": sub_type} if sub_type else {})}
@@ -877,12 +955,13 @@ class ExamService:
             dup = self._duplicate_of(exam, results)
             alike = None if dup else self._overlap_of(exam, results)
             bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
-                   or self._bad_format(exam, q_type) or wrong)
+                   or self._answer_given(exam, q_type, leak_ctx) or self._bad_format(exam, q_type) or wrong)
             # 【System 2】重複題、格式不合格、不能作答（缺條件、要看圖）的題目都不存，改重出一題補上，讓題數符合老師的設定。
             # 重出時把已經出過的題幹告訴 AI；題組的小題用該組的共用題材重出，題目才會接得上題材。
             # 選項內容太像（alike）也重出，但重出還是像就照存：教材很短時本來就會考到同幾句，題數比較重要。
             tries = 0
-            while (dup or bad or alike) and tries < DUP_RETRIES:
+            # 洩題只重出一次：題材本身把答案寫了，同一段題材一直重出也很難好（還有下面的補題再試）
+            while (dup or bad or alike) and tries < (1 if (bad or "").startswith(self.LEAK_MARK) else DUP_RETRIES):
                 tries += 1
                 why = f"和第 {dup} 題重複" if dup else bad or f"選項和第 {alike} 題用的是同幾句課文"
                 logger.warning("第 %d 題%s，第 %d 次重出", o, why, tries)
@@ -893,7 +972,7 @@ class ExamService:
                 elif bad and not dup:
                     avoid.append(f"（上一題不合格：{bad[:40]}）")
                 self._assign([o])
-                again = self._fallback_single(req, q_type, o, 1, o, sub_type, avoid, context)[0]
+                again = self._fallback_single(req, q_type, o, 1, o, sub_type, avoid, context, reading=not leak_check)[0]
                 self.prompt.assigned = []
                 if self._is_mock(again):
                     break
@@ -905,7 +984,8 @@ class ExamService:
                 dup = self._duplicate_of(exam, results)
                 alike = None if dup else self._overlap_of(exam, results)
                 bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
-                       or self._bad_format(exam, q_type) or self._verify(req, q_type, [again], context)[0])
+                       or self._answer_given(exam, q_type, leak_ctx) or self._bad_format(exam, q_type)
+                       or self._verify(req, q_type, [again], context, leak_check=leak_check)[0])
             self._attach_check(exam, raw_now)
             if dup or (bad and not bad.startswith(VERIFY_MARKS)):
                 why = f"和第 {dup} 題重複" if dup else bad
@@ -962,6 +1042,7 @@ class ExamService:
 
                 if sec.kind == "group":
                     label = self.prompt.group_label(sec.groupType, sec.title)
+                    leak_check = sec.groupType not in READING_GROUPS   # 讀文章的題組本來就考文章裡的細節
                     for g, size in enumerate(self._group_sizes(sec)):
                         stop_if_exhausted()
                         size = min(size, MAX_QUESTIONS - idx)
@@ -969,16 +1050,20 @@ class ExamService:
                             return
                         self._assign([idx + 1])   # 題組：整組考同一條課綱
                         gr = self._group_with_retry(req, sec, [q_type] * size, idx + 1,
-                                                    [r.stem_text for r in results if r.stem_text])
+                                                    [r.stem_text for r in results if r.stem_text], group_contexts)
                         for _ in range(TOPUP_ROUNDS - 1):   # 【補題】整組都失敗：再出幾次，不要整組少掉
                             if gr:
                                 break
                             stop_if_exhausted()
                             gr = self._group_with_retry(req, sec, [q_type] * size, idx + 1,
-                                                        [r.stem_text for r in results if r.stem_text])
+                                                        [r.stem_text for r in results if r.stem_text], group_contexts)
                         self.prompt.assigned = []
+                        if gr:
+                            group_contexts.append(gr[0])
                         group_syl = self._syl_extra(None, idx + 1)
-                        checks = self._verify(req, q_type, gr[1][:size], gr[0]) if gr else [None] * size
+                        # _group_with_retry 已經驗算過（含洩題）就直接用；字面洩題的那一版還沒驗過，這裡補驗
+                        checks = ((gr[2] or self._verify(req, q_type, gr[1][:size], gr[0], leak_check=leak_check))
+                                  if gr else [None] * size)
                         group_id = str(uuid.uuid4())
                         group_skip, first = len(skipped), idx + 1
                         for i in range(size):
@@ -994,7 +1079,7 @@ class ExamService:
                             save(q, q_type, sec.points, {**base, **group_syl, "group_id": group_id, "group_label": label,
                                                          "group_index": g + 1, "group_order": i + 1,
                                                          "group_size": size, "group_context": gr[0]},
-                                 context=gr[0], wrong=checks[i] if i < len(checks) else None)
+                                 context=gr[0], wrong=checks[i] if i < len(checks) else None, leak_check=leak_check)
                             callback(idx, total)
                         # 【補題】這組有小題被擋下來或答案沒把握：用同一段題材再出，接手那一題的題號
                         targets = sorted(list(skipped[group_skip:]) + [{"order": o, "stem": doubt[o][0].stem_text, "doubt": True}
@@ -1002,12 +1087,13 @@ class ExamService:
                                          key=lambda t: t["order"])
                         for sk in targets:
                             filled = False
-                            for _ in range(TOPUP_ROUNDS if gr else 0):
+                            leaky = (sk.get("reason") or "").startswith(self.LEAK_MARK)
+                            for _ in range((1 if leaky else TOPUP_ROUNDS) if gr else 0):
                                 stop_if_exhausted()
                                 avoid = [r.stem_text for r in results if r.stem_text] + [sk.get("stem") or ""]
                                 self._assign([first])
                                 again = self._fallback_single(req, q_type, sk["order"], 1, sk["order"], sec.subType,
-                                                              avoid, gr[0])[0]
+                                                              avoid, gr[0], reading=not leak_check)[0]
                                 self.prompt.assigned = []
                                 if self._is_mock(again):
                                     break
@@ -1015,8 +1101,8 @@ class ExamService:
                                 if save(again, q_type, sec.points,
                                         {**base, **group_syl, "group_id": group_id, "group_label": label, "group_index": g + 1,
                                          "group_order": pos, "group_size": size, "group_context": gr[0]},
-                                        context=gr[0], wrong=self._verify(req, q_type, [again], gr[0])[0],
-                                        order=sk["order"], quiet=True):
+                                        context=gr[0], wrong=self._verify(req, q_type, [again], gr[0], leak_check=leak_check)[0],
+                                        order=sk["order"], quiet=True, leak_check=leak_check):
                                     doubt.pop(sk["order"]) if sk.get("doubt") else skipped.remove(sk)
                                     callback(min(len(results), total), total)
                                     filled = True
@@ -1083,27 +1169,60 @@ class ExamService:
                 keep_doubt(o)
 
     def _group_with_retry(self, req: ExamGenerateReq, sec, item_types: List[str], global_start: int,
-                          avoid_stems: Optional[List[str]] = None):
-        """出一組題組：回傳 (共用題材, [小題 JSON...])，失敗回傳 None（原因放在 self._group_fail，給老師看）。
-        【System 2】題材也要檢查：要看圖、本身是一道題目、照抄命題範例的都退回重寫，並告訴 AI 哪裡不合格。"""
+                          avoid_stems: Optional[List[str]] = None, earlier_contexts: Optional[List[str]] = None):
+        """出一組題組：回傳 (共用題材, [小題 JSON...], 驗算結果或 None)，失敗回傳 None（原因放在 self._group_fail，給老師看）。
+        【System 2】題材也要檢查：要看圖、本身是一道題目、照抄命題範例、和前面的題組一樣的都退回重寫，並告訴 AI 哪裡不合格。
+        小題洩題（答案題材裡已經寫了，照抄或換句話說就答得出來）也整組重寫：字面一樣的程式先抓，
+        換句話說的請驗算的 AI 判斷（同一次順便驗答案，驗算結果一起回傳，不用再驗一次）。
+        重寫幾次都還有，就用洩題最少的那次，剩下洩題的小題存題時會擋下來、用同一段題材換一題。"""
+        # 題組和一般大題一樣，「自動」時先用 Gemini（以前題組沒有指定，線上 AI_PROVIDER=cloudflare 時題組都是 Cloudflare 出的，
+        # 題材常常就是把講義重點濃縮一遍，小題再照著問）
+        prefer = self._prefer(sec.subType)
         system_prompt = self.prompt.build_group_system_prompt(req.subject or "", req.grade or "")
         user_prompt = self.prompt.build_group_user_prompt(
             req.subject or "", req.grade or "", req.topic or "", sec.groupType, sec.subType, sec.title,
-            item_types, req.documentContext, req.bloomTarget, concise=self.ai.provider == "cloudflare",
-            avoid_stems=avoid_stems,
+            item_types, req.documentContext, req.bloomTarget, concise=(prefer or self.ai.provider) == "cloudflare",
+            avoid_stems=avoid_stems, avoid_contexts=earlier_contexts,
         )
         schema = self.prompt.get_group_schema()
-        self._group_fail, feedback = None, ""
+        check_leak = sec.groupType not in READING_GROUPS
+        self._group_fail, feedback, best = None, "", None
         for attempt in range(MAX_RETRIES + 1):
             raw = self.ai.generate_batch(system_prompt, user_prompt + feedback, req.subject or "", req.topic or "",
-                                         global_start, len(item_types), "single", schema)
+                                         global_start, len(item_types), "single", schema, prefer=prefer)
             try:
                 data = json.loads(self._extract_json(raw))
                 ctx, arr = (data.get("context") or "").strip(), data.get("questions") or []
                 if ctx and isinstance(arr, list) and len(arr) >= len(item_types):
-                    why = self._bad_context(ctx)
+                    why = self._bad_context(ctx, earlier_contexts)
                     if not why:
-                        return ctx, [json.dumps(q, ensure_ascii=False) for q in arr]
+                        items = [json.dumps(q, ensure_ascii=False) for q in arr]
+                        n_items = len(item_types)
+                        leaks = []   # (第幾小題, 題材裡洩漏答案的那句話)
+                        for n, (q, t) in enumerate(zip(arr, item_types), 1):
+                            hit = check_leak and isinstance(q, dict) and self._leak(
+                                t, q.get("stem") or "", q.get("options"), q.get("answer"), q.get("answers"), ctx)
+                            if hit:
+                                leaks.append((n, hit))
+                        # 字面上沒洩題：再請驗算的 AI 看（順便驗答案），換句話說的洩題也要抓出來
+                        checks = None
+                        if not leaks:
+                            checks = self._verify(req, item_types[0], items[:n_items], ctx, leak_check=check_leak)
+                            leaks = [(n, (c.split("「", 1)[1].rstrip("」") if "「" in c else ""))
+                                     for n, c in enumerate(checks, 1) if c and c.startswith(self.LEAK_MARK)]
+                            if not leaks:
+                                return ctx, items, checks
+                        if best is None or len(leaks) < best[0]:
+                            best = (len(leaks), (ctx, items, checks))
+                        nums = "、".join(str(n) for n, _ in leaks)
+                        quote = next((q for _, q in leaks if q), "")
+                        logger.warning("題組第 %d 次：第 %s 小題洩題（%s）", attempt + 1, nums, quote[:40])
+                        feedback = (f"\n【上一次的題組不合格，請整組重寫】第 {nums} 小題的答案題材裡已經寫了"
+                                    + (f"（題材寫「{quote[:60]}」）" if quote else "")
+                                    + "，學生照抄或換句話說就答得出來。"
+                                    "題材改用學生沒看過、要判讀的材料，不要把講義重點寫進題材；"
+                                    "小題要結合課本知識、從題材的線索推論，正確答案不能是題材裡寫了的內容，換句話說也不行。\n")
+                        continue
                     logger.warning("題組第 %d 次：%s（題材：%s）", attempt + 1, why, ctx[:60])
                     self._group_fail = f"題組題材不合格：{why}。重寫 {attempt + 1} 次還是不行，這組沒有存"
                     feedback = f"\n【上一次的題材不合格，請整組重寫】{why}。\n"
@@ -1111,6 +1230,9 @@ class ExamService:
                 logger.warning("題組第 %d 次：題材為空或小題數不足（%d/%d）", attempt + 1, len(arr), len(item_types))
             except Exception as e:
                 logger.warning("題組第 %d 次解析失敗：%s", attempt + 1, e)
+        if best:
+            logger.warning("題組重寫 %d 次還有 %d 小題的答案寫在題材裡：那幾題存題時換掉", MAX_RETRIES + 1, best[0])
+            return best[1]
         return None
 
     def _stem_of(self, raw: str) -> str:

@@ -41,6 +41,7 @@
 - `generate_exam` 回傳 `verification` 摘要；`_meta.checked_by` 是 `program+ai`（AI 有驗）或 `program`（只有程式規則）。
 - 老師畫面：出題完成頁顯示「AI 驗算：…」，有沒驗到的題目會顯示黃色警告、不自動跳走；題庫點開題目也看得到每題結果。
 - **不可以**再讓驗算失敗時悄悄跳過（以前只寫一行 log「這批先不擋」，大家都不知道沒驗到）。驗不了就標 `unchecked` 並寫原因。
+- **題組不可以洩題**（換句話說也不行）：答案不能是題材裡已經寫了的內容。字面一樣的由程式擋（`validation_service.answer_in_context`），換句話說的由驗算的 AI 判斷（`_verify(..., leak_check=True)`）；洩題就整組重寫，還是洩題的小題不存、寫明原因。讀文章的題組（國文／英文閱讀、克漏字，`READING_GROUPS`）不檢查。題組「自動」時和一般大題一樣先用 Gemini 出。
 - 改了出題或驗算的程式，至少本機出一份小考卷，確認 `verification.checked` 不是 0，再推。
 
 ## 開發習慣

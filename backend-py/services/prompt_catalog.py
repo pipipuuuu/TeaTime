@@ -33,3 +33,6 @@ GROUP_TYPES = {
     "sci_experiment_group": ("實驗／數據題組", "context 描述一個實驗（目的、器材、步驟、結果），或以文字表格呈現一組觀察數據（例如「時間(分)｜溫度(°C)」），不要使用圖片。小題考實驗設計、操縱與控制變因、數據判讀與推論。"),
     "soc_source_group": ("資料判讀題組", "context 提供一段史料、以文字表格呈現的統計資料，或地圖情境的文字描述，註明出處或標示為改寫，不要使用圖片。小題考資料判讀、因果推論與相關概念。"),
 }
+
+# 讀文章的題組：本來就會考文章裡的細節、字義，答案寫在文章裡是正常的（其他題組的答案不能直接寫在題材裡）
+READING_GROUPS = {"zh_reading_group", "zh_poem_group", "en_reading_group", "en_cloze_group", "en_guided_group"}

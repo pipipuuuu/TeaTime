@@ -7,7 +7,7 @@ from services.syllabus_service import assign_block
 import re
 from typing import Optional, Dict, Any, List
 
-from services.prompt_catalog import SUB_TYPES, GROUP_TYPES
+from services.prompt_catalog import SUB_TYPES, GROUP_TYPES, READING_GROUPS
 
 CONTEXT_LIMIT = 8000  # 給 AI 的教材上限（字）；exam_service 會先依「出題範圍」或濃縮縮到這以內
 
@@ -184,18 +184,43 @@ class PromptService:
         return ("\n【這份考卷已經出過以下題目】\n" + listed + "\n"
                 "請出考點和問法都不同的新題目，不要換句話說重複出；優先從教材裡還沒考過的段落、字詞或觀念出題。\n")
 
+    # 【System 2】題材不能把答案講完（實測：社會題組把課本重點濃縮成題材，小題再照著那幾句回問，學生照抄就答得出來）。
+    # 存題前 ExamService 會再用程式檢查一次（validation_service.answer_in_context）
+    NO_LEAK_RULE = ("【題材不能把答案講完】題材是要學生判讀、推論的材料，不是課本重點摘要："
+                    "不要把課本的結論寫進題材再照著回問（例如題材寫「荷蘭人建立熱蘭遮城作為統治中心」，"
+                    "又問「荷蘭人建立的統治中心叫什麼」，學生照抄題材就答得出來）。"
+                    "每個小題的正確答案都不能是題材裡已經寫了的內容，換句話說也不行"
+                    "（例如題材寫「對漢人徵收人頭稅」，選項寫「向漢人收人頭稅」一樣是洩題）；要讓學生結合課本學過的知識，"
+                    "從題材的線索推論、比較、判讀出答案（例如題材引一段史料「紅毛番築城於大員」，問築城的是哪一國人）。\n")
+    READING_LEAK_RULE = ("【題材不能把答案講完】細節題最多一題，而且選項要換句話說，不能和文章一字不差；"
+                         "其他小題考推論、主旨、字義、寫作手法，答案不能直接從文章抄到。\n")
+
+    @staticmethod
+    def avoid_context_block(avoid_contexts: Optional[List[str]]) -> str:
+        """這份考卷前面的題組已經用過的題材：同一個單元連出好幾組時，AI 常把同幾句課文再寫一次，小題也跟著重複"""
+        ctxs = [c.strip() for c in (avoid_contexts or []) if c and c.strip()][-5:]
+        if not ctxs:
+            return ""
+        listed = "\n".join(f"- {c[:80]}" for c in ctxs)
+        return ("\n【這份考卷前面的題組已經用過以下題材】\n" + listed + "\n"
+                "這一組要換別的事件、資料或情境，不要再寫同樣的內容，小題也不要再問前面問過的事。\n")
+
     def build_group_user_prompt(self, subject, grade, topic, group_type, sub_type, title,
                                 item_types, document_context, bloom_target, concise=False,
-                                avoid_stems: Optional[List[str]] = None) -> str:
+                                avoid_stems: Optional[List[str]] = None,
+                                avoid_contexts: Optional[List[str]] = None) -> str:
         parts = [f"請為{grade}{subject}學生出一個「{self.group_label(group_type, title)}」，主題為「{topic}」。\n"]
         if group_type in GROUP_TYPES:
             parts.append(GROUP_TYPES[group_type][1] + "\n")
         else:
             parts.append("context 撰寫一段與主題相關、適合該年級程度的共用題材（短文、對話、生活情境或資料，依題型選擇最合適的形式），"
-                         "所有小題都必須依據此題材作答，彼此考點不重複。\n")
+                         "所有小題都必須依據此題材作答，彼此考點不重複。"
+                         "題材要像段考題組，用學生沒看過、需要判讀的材料（史料引文、人物對話、日記、新聞、統計數據、實驗紀錄、生活情境），"
+                         "不要把講義內容濃縮改寫成題材。\n")
             rule = self.sub_type_instruction(sub_type)
             if rule:
                 parts.append("每個小題沿用以下出題規則，但題材改由 context 提供（小題中不要再另附短文）：\n" + rule)
+        parts.append(self.READING_LEAK_RULE if group_type in READING_GROUPS else self.NO_LEAK_RULE)
         if bloom_target:
             parts.append(f"目標認知層次：{bloom_target}\n")
         parts.append(f"\n先把共用題材寫在 context，再依序出以下 {len(item_types)} 個小題放進 questions 陣列（數量與順序必須完全一致）：\n")
@@ -213,6 +238,7 @@ class PromptService:
             parts.append("‧ 回覆長度有限：context 控制在 250 字以內，每個 explanation 控制在 60 字以內\n")
         parts.append(assign_block(self.assigned))
         parts.append(self.avoid_block(avoid_stems))
+        parts.append(self.avoid_context_block(avoid_contexts))
         parts.append(self.examples_block())
         if document_context:
             trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
@@ -264,7 +290,11 @@ class PromptService:
         bloom_target: Optional[str],
         sub_type: Optional[str] = None,
         avoid_stems: Optional[List[str]] = None,
+        group_context: Optional[str] = None,
+        reading: bool = False,
     ) -> str:
+        """group_context：題組換掉一個小題時的共用題材（學生看得到），題目要依它出、答案不能直接寫在裡面；
+        reading：讀文章的題組（國文、英文閱讀），本來就可以考文章細節"""
         diff_desc = self.DIFF_DESC.get(difficulty_level, "中等（理解與應用）")
         parts = [
             f"請為{grade}{subject}學生出第 {question_number} 道{self.resolve_label(q_type, sub_type)}，主題為「{topic}」。\n",
@@ -279,7 +309,12 @@ class PromptService:
         parts.append(self.examples_block())
         if document_context:
             trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
-            parts.append(f"\n【講義內容節錄，請依此設計題目與選項】\n{trimmed}\n")
+            head = "講義內容節錄（出題範圍：學生學過這些，要用來判讀下面的題材）" if group_context else "講義內容節錄，請依此設計題目與選項"
+            parts.append(f"\n【{head}】\n{trimmed}\n")
+        if group_context:
+            parts.append("\n【題組共用題材】考卷上這段印在題目前面，學生看得到；這一題是其中一個小題，要依這段題材出題，"
+                         "題幹不要再貼一次題材，直接針對題材發問。\n"
+                         + (self.READING_LEAK_RULE if reading else self.NO_LEAK_RULE) + group_context + "\n")
         return "".join(parts)
 
     def build_batch_user_prompt(

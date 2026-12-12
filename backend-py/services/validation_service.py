@@ -82,6 +82,42 @@ def missing_context(stem: str, context: str = "") -> bool:
     return bool(DANGLING_START.match(s) or (len(s) < 80 and PASSAGE_REF.search(s)))
 
 
+# 【System 2】題組的答案直接寫在題材裡（實測：社會題組把課本重點濃縮成題材「荷蘭人…建立熱蘭遮城作為統治中心」，
+# 小題再問「荷蘭人建立的統治中心稱為什麼？」，學生照抄題材就答得出來；驗算只看答案對不對，所以沒擋到）
+_ASK_WORDS = re.compile(r"下列|何者|哪一|哪個|哪些|哪|什麼|甚麼|為何|何|請問|根據|依據|題材|資料|文中|稱為|叫做|是|的|了|呢")
+_CJK = re.compile(r"[\u3400-\u9fff]")
+
+
+def answer_in_context(stem: str, answer: str, context: str) -> str:
+    """題組小題的正確答案是不是題材裡原本就寫明的：回傳題材裡洩漏答案的那句話（給 AI 看哪裡要改），沒有回傳空字串。
+    算洩漏的兩種：
+    ‧ 題材裡有一句話同時寫了正確答案、和題幹問的字詞（題幹的兩字詞有 4 個以上、或一半以上在那句話裡）。
+      答案是「日本和歐洲」這種好幾樣東西的，每一樣都在同一句就算（題材寫「日本與歐洲」也抓得到）
+    ‧ 正確答案是 8 字以上的一整句，和題材一字不差（「下列敘述何者正確」的正解直接抄題材）
+    答案是純數字（數學要算出來）、英文題目（閱讀測驗、克漏字）不檢查。"""
+    flat = lambda t: re.sub(r"[\W_]", "", t or "")
+    ans = flat(answer)
+    if len(ans) < 2 or re.fullmatch(r"[\d.]+", ans) or not _CJK.search(stem or ""):
+        return ""
+    sentences = [s for s in re.split(r"[。！？!?；;\n]", context or "") if s.strip()]
+    if len(ans) >= 8 and ans in flat(context):
+        return next((s.strip() for s in sentences if ans in flat(s)), ans)
+    parts = [flat(p) for p in re.split(r"[和與及跟、,，/／]", answer or "")]
+    if len(parts) < 2 or any(len(p) < 2 for p in parts):   # 「共和國」「和平」不拆
+        parts = [ans]
+    words = "".join(_CJK.findall(_ASK_WORDS.sub("", stem)))
+    grams = {words[i:i + 2] for i in range(len(words) - 1)}
+    if len(grams) < 4:
+        return ""
+    for s in sentences:
+        f = flat(s)
+        if all(p in f for p in parts):
+            hit = sum(g in f for g in grams)
+            if hit >= 4 or (hit >= 3 and hit / len(grams) >= 0.5):
+                return s.strip()
+    return ""
+
+
 def _strip_labels(text: str) -> str:
     t = _flat_stem(text)
     t = re.sub(r"[（(]\s*\d{1,2}\s*[)）]", "", t)          # (1) （2）
