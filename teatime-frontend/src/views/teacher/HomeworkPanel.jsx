@@ -20,6 +20,9 @@ import { friendlyError } from '../../errors.js';
 import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
 import { guessSubjectFromName } from '../../subjects.js';
 import HomeworkReport from './HomeworkReport.jsx';
+
+// 發布作業時「上傳教材」：目前用內建教材，先不給老師自己上傳。之後要開放改成 true
+const SHOW_HW_UPLOAD = false;
 import { sourceOf } from '../../homework/source.js';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -159,7 +162,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                     setReading(true);
                     const full = await MaterialService.getMaterialContent(draft.materialId);
                     if (!alive) return;
-                    if (!full.content?.trim()) throw new Error(full.textError || '這份教材讀不到文字（可能是掃描的圖片 PDF），請改用上傳');
+                    if (!full.content?.trim()) throw new Error(full.textError || (SHOW_HW_UPLOAD ? '這份教材讀不到文字（可能是掃描的圖片 PDF），請改用上傳' : '這份教材讀不到文字（可能是掃描的圖片 PDF），請替上課換一份教材再發布作業'));
                     setMat({ name: full.filename, text: full.content, subject: draft.subject, materialId: draft.materialId, fromClass: null, fromDraft: true });
                     return;
                 }
@@ -172,7 +175,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                 setReading(true);
                 const full = await MaterialService.getMaterialContent(last.material.id); // 雲端教材會用老師的授權從 Google 讀
                 if (!alive) return;
-                if (!full.content?.trim()) throw new Error(full.textError || '這份教材讀不到文字（可能是掃描的圖片 PDF），請改用上傳');
+                if (!full.content?.trim()) throw new Error(full.textError || (SHOW_HW_UPLOAD ? '這份教材讀不到文字（可能是掃描的圖片 PDF），請改用上傳' : '這份教材讀不到文字（可能是掃描的圖片 PDF），請替上課換一份教材再發布作業'));
                 setMat({ name: full.filename, text: full.content, subject: last.subject, materialId: last.material.id, fromClass: last });
             } catch (e) {
                 if (alive) setMatError(friendlyError(e, '讀取上課教材失敗'));
@@ -388,8 +391,12 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                 ) : (
                     <div className="space-y-2">
                         <p className="text-sm font-sans text-[#8299A8]">
-                            {source.lastClass === null ? `${student.name} 上過的課都沒有選教材，請上傳這次作業要用的教材。` : '上次上課的教材讀不到，請上傳這次作業要用的教材。'}
+                            {SHOW_HW_UPLOAD
+                                ? (source.lastClass === null ? `${student.name} 上過的課都沒有選教材，請上傳這次作業要用的教材。` : '上次上課的教材讀不到，請上傳這次作業要用的教材。')
+                                : (source.lastClass === null ? `${student.name} 上過的課都沒有選教材：請先替上課選好教材，再回來發布作業。` : '上次上課的教材讀不到：請替上課換一份教材，再回來發布作業。')}
                         </p>
+                        {/* 上傳教材：目前用內建教材，先藏起來；之後要開放，把 SHOW_HW_UPLOAD 改成 true */}
+                        {SHOW_HW_UPLOAD && <>
                         <div className="flex flex-wrap items-center gap-2">
                             <label className="text-xs font-sans text-[#8299A8]">科目
                                 <select value={subject} onChange={e => setSubject(e.target.value)} className={`${input} !w-auto ml-1 inline-block`}>
@@ -402,6 +409,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                             </label>
                         </div>
                         <p className="text-[11px] font-sans text-[#B3B0A6]">上傳的檔案只用來出這份作業，不會放進教材庫。</p>
+                        </>}
                     </div>
                 )}
                 {mat && pages && !reading && <PageRange pages={pages} sel={sel} toggle={togglePage} stale={qs.length > 0 && selKey !== madeWith.current} />}
