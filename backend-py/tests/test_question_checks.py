@@ -378,6 +378,77 @@ class AnswerRequired(unittest.TestCase):
         self.assertEqual(json.loads(items[0])["answer"], "A")
 
 
+class GeminiLeakJudge(unittest.TestCase):
+    """題組洩題的第二意見：Gemini 判斷（線上實測：題材「灌注水庫」→ 答案「增加水庫蓄水量」，Cloudflare 和程式都擋不到）"""
+    CTX = "某次強烈颱風通過後，隨即帶來豐沛的水氣灌注水庫，但也在低窪地區造成淹水。"
+    RAW = json.dumps({"stem": "從水資源管理的角度來看，此類颱風降水對臺灣最重要的正面影響為何？", "answer": "A",
+                      "options": ["A. 增加水庫蓄水量並緩解乾旱威脅", "B. 解決地層下陷", "C. 擴大海岸平原", "D. 消除寒害"]},
+                     ensure_ascii=False)
+
+    def _svc(self, judge_reply, checker_leak=False):
+        svc = ExamService()
+        def fake_checker(system, user, props, required, n):
+            svc._checked_by = "cloudflare"
+            return [{"work": "", "answer": "A", "issue": "", "also_correct": "", "leak": checker_leak,
+                     "leak_quote": "隨即帶來豐沛的水氣灌注水庫" if checker_leak else ""}]
+        svc._ask_checker = fake_checker
+        self.asked = []
+        def fake_ask(name, system, user, schema):
+            self.asked.append((name, user))
+            if judge_reply is None:
+                svc.ai.last_ask_error = "Gemini 的額度暫時用完了"
+                return None
+            return json.dumps({"results": [judge_reply]}, ensure_ascii=False)
+        svc.ai.ask_only = fake_ask
+        return svc
+
+    def _verify(self, svc, leak_check=True):
+        return svc._verify(ExamGenerateReq(subject="社會", grade="國一"), "single", [self.RAW], self.CTX, leak_check=leak_check)[0]
+
+    def test_gemini_leak_with_real_quote_blocks(self):
+        svc = self._svc({"leak": True, "quote": "隨即帶來豐沛的水氣灌注水庫", "why": "題材已寫灌注水庫"})
+        out = self._verify(svc)
+        self.assertTrue(out.startswith(ExamService.LEAK_MARK))
+        self.assertEqual(self.asked[0][0], "gemini")
+        self.assertIn("增加水庫蓄水量", self.asked[0][1])   # 給 Gemini 看的是答案的內容，不只是字母
+        self.assertEqual(svc._vlog[self.RAW]["leak_by"], "gemini")
+
+    def test_gemini_quote_not_in_passage_is_ignored(self):
+        svc = self._svc({"leak": True, "quote": "颱風帶來的雨水全部流進了水庫裡面", "why": "x"})
+        self.assertIsNone(self._verify(svc))
+
+    def test_gemini_no_leak_passes(self):
+        svc = self._svc({"leak": False, "quote": "", "why": ""})
+        self.assertIsNone(self._verify(svc))
+        e = ExamEntity(stem_text="x", options_data=[], answer_text="A", content={})
+        svc._attach_check(e, self.RAW)
+        self.assertEqual(e.content["ai_check"]["leak_by"], "gemini")
+        self.assertEqual(e.content["ai_check"]["leak_note"], "沒有洩題")
+
+    def test_gemini_unavailable_is_recorded_not_silent(self):
+        svc = self._svc(None)
+        self.assertIsNone(self._verify(svc))
+        e = ExamEntity(stem_text="x", options_data=[], answer_text="A", content={})
+        svc._attach_check(e, self.RAW)
+        self.assertIsNone(e.content["ai_check"]["leak_by"])
+        self.assertIn("額度", e.content["ai_check"]["leak_note"])
+        summary = svc.verification_summary(ExamGenerateReq(subject="社會"), [e])
+        self.assertEqual(summary["leak_unjudged"], 1)
+        self.assertIn("Gemini 沒判斷到洩題", summary["message"])
+
+    def test_only_groups_ask_gemini(self):
+        svc = self._svc({"leak": True, "quote": "隨即帶來豐沛的水氣灌注水庫", "why": "x"})
+        self.assertIsNone(self._verify(svc, leak_check=False))
+        self.assertEqual(self.asked, [])
+
+    def test_quote_and_answer_helpers(self):
+        self.assertTrue(ExamService._quote_in("隨即帶來豐沛的水氣灌注水庫。", self.CTX))
+        self.assertTrue(ExamService._quote_in("帶來豐沛水氣灌注水庫", self.CTX))
+        self.assertFalse(ExamService._quote_in("水庫", self.CTX))
+        self.assertEqual(ExamService._shown_answer("single", ["A. 寒害", "B. 水災"], "B"), "B. 水災")
+        self.assertEqual(ExamService._shown_answer("fill", [], ["12浬"]), "12浬")
+
+
 class TwoCorrect(unittest.TestCase):
     """兩個選項都對的單選題不能存（線上實測：A 熱蘭遮城、D 安平古堡是同一個地方）"""
     RAW = json.dumps({"stem": "荷蘭人在大員建立的第一個主要防禦與行政中心名稱為何？", "answer": "A",

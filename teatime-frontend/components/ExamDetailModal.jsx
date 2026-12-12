@@ -158,6 +158,14 @@ export default function ExamDetailModal({ exam, onClose, onEdit, onDelete, onExp
                                 {content.ai_check.note ? `：${content.ai_check.note}` : ''}
                             </p>
                         )}
+                        {content.ai_check && 'leak_by' in content.ai_check && (
+                            // 題組小題：Gemini 另外判斷有沒有洩題（答案題材裡已經寫了）；沒判斷到要讓老師知道
+                            <p className={`mt-1 text-xs font-sans ${content.ai_check.leak_by ? 'text-[#7E9A80]' : 'text-[#9A6B1F]'}`}>
+                                {content.ai_check.leak_by
+                                    ? `✓ 洩題檢查（${content.ai_check.leak_by}）：${content.ai_check.leak_note || '沒有洩題'}`
+                                    : `⚠ ${content.ai_check.leak_note || 'Gemini 沒有判斷到洩題'}，請老師看一下答案是不是題材裡就寫了`}
+                            </p>
+                        )}
                         {content.figure?.image && (
                             <img src={content.figure.image} alt="題目附圖"
                                  className="mt-3 max-h-72 max-w-full rounded-lg border border-[#E5E3DC]" />

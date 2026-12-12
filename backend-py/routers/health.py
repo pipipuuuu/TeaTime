@@ -181,6 +181,10 @@ def _last_exam_check() -> dict:
     if c.get("unchecked"):
         return _item("出題驗算（最近一次）", WARN, head + c["message"],
                      "多半是 AI 額度用完或驗算的 AI 回傳格式不對；看上面 Gemini、Cloudflare 兩項，和後端紀錄裡「驗算」的那幾行")
+    if c.get("leak_unjudged"):
+        return _item("出題驗算（最近一次）", WARN, head + c["message"],
+                     "題組洩題要 Gemini 判斷：看上面 Gemini 那一項（金鑰有沒有設、額度是不是用完），"
+                     "和後端紀錄裡「洩題的第二意見」那幾行")
     return _item("出題驗算（最近一次）", OK, head + c["message"])
 
 

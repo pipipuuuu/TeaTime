@@ -97,6 +97,7 @@ class AIService:
         self.last_provider: Optional[str] = None  # 最近一次真的出題的是哪一個
         self.last_solver: Optional[str] = None       # 最近一次驗算是哪一個 AI 驗的（solve）
         self.last_solve_error: Optional[str] = None  # 最近一次驗算為什麼沒驗成
+        self.last_ask_error: Optional[str] = None    # 最近一次 ask_only（例如 Gemini 判斷洩題）為什麼沒問到
         self.chosen = False   # 老師這次有沒有自己選「先用哪個 AI」
 
     def choose_first(self, name: Optional[str]) -> None:
@@ -133,13 +134,16 @@ class AIService:
         return sorted(names, key=lambda n: self._cooldown.get(n, 0) > now)  # sorted 是穩定排序，其他順序不變
 
     def _complete(self, system: str, user: str, schema: Optional[Dict], max_tokens: int,
-                  temperature: float, timeout: int, prefer: Optional[str] = None) -> Optional[str]:
-        """【第 6 週 韌性】依序試主要、備用的 AI，回傳第一個成功的文字；全部失敗回 None（原因在 last_error）。"""
+                  temperature: float, timeout: int, prefer: Optional[str] = None, only: bool = False) -> Optional[str]:
+        """【第 6 週 韌性】依序試主要、備用的 AI，回傳第一個成功的文字；全部失敗回 None（原因在 last_error）。
+        only：只用 prefer 那一個，不退回另一個（ask_only 用）。"""
         if self.exhausted():   # 全部都在額度冷卻中：不用再敲一次（Gemini 每次還要等節流間隔）
             self.last_error = self.last_error or "今天的 AI 免費額度都用完了"
             return None
         errors = []
         names = self._order(prefer)
+        if only:
+            names = [n for n in names if n == prefer]
         if self.images:   # 看圖：只有 Gemini 看得懂圖片（Cloudflare 的 Llama 只吃文字）
             names = [n for n in names if n == "gemini"] or (["gemini"] if self._has("gemini") else [])
             if not names:
@@ -434,6 +438,31 @@ class AIService:
         except Exception as e:
             logger.warning("驗算失敗：%s", e)
             self.last_solve_error = f"驗算出錯（{type(e).__name__}）"
+            return None
+        finally:
+            self.last_provider, self.last_error = made_by, err
+
+    def ask_only(self, name: str, system_prompt: str, user_prompt: str, schema: Dict) -> Optional[str]:
+        """【System 2 第二意見】只問指定的 AI，不退回另一個。
+        題組洩題要 Gemini 判斷：Cloudflare 的 Llama 連正常的判讀題也說洩題，分不出來。
+        沒設定、額度冷卻中、沒回應都回 None，原因在 last_ask_error。不影響出題的 last_provider / last_error。"""
+        made_by, err = self.last_provider, self.last_error
+        self.last_ask_error = None
+        try:
+            if not self._has(name):
+                self.last_ask_error = f"後端沒有設定 {name}" + ("（GEMINI_API_KEY）" if name == "gemini" else "")
+                return None
+            if self._cooldown.get(name, 0) > time.time():
+                self.last_ask_error = f"{name} 的額度暫時用完了"
+                return None
+            out = self._complete(system_prompt, user_prompt, schema, max_tokens=2048, temperature=0.1,
+                                 timeout=120, prefer=name, only=True)
+            if not out:
+                self.last_ask_error = friendly_ai_error(self.last_error) if self.last_error else f"{name} 沒有回應"
+            return out
+        except Exception as e:
+            logger.warning("%s 判斷失敗：%s", name, e)
+            self.last_ask_error = f"{name} 判斷出錯（{type(e).__name__}）"
             return None
         finally:
             self.last_provider, self.last_error = made_by, err

@@ -378,6 +378,8 @@ class ExamService:
             self._verify_solve(req, q_type, solve_items, context, out, leak)
         if judge_items:
             self._verify_judge(req, q_type, judge_items, context, out, leak)
+        if leak and (solve_items or judge_items):
+            self._leak_second_opinion(req, q_type, solve_items + judge_items, context, out)
         for items, how in ((solve_items, "獨立解題"), (judge_items, "審查答案")):
             for i, *_ in items:
                 rec = self._vlog[raws[i]]
@@ -416,6 +418,86 @@ class ExamService:
                  "只有學生真的可以主張也對才寫，不要因為選項和題目有關就寫。")
     _TWO_WORDS = re.compile(r"不只一個|不止一個|兩個(選項|答案)|多個(選項|答案)|(也|都)(是)?(正確|對)")
     _FILLER = re.compile(r"[的之和與及並在是了為於等各其也而或跟]")
+
+    # 【System 2】題組洩題的第二意見：請 Gemini 再判斷一次。
+    # 線上實測：驗算的 Cloudflare（Llama）連正常的判讀題也每次說洩題，只好要求「答案的字詞題材裡真的有」才算，
+    # 結果用詞完全不同的換句話說（題材「灌注水庫」→ 答案「增加水庫蓄水量」）擋不到。Gemini 分得出來，
+    # 它說洩題、而且引用的句子真的在題材（或題目）裡，就算洩題。Gemini 沒判斷到（沒設定、額度用完）就照原本的檢查，
+    # 題目上和健康檢查頁都看得到「沒判斷到」和原因。
+    LEAK_JUDGE = "gemini"
+    _LEAK_JUDGE_RULE = (
+        "請逐題判斷是不是「洩題」：學生不需要課本學過的知識，只要讀題材或題目本身就找得到答案——"
+        "答案的內容題材或題目裡已經寫了，就算換了說法也算洩題。\n"
+        "算洩題的例子：\n"
+        "1. 題材寫「沿海向外12浬範圍內的領域屬於領海」，問領海範圍，答案「12浬」。\n"
+        "2. 題材寫「颱風帶來豐沛的水氣灌注水庫」，答案「增加水庫蓄水量」（換句話說也算）。\n"
+        "3. 題材寫「丙測站因地處高海拔，全年氣溫偏低」，問氣溫偏低的原因，答案「地勢愈高氣溫愈低」（題材已經寫出原因）。\n"
+        "4. 題目寫「這些離島與本島同屬我國領土」，答案「屬於國家主權管轄的領土」（題目自己講出答案）。\n"
+        "不算洩題的例子：\n"
+        "1. 題材只寫現象，答案是要用課本知識才知道的名稱或原因：題材寫「氣溫驟降、養殖的虱目魚大量凍死」，答案「寒害」；"
+        "題材寫「某大型遠東貿易組織在大員建立據點」，答案「荷蘭東印度公司」；"
+        "題材寫「丁測站海拔 2,400 公尺、年均溫 11℃，同緯度平地 23℃」，問原因答「海拔較高」（要知道氣溫隨高度遞減）。\n"
+        "2. 要讀懂數據、比較、計算才得到的結論：題材給各月雨量（85% 集中在 5～9 月），問這是哪一種降水特色，答案「夏雨冬乾」。\n"
+        "只挑真的洩題的，拿不準就寫 false。leak 為 true 時，quote 照抄題材或題目裡洩題的那句話，why 用一句話說明；"
+        "不是洩題，quote 和 why 都寫空字串。")
+
+    def _leak_second_opinion(self, req: ExamGenerateReq, q_type: str, items, context: str, out: list) -> None:
+        """題組小題請 Gemini 判斷洩題（第二意見）。洩題的寫進 out（洩題最優先）；判斷結果記在 _vlog（題目的 ai_check 看得到）。"""
+        system = (f"你是台灣{req.grade or ''}{req.subject or ''}的資深命題老師，負責審查題組小題有沒有洩題。"
+                  + self._LEAK_JUDGE_RULE)
+        shown = [(i, stem, opts, self._shown_answer(q_type, opts, given)) for i, stem, opts, given in items]
+        user = (f"【題組共用題材】\n{context}\n\n請逐題判斷以下 {len(items)} 道小題，results 依題號順序回傳 {len(items)} 筆：\n\n"
+                + self._item_lines(shown, with_answer=True))
+        schema = {"type": "object", "properties": {"results": {"type": "array", "items": {
+            "type": "object", "properties": {"leak": {"type": "boolean"}, "quote": {"type": "string"}, "why": {"type": "string"}},
+            "required": ["leak", "quote", "why"]}}}, "required": ["results"]}
+        raw = self.ai.ask_only(self.LEAK_JUDGE, system, user, schema)
+        try:
+            res = json.loads(self._extract_json(raw or ""))["results"]
+            if not isinstance(res, list) or len(res) != len(items):
+                raise ValueError(f"回了 {len(res) if isinstance(res, list) else '?'} 筆，小題有 {len(items)} 題")
+        except Exception as e:
+            why = self.ai.last_ask_error or (str(e) if isinstance(e, ValueError) else "回傳格式不對")
+            logger.warning("題組洩題的第二意見（%s）沒有判斷到：%s；只用驗算的 AI 和程式檢查", self.LEAK_JUDGE, why)
+            for i, *_ in items:
+                self._vlog[self._cur_raws[i]].update(leak_by=None, leak_note=f"Gemini 沒有判斷到洩題：{why}")
+            return
+        for (i, stem, opts, given), r in zip(items, res):
+            r = r or {}
+            flagged = r.get("leak")
+            flagged = flagged.strip().lower() in ("true", "是", "yes", "1") if isinstance(flagged, str) else flagged is True
+            quote, why = str(r.get("quote") or "").strip(), str(r.get("why") or "").strip()
+            real = flagged and self._quote_in(quote, context + "\n" + stem)
+            rec = self._vlog[self._cur_raws[i]]
+            rec.update(leak_by=self.LEAK_JUDGE, leak_note=(f"洩題：{why[:60]}" if real else "沒有洩題"))
+            if flagged and not real:
+                logger.info("Gemini 說第 %d 題洩題，但引用的句子題材裡找不到（%s），不算", i + 1, quote[:40])
+            if real and not (out[i] or "").startswith(self.LEAK_MARK):
+                out[i] = f"{self.LEAK_MARK}（換句話說也算）：「{quote[:40]}」"
+                logger.warning("第 %d 題 Gemini 判斷洩題：%s（題目：%s）", i + 1, why[:60], stem[:40])
+
+    @staticmethod
+    def _shown_answer(q_type: str, opts, given) -> str:
+        """出題者的答案寫成文字（選擇題寫出選項內容，判斷洩題要看答案說了什麼）"""
+        if q_type in ("single", "multiple") and opts:
+            text = "".join(map(str, given)) if isinstance(given, list) else str(given or "")
+            picked = [str(opts[k]) for k in ("ABCDE".index(c) for c in
+                      re.findall(r"[A-E]", unicodedata.normalize("NFKC", text).upper())) if k < len(opts)]
+            if picked:
+                return "；".join(picked)
+        return "；".join(map(str, given)) if isinstance(given, list) else str(given or "")
+
+    @staticmethod
+    def _quote_in(quote: str, text: str) -> bool:
+        """AI 引用的句子真的在題材（或題目）裡：照抄的、或七成以上的兩字詞都找得到（AI 偶爾會少抄幾個字、改標點）"""
+        flat = lambda t: re.sub(r"[\W_]", "", t or "")
+        q, t = flat(quote), flat(text)
+        if len(q) < 4:
+            return False
+        if q in t:
+            return True
+        grams = {q[k:k + 2] for k in range(len(q) - 1)}
+        return sum(g in t for g in grams) / len(grams) >= 0.7
 
     def _two_correct(self, r: dict, given, got: str, opts) -> Optional[str]:
         """驗算的 AI 覺得單選題不只一個選項對：回傳原因（存題時當不合格，重出還是一樣就不存）。
@@ -516,6 +598,8 @@ class ExamService:
         check = {"status": rec["status"], "by": rec.get("by"), "made_by": rec.get("made_by"),
                  "how": rec.get("how"), "note": rec.get("note") or ""} if rec else \
                 {"status": "unchecked", "note": "這題沒有經過 AI 驗算"}
+        if rec and "leak_by" in rec:   # 題組小題：Gemini 有沒有判斷洩題（沒判斷到寫原因）
+            check.update(leak_by=rec["leak_by"], leak_note=rec.get("leak_note") or "")
         exam.content = {**(exam.content or {}), "ai_check": check}
 
     def verification_summary(self, req: ExamGenerateReq, results: List[ExamEntity]) -> dict:
@@ -531,8 +615,16 @@ class ExamService:
             if c["status"] == "unchecked" and note and note not in reasons:
                 reasons.append(note)
         checked = counts["ok"] + counts["issue"]
+        # 題組小題的洩題第二意見（Gemini）：判斷了幾題、沒判斷到的原因
+        leak_recs = [(e.content or {}).get("ai_check") or {} for e in results]
+        leak_recs = [c for c in leak_recs if "leak_by" in c]
+        leak_judged = sum(1 for c in leak_recs if c.get("leak_by"))
+        leak_missed = [(c.get("leak_note") or "").replace("Gemini 沒有判斷到洩題：", "")
+                       for c in leak_recs if not c.get("leak_by")]
         summary = {**counts, "total": len(results), "checked": checked, "checked_by": sorted(by),
-                   "made_by": sorted(made_by), "unchecked_reasons": reasons[:3]}
+                   "made_by": sorted(made_by), "unchecked_reasons": reasons[:3],
+                   "leak_judged": leak_judged, "leak_unjudged": len(leak_missed),
+                   "leak_unjudged_reason": next((m for m in leak_missed if m), "")}
         if counts["unchecked"]:
             summary["message"] = f"有 {counts['unchecked']} 題沒有驗算到（{'；'.join(reasons[:2]) or '原因不明'}），請老師自己看一下答案"
         elif checked:
@@ -540,6 +632,11 @@ class ExamService:
                                  (f"，其中 {counts['issue']} 題答案請老師確認" if counts["issue"] else "")
         else:
             summary["message"] = "這次的題目都不需要 AI 驗算"
+        if leak_missed:
+            summary["message"] += (f"；有 {len(leak_missed)} 題題組小題 Gemini 沒判斷到洩題"
+                                   f"（{summary['leak_unjudged_reason'] or '原因不明'}），只用程式和驗算的 AI 檢查")
+        elif leak_judged:
+            summary["message"] += f"；題組 {leak_judged} 題另外由 Gemini 判斷過有沒有洩題"
         logger.info("出題驗算結果：%s", summary["message"])
         LAST_CHECK.clear()
         LAST_CHECK.update({**summary, "subject": req.subject, "at": datetime.now().strftime("%Y-%m-%d %H:%M")})
