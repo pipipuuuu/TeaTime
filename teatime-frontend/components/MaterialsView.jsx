@@ -16,6 +16,8 @@ const SUBJECT_OPTIONS = CORE_SUBJECTS;
 const GRADE_OPTIONS   = ['國一', '國二', '國三'];
 // 類別：一般教材（課本、講義、習作）和考卷（自己的、出題存的、其他 AI 出的）。備課只列考卷。
 const KIND_OPTIONS    = [['material', '教材'], ['exam', '考卷']];
+// 「新增教材」那一框：目前打算用內建教材，先不給老師自己加。之後要開放改成 true
+const SHOW_ADD_MATERIAL = false;
 
 function formatSize(bytes) {
     if (!bytes) return '';
@@ -272,10 +274,14 @@ export default function MaterialsView() {
         <div className="max-w-3xl mx-auto space-y-6">
             <div>
                 <h2 className="text-xl font-bold text-[#5D5963] font-sans tracking-wide">教材庫</h2>
+                {/* 先藏起來（目前打算用內建教材）。之後要讓老師自己加教材，把這段註解拿掉就好：
                 <p className="text-sm text-[#B3B0A6] font-sans mt-1">課本、講義放「教材」；自己的考卷、題庫出的題目、其他 AI 出的卷子放「考卷」，備課時直接選。題庫的題目按「存成考卷」就會出現在這裡。</p>
+                */}
             </div>
 
-            {/* 上傳區 */}
+            {/* 上傳區（新增教材）：目前打算用內建教材，先藏起來；之後要讓老師自己加教材，把 SHOW_ADD_MATERIAL 改成 true 就會出現
+                （裡面有很多 {/* *\/} 註解，JSX 的註解不能包註解，所以用開關藏，不用整段註解） */}
+            {SHOW_ADD_MATERIAL && (
             <div className="bg-white rounded-xl border border-[#E8E6E1] p-5 space-y-4">
                 <h3 className="text-sm font-semibold text-[#5D5963] font-sans">新增教材</h3>
 
@@ -317,10 +323,13 @@ export default function MaterialsView() {
                 </div>
 
 
-                {error && (
-                    <p className="text-sm text-red-500 font-sans">{error}</p>
-                )}
             </div>
+            )}
+
+            {/* 錯誤訊息放在上傳區外面：上傳區藏起來時，改科目、刪除等其他動作的錯誤一樣看得到 */}
+            {error && (
+                <p className="text-sm text-red-500 font-sans">{error}</p>
+            )}
 
             {/* 清單 */}
             <div className="space-y-3">
@@ -363,7 +372,7 @@ export default function MaterialsView() {
                 ) : materials.length === 0 ? (
                     <div className="flex flex-col items-center gap-3 py-16 text-center">
                         <BookOpen className="w-10 h-10 text-[#B3B0A6]" />
-                        <p className="text-sm text-[#B3B0A6] font-sans">還沒有教材，從 Google 雲端匯入第一份吧！</p>
+                        <p className="text-sm text-[#B3B0A6] font-sans">{SHOW_ADD_MATERIAL ? '還沒有教材，從 Google 雲端匯入第一份吧！' : '還沒有教材。'}</p>
                     </div>
                 ) : (
                     shown.map(mat => (
