@@ -146,16 +146,20 @@ def slots(points: List[dict], total: int, subject: str) -> List[dict]:
 
 
 def assign_block(assigned: List[dict]) -> str:
-    """這一批題目各考哪一條課綱、用什麼問法（放進出題提示詞）"""
+    """這一批題目各考哪一條課綱、用什麼問法（放進出題提示詞）。
+    針對弱點出題時每題另外有判讀重點（focus）和給資料的方式（form）；沒有課綱清單的科目 code 是空的。"""
     if not assigned:
         return ""
     lines = []
     for i, a in enumerate(assigned, 1):
-        s = f"‧ 第 {i} 題考【{a['code']}】{a['text']}"
+        s = f"‧ 第 {i} 題考【{a['code']}】{a['text']}" if a.get("code") else f"‧ 第 {i} 題"
         if a.get("focus"):
-            s += f"——教材重點：{a['focus']}"
+            s += f"——{'教材重點' if a.get('code') else '重點'}：{a['focus']}"
+        if a.get("form"):
+            s += f"；給資料的方式：{a['form']}"
         if a.get("angle"):
             s += f"；問法：{a['angle']}"
         lines.append(s)
-    return ("\n【這一批題目的課綱考點（依序）】\n" + "\n".join(lines) +
-            "\n每一題照指定的考點出題，syllabus 欄位填那一題考的代碼（例如 " + assigned[0]["code"] + "）。\n")
+    coded = next((a["code"] for a in assigned if a.get("code")), "")
+    return ("\n【這一批題目的考點（依序）】\n" + "\n".join(lines) +
+            "\n每一題照指定的考點出題" + (f"，syllabus 欄位填那一題考的代碼（例如 {coded}）" if coded else "") + "。\n")

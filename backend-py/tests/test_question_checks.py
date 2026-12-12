@@ -502,6 +502,7 @@ class WeakConceptPractice(unittest.TestCase):
                {"code": "地Ab-Ⅳ-3", "text": "臺灣的水文", "focus": "河川"}]
         orig = es.syl.plan
         es.syl.plan = lambda *a, **k: (two, 6, None)
+        svc.ai._complete = lambda *a, **k: None   # 拆判讀重點失敗：照原本只留一條、每題換問法
         try:
             req = ExamGenerateReq(subject="社會", grade="國一", topic="氣候圖判讀", focusConcept="氣候圖判讀",
                                   questionTypes=[{"type": "single", "count": 3}], questionCount=3)
@@ -590,6 +591,93 @@ class ExamJobs(unittest.TestCase):
         self.assertTrue(_JOB_ID.fullmatch("3f2b8c1e-1234-4abc-9def-0123456789ab"))
         self.assertFalse(_JOB_ID.fullmatch("short"))
         self.assertFalse(_JOB_ID.fullmatch("../../etc/passwd"))
+
+
+
+class WeakPracticeDiversity(unittest.TestCase):
+    """針對弱點出題：題目之間不能重複、不能互相洩題（線上實測：等高線判讀 3 題都是甲乙丙丁四地點模板）"""
+    Q1 = ("小華進行等高線判讀練習。甲地等高線呈 V 字型尖端指向高處；乙地 V 字型尖端指向低處；丙地等高線分布極為密集；"
+          "丁地等高線分布相當稀疏。下列關於這四個地點地形特徵的敘述，何者正確？")
+    Q2 = ("小明進行等高線地形圖平時練習。甲地等高線呈封閉曲線且數值向內遞增；乙地等高線向低處凸出，形成山脊；"
+          "丙地等高線分布密集；丁地等高線分布稀疏。關於這四個地點的地形特徵判讀，下列何者正確？")
+
+    def test_near_identical_answers_are_duplicates(self):
+        a = ExamEntity(stem_text=self.Q1, options_data=["A. 甲地為山脊", "B. 乙地為河谷", "C. 丙地等高線密集，代表坡度陡峭", "D. 丁地坡度較陡"],
+                       answer_text="C")
+        b = ExamEntity(stem_text=self.Q2, options_data=["A. 甲地為盆地", "B. 乙地為河谷", "C. 丙地等高線較密集，代表坡度較陡峭", "D. 丁地坡度較陡"],
+                       answer_text="C")
+        self.assertEqual(ExamService._duplicate_of(b, [a]), 1)
+        self.assertTrue(ExamService._same_answer_text("丙地等高線密集代表坡度陡峭", "丙地等高線較密集代表坡度較陡峭"))
+        self.assertFalse(ExamService._same_answer_text("澎湖", "臺南"))
+
+    def test_concept_split_into_parts_each_with_own_form(self):
+        import services.exam_service as es
+        from services.syllabus_service import assign_block
+        svc = ExamService()
+        parts = [{"focus": "由等高線間距判斷坡度", "form": "兩條步道的間距數據表"},
+                 {"focus": "由 V 字判斷山谷或山脊", "form": "溪流流向情境"},
+                 {"focus": "計算兩地高度差", "form": "等高距與條數"}]
+        svc.ai._complete = lambda *a, **k: json.dumps({"parts": parts}, ensure_ascii=False)
+        orig = es.syl.plan
+        es.syl.plan = lambda *a, **k: ([{"code": "地Ab-Ⅳ-2", "text": "地形", "focus": ""}], 6, None)
+        try:
+            svc._plan_syllabus(ExamGenerateReq(subject="社會", grade="國一", focusConcept="等高線判讀",
+                                               questionTypes=[{"type": "single", "count": 3}], questionCount=3))
+        finally:
+            es.syl.plan = orig
+        self.assertEqual([s["form"] for s in svc._slots], [p["form"] for p in parts])
+        self.assertTrue(all(s["focus"].startswith("等高線判讀：") for s in svc._slots))
+        block = assign_block(svc._slots)
+        self.assertIn("給資料的方式：兩條步道的間距數據表", block)
+        self.assertIn("syllabus 欄位", block)
+        # 沒有課綱代碼（英文這類科目）：只寫重點，不要求填代碼
+        plain = assign_block([{"code": "", "text": "x", "focus": "現在完成式", "form": "對話"}])
+        self.assertNotIn("syllabus", plain)
+        self.assertIn("重點：現在完成式", plain)
+
+    def _svc(self, reply):
+        svc = ExamService()
+        svc.prompt.focus = "等高線判讀"
+        svc._results_ref = [ExamEntity(stem_text=self.Q1, options_data=["A. 甲", "B. 乙", "C. 丙地等高線密集，代表坡度陡峭", "D. 丁"],
+                                       answer_text="C")]
+        svc._ask_checker = lambda *a, **k: (setattr(svc, "_checked_by", "cloudflare") or
+                                            [{"work": "", "answer": "B", "issue": "", "also_correct": "", "on_concept": True}])
+        self.asked = []
+        def fake(name, system, user, schema):
+            self.asked.append(user)
+            if reply is None:
+                svc.ai.last_ask_error = "Gemini 的額度暫時用完了"
+                return None
+            return json.dumps({"results": [reply]}, ensure_ascii=False)
+        svc.ai.ask_only = fake
+        return svc
+
+    RAW = json.dumps({"stem": "志明要規畫一條平緩的健行步道，甲地等高線極密集、乙地非常稀疏，哪裡最適合？", "answer": "B",
+                      "options": ["A. 甲地", "B. 乙地", "C. 丙地", "D. 丁地"]}, ensure_ascii=False)
+
+    def test_overlap_with_saved_question_is_replaced(self):
+        svc = self._svc({"overlap": True, "with": "已存第 1 題", "why": "第 1 題選項已寫出疏密和坡度的關係"})
+        out = svc._verify(ExamGenerateReq(subject="社會", grade="國一"), "single", [self.RAW], None)[0]
+        self.assertTrue(out.startswith(ExamService.OVERLAP_MARK))
+        self.assertIn("已存第 1 題", self.asked[0])      # 已經存的題目也給 Gemini 看
+        from services.exam_service import VERIFY_MARKS
+        self.assertFalse(out.startswith(VERIFY_MARKS))   # 不合格：換一題
+
+    def test_no_overlap_passes_and_unchecked_is_recorded(self):
+        svc = self._svc({"overlap": False, "with": "", "why": ""})
+        self.assertIsNone(svc._verify(ExamGenerateReq(subject="社會"), "single", [self.RAW], None)[0])
+        svc = self._svc(None)
+        self.assertIsNone(svc._verify(ExamGenerateReq(subject="社會"), "single", [self.RAW], None)[0])
+        e = ExamEntity(stem_text="x", options_data=[], answer_text="B", content={})
+        svc._attach_check(e, self.RAW)
+        self.assertIn("額度", e.content["ai_check"]["overlap_note"])
+        self.assertIn("沒檢查到", svc.verification_summary(ExamGenerateReq(subject="社會"), [e])["message"])
+
+    def test_normal_exam_skips_overlap_check(self):
+        svc = self._svc({"overlap": True, "with": "已存第 1 題", "why": "x"})
+        svc.prompt.focus = ""
+        self.assertIsNone(svc._verify(ExamGenerateReq(subject="社會"), "single", [self.RAW], None)[0])
+        self.assertEqual(self.asked, [])
 
 
 if __name__ == "__main__":

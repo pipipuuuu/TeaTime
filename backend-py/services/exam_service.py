@@ -66,32 +66,72 @@ class ExamService:
     # ── 課綱考點 ─────────────────────────────────────────────────────────────
     def _plan_syllabus(self, req: ExamGenerateReq) -> None:
         """出題前對考點：教材對到哪幾條 108 課綱學習內容（plan_exam 對好了就直接用），再把每一題分配到一條。
-        這個科目沒有課綱清單、或 AI 沒對成功，就照原本的方式出題（不擋）。"""
+        這個科目沒有課綱清單、或 AI 沒對成功，就照原本的方式出題（不擋）。
+        針對弱點出題（focusConcept）：先把觀念拆成幾個不同的判讀重點，每題分到一個（_focus_parts）。"""
         self._slots, self._plan = [], {}
         self.prompt.syllabus_on, self.prompt.assigned = False, []
-        if not syl.entries(req.subject, req.grade):
+        has_syl = bool(syl.entries(req.subject, req.grade))
+        focus = (req.focusConcept or "").strip()[:30]
+        if not has_syl and not focus:
             return
         total = (sum(self._section_count(s) for s in req.sections) if req.sections else req.questionCount) or 0
         points = []
-        for p in req.syllabusPlan or []:   # 前端先對好的：代碼要真的在課綱清單裡
+        for p in (req.syllabusPlan or []) if has_syl else []:   # 前端先對好的：代碼要真的在課綱清單裡
             e = syl.lookup(str(p.get("code") or ""))
             if e:
                 points.append({"code": e["code"], "text": e["text"], "focus": str(p.get("focus") or "")[:40]})
-        focus = (req.focusConcept or "").strip()[:30]
-        if not points:
+        if has_syl and not points:
             points, _, err = syl.plan(req.subject or "", req.grade or "", focus or req.topic or "",
                                       req.documentContext or "", total)
             if err:
                 logger.warning("對課綱考點失敗，照原本方式出題：%s", err)
-        if points and focus:
-            # 針對弱點出題：只考一個觀念，不要平均分到單元的其他考點；只留一條課綱，
-            # 每題換一種問法（直接考、生活情境、比較、判斷敘述、因果、讀數據），題目才不會長得一樣
-            points = [{**points[0], "focus": focus}]
+        if focus:
+            # 針對弱點出題：只考一個觀念，不要平均分到單元的其他考點（只留一條課綱）。
+            # 線上實測（等高線判讀 3 題）：只分「問法」不夠，三題都是「甲乙丙丁四個地點的等高線特徵」，
+            # 前兩題的正解一樣，還用「何者正確」把疏密、V 字全列進選項，等於寫出第三題的答案。
+            # 所以先把觀念拆成不同的判讀重點，每題考一個、用不同的資料方式出
+            base = points[0] if points else {"code": "", "text": focus}
+            parts = self._focus_parts(req, focus, total)
+            points = ([{"code": base["code"], "text": base["text"], "focus": f"{focus}：{x['focus']}", "form": x["form"]}
+                       for x in parts] or ([{**base, "focus": focus}] if points else []))
         if points:
-            self._plan = {p["code"]: p for p in points}
+            self._plan = {p["code"]: p for p in points if p["code"]}
             self._slots = syl.slots(points, max(total, 1), req.subject or "")
-            self.prompt.syllabus_on = True
-            logger.info("課綱考點：%s", "、".join(p["code"] for p in points))
+            self.prompt.syllabus_on = bool(self._plan)
+            logger.info("考點：%s", "、".join(p["code"] or p["focus"] for p in points))
+
+    _PARTS_SYSTEM = (
+        "你是台灣國中{grade}{subject}的資深命題老師。學生最常錯的觀念是「{focus}」，老師要出 {total} 題練習。"
+        "請把這個觀念拆成 {k} 個不同的判讀重點（學生要會做的小技能），每個重點出一題："
+        "重點之間不可以重疊，一題考的東西不可以在別題的題目或選項裡被寫出來（例如「等高線疏密→坡度陡緩」只能有一題考）。"
+        "每個重點寫 focus（學生要做什麼，20 字內，例如「由等高線間距判斷哪段路較陡」）、"
+        "form（這題給資料的方式，每題都不一樣，20 字內，例如「兩條步道的等高線間距數據表」「計算兩地的高度差」"
+        "「判斷溪流流向」「一段登山情境描述」）。只用國中課本範圍內的內容。")
+    _PARTS_SCHEMA = {"type": "object", "properties": {"parts": {"type": "array", "items": {
+        "type": "object", "properties": {"focus": {"type": "string"}, "form": {"type": "string"}},
+        "required": ["focus", "form"]}}}, "required": ["parts"]}
+
+    def _focus_parts(self, req: ExamGenerateReq, focus: str, total: int) -> List[dict]:
+        """把一個觀念拆成幾個不同的判讀重點（最多 6 個），每題分到一個。AI 沒拆成功就回空的（照原本只分問法）。"""
+        k = max(1, min(total or 1, 6))
+        system = self._PARTS_SYSTEM.format(grade=req.grade or "", subject=req.subject or "", focus=focus, total=total, k=k)
+        material = (req.documentContext or "").strip()[:3000]
+        user = f"觀念：{focus}\n" + (f"\n【課本內容節錄】\n{material}\n" if material else "") + f"\n請回傳 {k} 個判讀重點。"
+        try:
+            raw = self.ai._complete(system, user, self._PARTS_SCHEMA, max_tokens=1024, temperature=0.4, timeout=60,
+                                    prefer=PREFER)
+            parts = json.loads(self._extract_json(raw or ""))["parts"]
+        except Exception as e:
+            logger.warning("拆「%s」的判讀重點失敗，照原本方式出題：%s", focus, self.ai.last_error or e)
+            return []
+        out, seen = [], set()
+        for x in parts if isinstance(parts, list) else []:
+            f, form = str((x or {}).get("focus") or "").strip()[:30], str((x or {}).get("form") or "").strip()[:30]
+            if f and f not in seen:
+                seen.add(f)
+                out.append({"focus": f, "form": form})
+        logger.info("「%s」拆成 %d 個判讀重點：%s", focus, len(out), "；".join(x["focus"] for x in out))
+        return out[:k]
 
     def _slot(self, order: int) -> Optional[dict]:
         if not getattr(self, "_slots", None) or order < 1:
@@ -386,6 +426,8 @@ class ExamService:
             self._verify_judge(req, q_type, judge_items, context, out, leak)
         if leak and (solve_items or judge_items):
             self._leak_second_opinion(req, q_type, solve_items + judge_items, context, out)
+        if self.prompt.focus and (solve_items or judge_items):
+            self._overlap_check(req, q_type, solve_items + judge_items, context, out)
         for items, how in ((solve_items, "獨立解題"), (judge_items, "審查答案")):
             for i, *_ in items:
                 rec = self._vlog[raws[i]]
@@ -482,6 +524,56 @@ class ExamService:
             if real and not (out[i] or "").startswith(self.LEAK_MARK):
                 out[i] = f"{self.LEAK_MARK}（換句話說也算）：「{quote[:40]}」"
                 logger.warning("第 %d 題 Gemini 判斷洩題：%s（題目：%s）", i + 1, why[:60], stem[:40])
+
+    # 【System 2】針對弱點出題：同一份練習的題目之間不能重複、不能互相洩題。
+    # 線上實測（等高線判讀 3 題）：三題都是「甲乙丙丁四個地點的等高線特徵」，前兩題正解一樣，
+    # 還用「何者正確」把疏密、V 字全列進選項，等於寫出第三題（哪裡最平緩）的答案。驗算一題一題看，看不出來。
+    # 請 Gemini 把這份練習已經存的題目和這一批一起看；Gemini 沒檢查到就記在題目上，不悄悄跳過
+    OVERLAP_MARK = "和同一份練習的其他題重複或洩題"
+    _OVERLAP_RULE = (
+        "這些題目是同一份練習卷，學生會一起寫。請逐題檢查「這一批新題目」：\n"
+        "(1) 和已經存的題目、或這一批前面的題目考的是同一個判讀重點，情境和問法幾乎一樣（只換人名、地名、說法）；\n"
+        "(2) 它的題目或選項寫出了另一題的答案或判斷方法（例如這題的選項寫「等高線密集代表坡度陡峭」，另一題問哪裡坡度最陡）；\n"
+        "(3) 題幹自己先寫出了答案（例如題幹寫「形成山脊」，再問那裡是什麼地形）。\n"
+        "有就 overlap 寫 true，with 寫是哪一題（例如「已存第 2 題」「本批第 1 題」，第 (3) 種寫「題幹」），why 用一句話說明；"
+        "兩題重疊時只標後面那一題（本批的題目排在已存的題目後面）。只挑真的有問題的，沒有就 overlap 寫 false、with 和 why 寫空字串。")
+
+    def _overlap_check(self, req: ExamGenerateReq, q_type: str, items, context: Optional[str], out: list) -> None:
+        saved = [e for e in (getattr(self, "_results_ref", None) or []) if e.stem_text]
+        if len(items) + len(saved) < 2:
+            return
+        def saved_line(k, e):
+            opts = "\n" + "\n".join(map(str, e.options_data)) if e.options_data else ""
+            return f"已存第 {k} 題：{e.stem_text[:300]}{opts}\n答案：{self._answer_value(e)[:80]}"
+        system = (f"你是台灣{req.grade or ''}{req.subject or ''}的資深命題老師，負責檢查一份針對「{self.prompt.focus}」的練習卷。"
+                  + self._OVERLAP_RULE
+                  + ("\n同一個題組的小題本來就共用題材，不算情境重複；但還是不可以考同一件事、或一題寫出另一題的答案。" if context else ""))
+        shown = [(i, stem, opts, self._shown_answer(q_type, opts, given)) for i, stem, opts, given in items]
+        user = (("【這份練習已經存的題目】\n" + "\n\n".join(saved_line(k, e) for k, e in enumerate(saved, 1)) + "\n\n")
+                if saved else "") + (f"【題組共用題材】\n{context}\n\n" if context else "") \
+            + f"【這一批新題目】results 依序回傳 {len(items)} 筆：\n\n" + self._item_lines(shown, with_answer=True)
+        schema = {"type": "object", "properties": {"results": {"type": "array", "items": {
+            "type": "object", "properties": {"overlap": {"type": "boolean"}, "with": {"type": "string"}, "why": {"type": "string"}},
+            "required": ["overlap", "with", "why"]}}}, "required": ["results"]}
+        raw = self.ai.ask_only(self.LEAK_JUDGE, system, user, schema)
+        try:
+            res = json.loads(self._extract_json(raw or ""))["results"]
+            if not isinstance(res, list) or len(res) != len(items):
+                raise ValueError(f"回了 {len(res) if isinstance(res, list) else '?'} 筆，題目有 {len(items)} 題")
+        except Exception as e:
+            why = self.ai.last_ask_error or (str(e) if isinstance(e, ValueError) else "回傳格式不對")
+            logger.warning("題目之間有沒有重複、互相洩題（%s）沒有檢查到：%s", self.LEAK_JUDGE, why)
+            for i, *_ in items:
+                self._vlog[self._cur_raws[i]]["overlap_note"] = f"Gemini 沒檢查到這題和其他題有沒有重複、互相洩題：{why}"
+            return
+        for (i, stem, opts, given), r in zip(items, res):
+            r = r or {}
+            flag = r.get("overlap")
+            flag = flag.strip().lower() in ("true", "是", "yes", "1") if isinstance(flag, str) else flag is True
+            if flag and not out[i]:
+                who, why = str(r.get("with") or "").strip()[:20], str(r.get("why") or "").strip()[:60]
+                out[i] = f"{self.OVERLAP_MARK}" + (f"（{who}）" if who else "") + (f"：{why}" if why else "")
+                logger.warning("第 %d 題%s（題目：%s）", i + 1, out[i], stem[:40])
 
     @staticmethod
     def _shown_answer(q_type: str, opts, given) -> str:
@@ -628,6 +720,8 @@ class ExamService:
                 {"status": "unchecked", "note": "這題沒有經過 AI 驗算"}
         if rec and "leak_by" in rec:   # 題組小題：Gemini 有沒有判斷洩題（沒判斷到寫原因）
             check.update(leak_by=rec["leak_by"], leak_note=rec.get("leak_note") or "")
+        if rec and rec.get("overlap_note"):   # 針對弱點出題：Gemini 沒檢查到題目之間有沒有重複
+            check["overlap_note"] = rec["overlap_note"]
         exam.content = {**(exam.content or {}), "ai_check": check}
 
     def verification_summary(self, req: ExamGenerateReq, results: List[ExamEntity]) -> dict:
@@ -660,6 +754,10 @@ class ExamService:
                                  (f"，其中 {counts['issue']} 題答案請老師確認" if counts["issue"] else "")
         else:
             summary["message"] = "這次的題目都不需要 AI 驗算"
+        overlap_missed = sum(1 for e in results if ((e.content or {}).get("ai_check") or {}).get("overlap_note"))
+        summary["overlap_unchecked"] = overlap_missed
+        if overlap_missed:
+            summary["message"] += f"；有 {overlap_missed} 題 Gemini 沒檢查到和其他題有沒有重複、互相洩題"
         if leak_missed:
             summary["message"] += (f"；有 {len(leak_missed)} 題題組小題 Gemini 沒判斷到洩題"
                                    f"（{summary['leak_unjudged_reason'] or '原因不明'}），只用程式和驗算的 AI 檢查")
@@ -975,11 +1073,21 @@ class ExamService:
             # 正確答案的文字一樣、題幹又有一半以上一樣：換句話問同一題
             # （實測：「荷蘭東印度公司最初試圖占領哪個島嶼」和「…曾占領哪個島嶼，但被沈有容勸退」都答澎湖）。
             # 數字答案不算（數學常常好幾題答案剛好都是 4）
-            va = cls._answer_value(exam)
-            if (len(va) >= 2 and re.search(r"[\u3400-\u9fff]", va) and va == cls._answer_value(prev)
+            # 針對弱點出題實測：「丙地等高線密集，代表坡度陡峭」和「丙地等高線較密集，代表坡度較陡峭」只差一個字，
+            # 題幹相似度 0.71，原本要答案一字不差才算，沒擋到 → 答案文字九成相同也算一樣
+            va, vb = cls._answer_value(exam), cls._answer_value(prev)
+            if (len(va) >= 2 and re.search(r"[\u3400-\u9fff]", va) and cls._same_answer_text(va, vb)
                     and SequenceMatcher(None, exam.stem_text, prev.stem_text).ratio() >= 0.55):
                 return k + 1
         return None
+
+    @staticmethod
+    def _same_answer_text(a: str, b: str) -> bool:
+        """正確答案的文字一樣，或 6 字以上、九成相同（只差「較」「的」這種字）"""
+        fa, fb = re.sub(r"[\W_]", "", a or ""), re.sub(r"[\W_]", "", b or "")
+        if not fa or not fb:
+            return False
+        return fa == fb or (min(len(fa), len(fb)) >= 6 and SequenceMatcher(None, fa, fb).ratio() >= 0.9)
 
     @staticmethod
     def _quotes(text: str) -> List[str]:
@@ -1022,6 +1130,7 @@ class ExamService:
                                for f in self._figs.values()]
         req = self._prepare_context(req)
         self.prompt.focus = (req.focusConcept or "").strip()[:30]   # 針對弱點出題：每題都只考這個觀念
+        self._results_ref = results   # 這次已經存的題目（針對弱點出題時，新題目要和它們比有沒有重複、互相洩題）
         self._plan_syllabus(req)
         self.prompt.style_examples = [e for e in (req.styleExamples or []) if e and e.strip()][:8]
         if req.sections and any(self._section_count(s) > 0 for s in req.sections):
