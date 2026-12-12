@@ -431,9 +431,6 @@ class PromptService:
             out = {**out, "properties": {**out["properties"], "figure": FIGURE_SCHEMA}}
         if self.syllabus_on:   # 課綱考點：這題考的代碼
             out = {**out, "properties": {**out["properties"], "syllabus": {"type": "string"}}}
-        if self.focus and charts.schema(self.chart):   # 針對弱點出題：程式畫圖要的資料（必填，題目才一定有圖）
-            out = {**out, "properties": {**out["properties"], "chart": charts.schema(self.chart)},
-                   "required": list(out.get("required", [])) + ["chart"]}
         return out
 
     def get_batch_schema(self, q_type: str) -> Dict[str, Any]:

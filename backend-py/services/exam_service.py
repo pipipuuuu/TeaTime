@@ -220,9 +220,67 @@ class ExamService:
         p = slot if slot and slot["code"] == code else (self._plan.get(code) or slot)
         return {"syllabus": {"code": p["code"], "text": p["text"], "focus": p.get("focus", "")}} if p else {}
 
-    def _assign(self, orders: List[int]) -> None:
-        """接下來這次叫 AI 的題目各考哪一條（放進提示詞）"""
+    def _assign(self, orders: List[int], draw: bool = True) -> None:
+        """接下來這次叫 AI 的題目各考哪一條（放進提示詞）。
+        draw：針對弱點出題的氣候圖、等高線，先把每一題的圖做好（AI 出資料、程式畫圖算事實），出題時照圖上的事實出。
+        題組不附圖（draw=False）"""
         self.prompt.assigned = [x for x in (self._slot(o) for o in orders) if x]
+        if draw and self.prompt.chart:
+            for slot in self.prompt.assigned:
+                if "chart" not in slot:
+                    self._make_chart(slot)
+        elif self.prompt.chart:   # 題組：考點裡不要列圖
+            self.prompt.assigned = [{k: v for k, v in x.items() if k not in ("chart", "facts")} for x in self.prompt.assigned]
+
+    def _make_chart(self, slot: dict) -> None:
+        """先做這一題的圖：請 AI 出資料 → 程式畫圖、算事實 → 檢查這張圖能不能考這個子題（不能就請 AI 重畫，最多 3 次）。
+        線上實測：讓 AI 一次出題目和圖的資料，AI 看不到畫出來的圖，題目說「甲地位於山谷」，圖上甲地只是普通山坡"""
+        kind = self.prompt.chart
+        part = str(slot.get("focus") or "").split("：")[-1]
+        system = charts.make_rule(kind, part, slot.get("form") or "")
+        user = f"請寫這張{charts.CHART_NAMES[kind]}的資料。"
+        feedback, best = "", None
+        for _ in range(3):
+            raw = self.ai._complete(system, user + feedback, charts.schema(kind), max_tokens=1500, temperature=0.7,
+                                    timeout=60, prefer=PREFER)
+            try:
+                data = json.loads(self._extract_json(raw or ""))
+            except Exception:
+                feedback = "\n（上一次沒有回傳正確的 JSON，請只回傳 JSON）"
+                continue
+            drawn = charts.render(kind, data)
+            if not drawn:
+                feedback = ("\n（上一次的資料不合理，程式畫不出來：月份要剛好 12 個；地點座標要在 3～97 之間、名稱不重複；"
+                            "等高線要有 4～15 條）")
+                continue
+            best = drawn
+            why = charts.supports(kind, part, drawn["chart"])
+            if not why:
+                break
+            feedback = f"\n（上一張圖不能考這一題：{why}。請重畫）"
+            logger.info("「%s」的圖不能考這題，重畫：%s", part, why)
+        if best:
+            slot["chart"], slot["facts"] = best["chart"], best["facts"]
+        else:
+            logger.warning("「%s」的%s做不出來：%s", part, charts.CHART_NAMES[kind], self.ai.last_error or "資料一直不合理")
+
+    def _inject_charts(self, raws: List[str]) -> List[str]:
+        """出好的題目接上它那一題的圖（題目和 self.prompt.assigned 同一個順序）：驗算、存題都用這張圖"""
+        if not self.prompt.chart:
+            return raws
+        out = []
+        for i, raw in enumerate(raws):
+            slot = self.prompt.assigned[i] if i < len(self.prompt.assigned) else None
+            chart = (slot or {}).get("chart")
+            if chart and raw and not self._is_mock(raw):
+                try:
+                    node = json.loads(self._extract_json(raw))
+                    node["chart"] = chart
+                    raw = json.dumps(node, ensure_ascii=False)
+                except Exception:
+                    pass
+            out.append(raw)
+        return out
 
     def _prepare_context(self, req: ExamGenerateReq) -> ExamGenerateReq:
         """有填出題範圍：只取那幾課／那個觀念；沒填：把整份教材濃縮成約 4000 字（舊行為）。"""
@@ -496,7 +554,8 @@ class ExamService:
                 continue
             opts = node.get("options") or []
             prog = charts.check_answer(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts, given) if drawn else None
-            told = (charts.tells_chart(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts) if drawn else None) \
+            told = (charts.tells_chart(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts)
+                    or charts.uses_chart(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts) if drawn else None) \
                 or (self._many_points_statement(opts) if self.prompt.focus else None)
             if told:
                 prog = ("bad", told)
@@ -1327,7 +1386,10 @@ class ExamService:
                 remaining -= batch_count
                 batch_start += batch_count
 
-    def _batch_with_retry(
+    def _batch_with_retry(self, *args, **kwargs) -> List[str]:
+        return self._inject_charts(self._batch_with_retry_raw(*args, **kwargs))
+
+    def _batch_with_retry_raw(
         self, req: ExamGenerateReq, q_type: str, batch_start: int, count: int, global_start: int,
         sub_type: Optional[str] = None, avoid_stems: Optional[List[str]] = None,
     ) -> List[str]:
@@ -1362,7 +1424,13 @@ class ExamService:
         logger.warning("批次全數失敗，改用逐題模式補救")
         return self._fallback_single(req, q_type, batch_start, count, global_start, sub_type, avoid_stems)
 
-    def _fallback_single(
+    def _fallback_single(self, req: ExamGenerateReq, q_type: str, batch_start: int, count: int, global_start: int,
+                         sub_type: Optional[str] = None, avoid_stems: Optional[List[str]] = None,
+                         context: Optional[str] = None, reading: bool = False) -> List[str]:
+        raws = self._fallback_single_raw(req, q_type, batch_start, count, global_start, sub_type, avoid_stems, context, reading)
+        return raws if context else self._inject_charts(raws)
+
+    def _fallback_single_raw(
         self, req: ExamGenerateReq, q_type: str, batch_start: int, count: int, global_start: int,
         sub_type: Optional[str] = None, avoid_stems: Optional[List[str]] = None, context: Optional[str] = None,
         reading: bool = False,
@@ -1449,7 +1517,7 @@ class ExamService:
                     avoid.append(f"（選項不要再用這幾句：{used[:200]}，換考教材裡其他的句子或觀念）")
                 elif bad and not dup:
                     avoid.append(f"（上一題不合格：{bad[:40]}）")
-                self._assign([o])
+                self._assign([o], draw=not context)
                 again = self._fallback_single(req, q_type, o, 1, o, sub_type, avoid, context, reading=not leak_check)[0]
                 self.prompt.assigned = []
                 if self._is_mock(again):
@@ -1529,7 +1597,7 @@ class ExamService:
                         size = min(size, MAX_QUESTIONS - idx)
                         if size <= 0:
                             return
-                        self._assign([idx + 1])   # 題組：整組考同一條課綱
+                        self._assign([idx + 1], draw=False)   # 題組：整組考同一條課綱（不附圖）
                         gr = self._group_with_retry(req, sec, [q_type] * size, idx + 1,
                                                     [r.stem_text for r in results if r.stem_text], group_contexts)
                         for _ in range(TOPUP_ROUNDS - 1):   # 【補題】整組都失敗：再出幾次，不要整組少掉
@@ -1572,7 +1640,7 @@ class ExamService:
                             for _ in range((1 if leaky else TOPUP_ROUNDS) if gr else 0):
                                 stop_if_exhausted()
                                 avoid = [r.stem_text for r in results if r.stem_text] + [sk.get("stem") or ""]
-                                self._assign([first])
+                                self._assign([first], draw=False)
                                 again = self._fallback_single(req, q_type, sk["order"], 1, sk["order"], sec.subType,
                                                               avoid, gr[0], reading=not leak_check)[0]
                                 self.prompt.assigned = []

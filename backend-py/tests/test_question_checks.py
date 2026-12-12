@@ -754,19 +754,37 @@ class ProgramDrawnCharts(unittest.TestCase):
         self.assertIsNone(charts.render("contour", {**self.TERRAIN, "interval": 5}))   # 等高線太多
         self.assertIsNone(charts.render("contour", {**self.TERRAIN, "points": [{"name": "甲", "x": 140, "y": 5}]}))
 
-    def test_schema_and_prompt_only_for_chart_concepts(self):
+    def test_chart_made_first_then_question_follows_it(self):
+        """先做圖（AI 出資料、程式畫圖算事實、檢查能不能考這個子題），出題時把圖上的事實給 AI，出好的題目接上這張圖"""
+        from services import charts
         from services.prompt_service import PromptService
-        p = PromptService()
-        p.focus, p.chart = "等高線判讀", "contour"
-        sch = p.get_response_schema("single")
-        self.assertIn("chart", sch["properties"])
-        self.assertIn("chart", sch["required"])
-        self.assertIn("chart", p.get_batch_schema("single")["properties"]["questions"]["items"]["properties"])
-        self.assertNotIn("chart", p.get_group_schema(["single"])["properties"]["questions"]["items"]["properties"])
-        self.assertIn("等高線地形圖", p.focus_block())
-        self.assertIn("文字表格", p.focus_block(chart_ok=False))   # 題組：題材還是用文字
-        p.chart = ""
-        self.assertNotIn("chart", p.get_response_schema("single")["properties"])
+        from services.syllabus_service import assign_block
+        svc = self._svc()
+        flat = {**self.TERRAIN, "points": [{"name": "甲", "x": 85, "y": 85}, {"name": "乙", "x": 90, "y": 80}]}
+        replies = [json.dumps(flat, ensure_ascii=False), json.dumps(self.TERRAIN, ensure_ascii=False)]
+        asked = []
+        def fake(system, user, *a, **k):
+            asked.append(user)
+            return replies.pop(0)
+        svc.ai._complete = fake
+        svc._slots = [{"code": "", "text": "x", "focus": "等高線判讀：由 V 字形尖端方向分辨山谷和山脊", "form": "山脊和山谷", "ask": "山谷|山脊"}]
+        svc._assign([1])
+        slot = svc.prompt.assigned[0]
+        self.assertEqual(len(asked), 2)                      # 第一張圖甲乙都在普通山坡：請 AI 重畫
+        self.assertIn("不在山谷或山脊上", asked[1])
+        self.assertIn("山脊", slot["facts"])
+        self.assertIn("這題的圖（程式已經畫好", assign_block(svc.prompt.assigned))
+        self.assertNotIn("chart", svc.prompt.get_response_schema("single")["properties"])   # AI 不用再寫圖的資料
+        raw = json.dumps({"stem": "下圖中乙地位在哪一種地形上？", "options": ["A. 山頂", "B. 山脊", "C. 山谷", "D. 台地"], "answer": "B"},
+                         ensure_ascii=False)
+        got = json.loads(svc._inject_charts([raw])[0])
+        self.assertEqual(got["chart"]["points"], slot["chart"]["points"])
+        self.assertEqual(charts.check_answer("contour", got["chart"], got["stem"], got["options"], "B")[0], "ok")   # 「台地」是誘答
+        svc._assign([1], draw=False)   # 題組：考點裡不列圖
+        self.assertNotIn("facts", svc.prompt.assigned[0])
+        p = PromptService(); p.focus, p.chart = "等高線判讀", "contour"
+        self.assertIn("程式已經畫好", p.focus_block())
+        self.assertIn("文字表格", p.focus_block(chart_ok=False))
 
     def _svc(self):
         from services import concept_parts
@@ -954,6 +972,17 @@ class ProgramDrawnCharts(unittest.TestCase):
         # 補題時換子題：第 1 題改考備用的子題
         svc._slot_override[1] = svc._spare.pop(0)
         self.assertEqual(svc._slot(1)["focus"], svc._slot_override[1]["focus"])
+
+
+    def test_copied_facts_and_principle_only_questions_blocked(self):
+        from services import charts
+        T = self.TERRAIN
+        self.assertIsNotNone(charts.tells_chart("contour", T, "下圖是某地區的等高線地形圖。【地圖資料】甲地：海拔約 482 公尺", []))
+        self.assertIsNotNone(charts.tells_chart("contour", T, "甲地：位於最內圈封閉等高線內的山頂附近，乙地呢？", []))
+        self.assertIsNotNone(charts.uses_chart("contour", T, "圖中有一條河流流經山區。當等高線通過河谷時，其彎曲方向有什麼特點？",
+                                               ["A. V 字形，尖端指向高處", "B. V 字形，尖端指向低處"]))
+        self.assertIsNone(charts.uses_chart("contour", T, "下圖中，甲地位在哪一種地形上？", ["A. 山頂", "B. 山脊"]))
+        self.assertIsNone(charts.uses_chart("contour", T, "下圖中的河流，河水大致往哪個方向流？", ["A. 東北", "B. 西南", "C. 東南", "D. 西北"]))
 
 
 if __name__ == "__main__":

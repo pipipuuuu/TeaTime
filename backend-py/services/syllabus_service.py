@@ -159,6 +159,8 @@ def assign_block(assigned: List[dict]) -> str:
             s += f"；給資料的方式：{a['form']}"
         if a.get("angle"):
             s += f"；問法：{a['angle']}"
+        if a.get("facts"):   # 針對弱點出題：這題的圖程式已經畫好，照圖上的事實出題
+            s += "\n  這題的圖（程式已經畫好，學生看得到；以下是圖上的資料和程式算好的事實）：\n  " + a["facts"].replace("\n", "\n  ")
         lines.append(s)
     coded = next((a["code"] for a in assigned if a.get("code")), "")
     if any(a.get("form") for a in assigned):   # 針對弱點出題：子題是程式指定的，不可以換

@@ -43,8 +43,9 @@ CHART_RULES = {
     "contour": (
         "chart 欄位寫等高線地形圖的資料：座標都是 0～100（x 向東變大、y 向北變大），"
         "interval 是等高距（公尺，例如 50 或 100），base 是地圖上最低處的海拔；"
-        "features 是山或窪地，每個寫 kind（「山」或「窪地」）、x、y、height（比周圍高或低幾公尺）、"
-        "radius（範圍，10～45）、stretch（1 是圓的；2～3 是長條形，用來做山脊或山谷）、angle（長條的方向，0 是東西向、90 是南北向）；"
+        "features 是地形，每個寫 kind（「山」「窪地」「山脊」「山谷」）、x、y、height（比周圍高或低幾公尺）、"
+        "radius（範圍，10～45）、stretch（1 是圓的；山脊、山谷寫 2.5～3.5 的長條形）、angle（長條的方向，0 是東西向、90 是南北向）；"
+        "山脊、山谷要放在一座大山的山坡上，長條方向順著山坡往下（從山頂往外），等高線才會彎成 V 字；"
         "points 寫題目要用的地點（name 用甲、乙、丙、丁，座標在 5～95 之間）；"
         "有河流的題目才寫 river（河流經過的點，3～8 個，沿著山谷畫）。"
         "等高線要有 4～15 條（最高處減 base 除以 interval）。"
@@ -59,14 +60,66 @@ def schema(kind: str) -> Optional[dict]:
 
 
 def rule(kind: str) -> str:
-    """出題提示詞：這份練習的題目要附程式畫的圖"""
+    """出題提示詞：每題的圖程式已經畫好（考點裡列了圖上的事實），照事實出題"""
     if kind not in CHART_RULES:
         return ""
     name = CHART_NAMES[kind]
-    return (f"\n【這份練習每一題都附一張{name}】程式會照你寫在 chart 欄位的數字畫{name}，印在題目下面。"
-            + CHART_RULES[kind]
-            + f"題幹寫「下圖是…的{name}」，讓學生自己讀圖：不要在題幹或選項把圖上的數字全部列出來，"
-            "也不要寫成文字表格；答案、解析要和 chart 的數字一致（程式會照數字算出答案再驗算一次）。\n")
+    return (f"\n【這份練習每一題都附一張程式已經畫好的{name}】每一題的圖上有什麼（資料和程式算好的事實），"
+            "列在上面「這一批題目的考點」那一題的「這題的圖」裡。題目一定要根據那張圖出：答案要能從圖上讀出來，"
+            "而且要和程式算好的事實一致（程式會照事實再算一次答案，對不上就重出）；不要問圖上沒有的東西。"
+            f"題幹寫「下圖是…的{name}」，讓學生自己讀圖：不要在題幹或選項把圖上的事實寫出來"
+            "（例如「甲地位於山谷」「甲地海拔 500 公尺」「最暖月是 7 月」），也不要寫成文字表格；"
+            "也不要出不看圖、只靠原理就答得出來的題目（例如選項是「河水由高處流向低處」）。\n")
+
+
+def make_rule(kind: str, part: str, form: str) -> str:
+    """請 AI 出一張圖的資料（出題前先做，程式畫好、算好事實再出題）"""
+    return (f"你是台灣國中社會科（地理）的命題老師，要先畫一張{CHART_NAMES[kind]}給一題練習題用。"
+            f"這題要考：{part}。圖上要有：{form}。" + CHART_RULES[kind] + "只回傳 JSON。")
+
+
+def supports(kind: str, part: str, c: dict) -> Optional[str]:
+    """這張圖能不能考這個子題（圖上真的有要讀的東西、答案分得出來）；不能就回原因（請 AI 重畫）"""
+    if kind == "contour":
+        pts = c["points"]
+        forms = [_landform(c, p["x"], p["y"])[0][:2] for p in pts]
+        if "山谷" in part or "山脊" in part:
+            if not ({"山谷", "山脊"} & set(forms)):
+                return ("程式判斷每個地點都不在山谷或山脊上（" + "、".join(f"{p['name']}是{f}" for p, f in zip(pts, forms))
+                        + "）：要在大山的山坡上加長條形的山谷或山脊，再把地點放在上面")
+        elif "山頂" in part or "窪地" in part:
+            hits = [f for f in forms if f in ("山頂", "窪地")]
+            if len(hits) != 1:
+                return f"圖上有 {len(hits)} 個地點在山頂或窪地，要剛好一個"
+        elif "高度差" in part or "海拔" in part:
+            iv = c["interval"]
+            on = [p for p in pts if abs(round(elevation(c, p["x"], p["y"]) / iv) * iv - elevation(c, p["x"], p["y"])) <= iv * 0.12]
+            if len(on) < 2:
+                return "要有兩個地點剛好在等高線上（圖上才讀得出確切的海拔）"
+        elif "流向" in part or "河" in part:
+            if not c["river"]:
+                return "這題要有河流（river）"
+            s0, e0 = c["river"][0], c["river"][-1]
+            if abs(elevation(c, s0["x"], s0["y"]) - elevation(c, e0["x"], e0["y"])) < c["interval"]:
+                return "河流兩端的高度差不到一條等高線，看不出往哪流"
+        elif "坡" in part or "路線" in part:
+            g = sorted(_landform(c, p["x"], p["y"])[1] for p in pts)
+            if len(g) < 2 or g[-1] < g[0] * 1.6:
+                return "地點附近的等高線疏密差不多，分不出哪裡陡、哪裡緩（一個放在等高線很密的地方、一個放在很疏的地方）"
+        return None
+    if kind == "climate":
+        if "兩測站" in part and len(c["stations"]) != 2:
+            return "這題要比較兩個測站，stations 要寫 2 個"
+        if "最暖" in part:
+            t = sorted(c["stations"][0]["temps"])
+            if t[-1] - t[-2] < 0.8 or t[1] - t[0] < 0.8:
+                return "最暖（最冷）的月份要比第二名高（低）至少 1°C，圖上才分得出來"
+        if "降水集中" in part:
+            r = c["stations"][0]["rains"]
+            share = sum(r[4:10]) / sum(r) if sum(r) else 0.5
+            if 0.35 < share < 0.65:
+                return f"5～10 月的雨量占全年 {share * 100:.0f}%，看不出集中在哪一季"
+    return None
 
 
 def render(kind: str, data) -> Optional[dict]:
@@ -214,7 +267,7 @@ def _clean_contour(data) -> Optional[dict]:
         h, r = _num(f.get("height"), 1, 6000), _num(f.get("radius"), 4, 80)
         if None in (x, y, h, r):
             continue
-        sign = -1 if "窪" in str(f.get("kind") or "") or "谷" in str(f.get("kind") or "") else 1
+        sign = -1 if "窪" in str(f.get("kind") or "") or "谷" in str(f.get("kind") or "") else 1   # 山谷＝長條形的凹地
         feats.append({"kind": "窪地" if sign < 0 else "山", "x": x, "y": y, "height": h, "radius": r,
                       "stretch": _num(f.get("stretch", 1) or 1, 1, 5) or 1, "angle": _num(f.get("angle", 0) or 0, -360, 360) or 0})
     pts, seen = [], set()
@@ -574,7 +627,8 @@ def _check_contour(c: dict, stem: str, opts: List[str], answer):
     forms = {"山頂": "山頂", "山峰": "山頂", "山脊": "山脊", "稜線": "山脊", "山谷": "山谷", "河谷": "山谷", "窪地": "窪地", "盆地": "窪地"}
     mapped = [next((v for k, v in forms.items() if k in o), None) for o in opts]
     named = [n for n in names if _re.search(f"{n}(地|點|處)", stem)]
-    if opts and all(mapped) and len(set(mapped)) == len(mapped) and len(named) == 1:
+    real = [m for m in mapped if m]   # 「台地」「平原」這種選項是誘答，不參加比對
+    if opts and len(real) >= 2 and len(set(real)) == len(real) and len(named) == 1:
         p = c["points"][names.index(named[0])]
         form = _landform(c, p["x"], p["y"])[0][:2]
         if form not in mapped:
@@ -742,8 +796,12 @@ def tells_chart(kind: str, chart, stem: str, options) -> Optional[str]:
     names = [_re.escape(_re.sub(r"(地|測站|站)$", "", n)) for n in names if n]
     if not names:
         return None
+    for text in [stem or ""] + [str(o) for o in options or []]:   # 把程式給的事實整段抄進題目（本機實測：「【地圖資料】甲地：海拔約 482 公尺…」）
+        m = _re.search(r"地圖資料|圖的資料|圖上資料|程式算|程式判斷", text)
+        if m:
+            return f"題目把圖上的資料抄進來了（「{m.group(0)}」），學生不用讀圖就答得出來"
     if kind == "contour":
-        near = _re.compile(f"({'|'.join(names)})(地|點|處)?(?:{_LINK}[^，。；？?]{{0,12}}?{pat}|的?海拔(為|是|約)?\\s*\\d+)")
+        near = _re.compile(f"({'|'.join(names)})(地|點|處)?[：:，,\\s]?(?:{_LINK}[^，。；？?]{{0,12}}?{pat}|的?海拔(為|是|約)?\\s*\\d+)")
     else:
         near = _re.compile(f"({'|'.join(names)})(地|測站|站)?[^，。；？?]{{0,6}}?{pat}")
     for text in [stem or ""] + [str(o) for o in options or []]:
@@ -751,3 +809,18 @@ def tells_chart(kind: str, chart, stem: str, options) -> Optional[str]:
         if m:
             return f"題目直接寫出圖上要讀的東西（「{m.group(0)[:24]}」），學生不用讀圖就答得出來"
     return None
+
+
+def uses_chart(kind: str, chart, stem: str, options) -> Optional[str]:
+    """等高線題一定要用到圖上的地點（甲、乙…）；只問河水往哪個方位流的例外。
+    本機實測：「當等高線通過河谷時，彎曲方向有什麼特點」——附了圖，但不看圖也答得出來"""
+    if kind != "contour" or not isinstance(chart, dict):
+        return None
+    names = [str(p.get("name") or "") for p in chart.get("points") or [] if isinstance(p, dict)]
+    text = " ".join([stem or ""] + [str(o) for o in options or []])
+    if any(n and n in text for n in names):
+        return None
+    opts = [_opt(o) for o in options or []]
+    if chart.get("river") and opts and all(_re.fullmatch(r"(向|往|朝)?(東北|東南|西北|西南|東|西|南|北)(方|方向|邊)?(流)?", o) for o in opts):
+        return None
+    return "題目沒有用到圖上的地點（" + "、".join(names) + "），不看圖、只靠原理也答得出來"
