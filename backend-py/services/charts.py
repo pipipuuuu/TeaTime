@@ -35,7 +35,8 @@ CHART_NAMES = {"climate": "氣候圖", "contour": "等高線地形圖"}
 
 CHART_RULES = {
     "climate": (
-        "chart 欄位寫氣候圖的資料：stations 寫 1 個測站（比較兩地的題目寫 2 個），每個測站寫 name（地名或「甲地」）、"
+        "chart 欄位寫氣候圖的資料：stations 寫 1 個測站（比較兩地的題目寫 2 個），每個測站寫 name（一律寫「甲地」「乙地」，"
+        "不要寫真的地名：學生知道臺南是夏雨就不用讀圖了）、"
         "temps（1～12 月的月均溫，12 個數字，°C）、rains（1～12 月的月雨量，12 個數字，mm）。"
         "數字要合理（例如臺北冬天約 16°C、夏天約 30°C；冬雨型的地方冬天雨多）。"
         "問「哪個月最多雨」「哪一站年溫差較大」這類題目，答案要明顯（第一名和第二名差很多）。"),
@@ -397,7 +398,9 @@ def _landform(c: dict, x: float, y: float) -> Tuple[str, float]:
     iv = c["interval"]
     for up, name in ((1, "山頂（在最內圈的封閉等高線裡，四周都比較低）"), (-1, "窪地（在最內圈的封閉等高線裡，四周都比較高）")):
         top = _climb(c, x, y, up)
-        if top and math.floor(top / iv) == math.floor(z0 / iv) and abs(top - z0) < iv:
+        band = math.floor(z0 / iv) * iv if up > 0 else math.ceil(z0 / iv) * iv
+        inside = abs(z0 - band) > iv * 0.12   # 在那條等高線上面（邊上）不算在圈裡
+        if top and inside and math.floor(top / iv) == math.floor(z0 / iv) and abs(top - z0) < iv:
             return name, g
     if g < c["interval"] / 100:
         return "平坦", g
@@ -605,13 +608,24 @@ def _check_height_diff(c: dict, names: List[str], stem: str, opts: List[str], an
     return _verdict(best, opts, answer, f"{named[0]}、{named[1]}兩地的高度差")
 
 
+_CN_MONTH = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10, "十一": 11, "十二": 12}
+_MONTH = r"(\d{1,2}|十[一二]?|[一二三四五六七八九])\s*月(?:份)?"
+
+
+def _month_no(t: str) -> Optional[int]:
+    n = int(t) if t.isdigit() else _CN_MONTH.get(t)
+    return n if n and 1 <= n <= 12 else None
+
+
 def _months(opts: List[str]) -> Optional[List[int]]:
+    """選項都是月份（「8月」「八月」）：回 0～11"""
     out = []
     for o in opts:
-        m = _re.fullmatch(r"(\d{1,2})\s*月(份)?", o)
-        if not m or not 1 <= int(m.group(1)) <= 12:
+        m = _re.fullmatch(_MONTH, o)
+        n = _month_no(m.group(1)) if m else None
+        if not n:
             return None
-        out.append(int(m.group(1)) - 1)
+        out.append(n - 1)
     return out
 
 
@@ -621,8 +635,8 @@ def _check_climate(c: dict, stem: str, opts: List[str], answer):
         return None
     if len(st) == 1 and _re.search(r"最(暖|熱).{0,8}最冷|最冷.{0,8}最(暖|熱)", stem):
         # 「最暖月和最冷月分別是」：選項是「7月和1月」
-        pairs = [_re.fullmatch(r"(\d{1,2})\s*月\s*(?:和|與|、|，|及)\s*(\d{1,2})\s*月", o) for o in opts]
-        if all(pairs):
+        pairs = [_re.fullmatch(_MONTH + r"\s*(?:和|與|、|，|,|及|；)\s*" + _MONTH, o) for o in opts]
+        if all(pairs) and all(_month_no(m.group(1)) and _month_no(m.group(2)) for m in pairs):
             t = st[0]["temps"]
             hot = max(range(12), key=lambda i: t[i])
             cold = min(range(12), key=lambda i: t[i])
@@ -630,11 +644,32 @@ def _check_climate(c: dict, stem: str, opts: List[str], answer):
                 return "unclear", "圖上最暖（或最冷）的月份有兩個差不多，分不出答案"
             hot_first = _re.search(r"最(暖|熱)", stem).start() < _re.search(r"最冷", stem).start()
             want = (hot + 1, cold + 1) if hot_first else (cold + 1, hot + 1)
-            got = [(int(m.group(1)), int(m.group(2))) for m in pairs]
+            got = [(_month_no(m.group(1)), _month_no(m.group(2))) for m in pairs]
             if want not in got:
                 return "wrong", f"程式依圖算出是 {want[0]} 月和 {want[1]} 月，選項裡沒有"
             return _verdict(got.index(want), opts, answer, "最暖月和最冷月")
         return None
+    if len(st) == 1 and _re.search(r"降水|降雨|雨量", stem) and _re.search(r"集中|特徵|型態|分布|季節", stem):
+        # 降水集中的季節：程式算 5～10 月的雨量占全年幾成
+        r = st[0]["rains"]
+        share = sum(r[4:10]) / sum(r) if sum(r) else 0.5
+        kinds = []
+        for o in opts:
+            if _re.search(r"夏雨|集中(在|於)?夏|夏季(多雨|降水|雨量多)|夏(季)?[溼濕]冬(季)?乾", o):
+                kinds.append("summer")
+            elif _re.search(r"冬雨|集中(在|於)?冬|冬季(多雨|降水|雨量多)|冬(季)?[溼濕]夏(季)?乾", o):
+                kinds.append("winter")
+            elif _re.search(r"均勻|平均分布|無明顯(乾溼|乾濕)", o):
+                kinds.append("even")
+            else:
+                kinds.append(None)
+        named = [k for k in kinds if k]
+        if len(named) >= 2 and len(set(named)) == len(named):
+            want = "summer" if share >= 0.65 else "winter" if share <= 0.35 else ("even" if 0.42 <= share <= 0.58 else None)
+            if want is None:
+                return "unclear", f"5～10 月的雨量占全年 {share * 100:.0f}%，看不出明顯集中在哪一季（要讓差別明顯）"
+            if want in kinds:
+                return _verdict(kinds.index(want), opts, answer, f"降水特徵（5～10 月雨量占全年 {share * 100:.0f}%）")
     months = _months(opts)
     if months is not None and len(st) == 1:
         t, r = st[0]["temps"], st[0]["rains"]

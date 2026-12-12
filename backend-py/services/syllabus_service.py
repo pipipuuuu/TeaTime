@@ -161,5 +161,8 @@ def assign_block(assigned: List[dict]) -> str:
             s += f"；問法：{a['angle']}"
         lines.append(s)
     coded = next((a["code"] for a in assigned if a.get("code")), "")
+    if any(a.get("form") for a in assigned):   # 針對弱點出題：子題是程式指定的，不可以換
+        lines.append("‧ 每一題一定要考指定給它的那個重點，不可以換成別的重點、也不可以調換題目順序"
+                     "（例如指定「判斷河流流向」，就要問河水往哪個方向流，不能改問哪裡最平緩）")
     return ("\n【這一批題目的考點（依序）】\n" + "\n".join(lines) +
             "\n每一題照指定的考點出題" + (f"，syllabus 欄位填那一題考的代碼（例如 {coded}）" if coded else "") + "。\n")

@@ -92,13 +92,25 @@ class ExamService:
             # 所以先把觀念拆成不同的判讀重點，每題考一個、用不同的資料方式出
             base = points[0] if points else {"code": "", "text": focus}
             parts = self._focus_parts(req, focus, total)
-            points = ([{"code": base["code"], "text": base["text"], "focus": f"{focus}：{x['focus']}", "form": x["form"]}
-                       for x in parts] or ([{**base, "focus": focus}] if points else []))
+            points = ([{"code": base["code"], "text": base["text"], "focus": f"{focus}：{x['focus']}", "form": x["form"],
+                        "ask": x.get("ask", "")} for x in parts] or ([{**base, "focus": focus}] if points else []))
         if points:
             self._plan = {p["code"]: p for p in points if p["code"]}
             self._slots = syl.slots(points, max(total, 1), req.subject or "")
             self.prompt.syllabus_on = bool(self._plan)
             logger.info("考點：%s", "、".join(p["code"] or p["focus"] for p in points))
+
+    def _off_part(self, exam: ExamEntity, order: int) -> Optional[str]:
+        """針對弱點出題：這題有沒有考指定給它的子題（concept_parts 第三欄：題目一定要出現的字）"""
+        slot = self._slot(order) if self.prompt.focus else None
+        ask = (slot or {}).get("ask")
+        if not ask:
+            return None
+        text = " ".join([exam.stem_text or ""] + [str(o) for o in exam.options_data or []])
+        if re.search(ask, text):
+            return None
+        part = str(slot.get("focus") or "").split("：")[-1]
+        return f"這題考的不是指定的子題（第 {order} 題要考「{part}」）"
 
     @staticmethod
     def _many_points_statement(opts) -> Optional[str]:
@@ -667,9 +679,12 @@ class ExamService:
 
     def _focus_rule(self) -> str:
         f = self.prompt.focus
+        chart = (f"這份練習每題都附一張{charts.CHART_NAMES.get(self.prompt.chart, '圖')}，就是要學生讀圖："
+                 "不看圖、只靠原理或常識就答得出來的題目（例如選項是「河水由高處流向低處」這種一定對的道理）也寫 false，"
+                 "off_why 寫「不用讀圖就答得出來」。") if self.prompt.chart else ""
         return (f"\n這份練習只考「{f}」這一個觀念（學生最常錯的）。請逐題判斷：學生要用到「{f}」才答得出來嗎？"
                 f"是就在 on_concept 寫 true；明顯考的是別的觀念（例如要考氣候圖判讀，卻問寒流的定義）就寫 false，"
-                "並在 off_why 寫這題其實考什麼。拿不準就寫 true。") if f else ""
+                "並在 off_why 寫這題其實考什麼。" + chart + "拿不準就寫 true。") if f else ""
 
     def _off_concept(self, r: dict) -> Optional[str]:
         if not self.prompt.focus:
@@ -1397,7 +1412,8 @@ class ExamService:
             dup = self._dup(exam, results)
             alike = None if dup else self._overlap_of(exam, results)
             bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
-                   or self._answer_given(exam, q_type, leak_ctx) or self._bad_format(exam, q_type) or wrong)
+                   or self._answer_given(exam, q_type, leak_ctx) or self._bad_format(exam, q_type)
+                   or (None if context else self._off_part(exam, o)) or wrong)
             # 【System 2】重複題、格式不合格、不能作答（缺條件、要看圖）的題目都不存，改重出一題補上，讓題數符合老師的設定。
             # 重出時把已經出過的題幹告訴 AI；題組的小題用該組的共用題材重出，題目才會接得上題材。
             # 選項內容太像（alike）也重出，但重出還是像就照存：教材很短時本來就會考到同幾句，題數比較重要。
@@ -1427,6 +1443,7 @@ class ExamService:
                 alike = None if dup else self._overlap_of(exam, results)
                 bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
                        or self._answer_given(exam, q_type, leak_ctx) or self._bad_format(exam, q_type)
+                       or (None if context else self._off_part(exam, o))
                        or self._verify(req, q_type, [again], context, leak_check=leak_check)[0])
             self._attach_check(exam, raw_now)
             if dup or (bad and not bad.startswith(VERIFY_MARKS)):

@@ -893,5 +893,40 @@ class ProgramDrawnCharts(unittest.TestCase):
         self.assertIn("何者正確", out)   # 沒附圖的針對弱點出題也擋
 
 
+    def test_question_must_follow_assigned_part(self):
+        """線上實測：指定「河流流向」卻問哪裡最平緩、指定「登山路線」卻問河水流向 → 程式擋下來重出"""
+        import services.exam_service as es
+        svc = ExamService()
+        svc.ai._complete = lambda *a, **k: None
+        orig = es.syl.plan
+        es.syl.plan = lambda *a, **k: ([{"code": "地Ab-Ⅳ-1", "text": "地形", "focus": ""}], 6, None)
+        try:
+            svc.prompt.focus = "等高線判讀"
+            svc._earlier = [ExamEntity(stem_text="舊題")] * 3   # 從第 4 個子題（登山路線）開始
+            svc._plan_syllabus(ExamGenerateReq(subject="社會", grade="國一", focusConcept="等高線判讀",
+                                               questionTypes=[{"type": "single", "count": 3}], questionCount=3))
+        finally:
+            es.syl.plan = orig
+        gentle = ExamEntity(stem_text="下圖是某山區的等高線地形圖，若要在坡度最平緩的地點興建涼亭，應選擇哪一個地點？",
+                            options_data=["A. 甲地", "B. 乙地", "C. 丙地", "D. 丁地"])
+        self.assertIn("登山路線", svc._off_part(gentle, 1))
+        river = ExamEntity(stem_text="下圖中有一條河流，河水大致往哪個方向流？", options_data=["A. 東", "B. 西", "C. 南", "D. 北"])
+        self.assertIsNone(svc._off_part(river, 2))
+        self.assertIsNotNone(svc._off_part(river, 1))
+        svc.prompt.focus = ""
+        self.assertIsNone(svc._off_part(gentle, 1))   # 一般出題不檢查
+
+    def test_summit_not_on_innermost_line(self):
+        from services import charts
+        c = {"interval": 100, "base": 0, "features": [{"kind": "山", "x": 50, "y": 50, "height": 750, "radius": 40}],
+             "points": [{"name": "甲", "x": 50, "y": 50}]}
+        clean = charts._clean_contour(c)
+        self.assertTrue(charts._landform(clean, 50, 50)[0].startswith("山頂"))
+        import math
+        # 找一個剛好在 700 公尺線上的點：在線上不算山頂
+        r = next(r / 10 for r in range(1, 400) if charts.elevation(clean, 50 + r / 10, 50) <= 700)
+        self.assertFalse(charts._landform(clean, 50 + r, 50)[0].startswith("山頂"))
+
+
 if __name__ == "__main__":
     unittest.main()
