@@ -96,14 +96,19 @@ async function rpc(serverId, method, params, { signal, onNotification } = {}) {
         throw new McpError(ERR.INTERNAL, '連不到伺服器，請稍後再試。');
     }
     let body;
+    const sse = (res.headers.get('content-type') || '').includes('text/event-stream');
     try {
-        body = (res.headers.get('content-type') || '').includes('text/event-stream')
-            ? await readStream(res, id, onNotification)
-            : await res.json().catch(() => null);
+        body = sse ? await readStream(res, id, onNotification) : await res.json().catch(() => null);
     } catch (e) {
         if (signal?.aborted) throw new McpError(ERR.CANCELLED, '已取消');
         console.warn('[TeaTime] MCP 串流中斷', serverId, e);
-        throw new McpError(ERR.INTERNAL, '連線中斷了，請稍後再試。');
+        throw new McpError(ERR.INTERNAL, '連線中斷了，請稍後再試。', { disconnected: true });
+    }
+    // 串流收到一半就斷了（線上實測：連線超過 4 分半會被中間的 Cloudflare 切掉），後端可能還在做：
+    // 標成 disconnected，出題（generateExam.js）會改用 get_exam_job 接著等
+    if (sse && !body) {
+        if (signal?.aborted) throw new McpError(ERR.CANCELLED, '已取消');
+        throw new McpError(ERR.INTERNAL, '連線中斷了，請稍後再試。', { disconnected: true });
     }
     if (!res.ok || !body) { console.warn('[TeaTime] MCP server 回應錯誤', serverId, res.status); throw new McpError(ERR.INTERNAL, '系統發生問題，請稍後再試。'); }
     if (body.error) throw new McpError(body.error.code, body.error.message, body.error.data);
@@ -163,6 +168,7 @@ export function listTools(serverId) {
  * @param {object} [opts]     { approved: true } 表示老師已經按過核准；
  *                            { onProgress(p) } 收 server 的進度（p = { progress, total, message }）；
  *                            { signal } AbortController 的 signal，中斷就是取消這次呼叫
+ *                            { noCache: true } 唯讀工具也不要用 30 秒快取（查出題進度）
  */
 // 【第 7 週 P20】頁面呼叫工具的唯一入口
 export async function callTool(serverId, toolName, args = {}, opts = {}) {
@@ -180,7 +186,7 @@ export async function callTool(serverId, toolName, args = {}, opts = {}) {
 
         const readOnly = tool.annotations.readOnlyHint;
         const cacheKey = `${serverId}/${toolName}/${JSON.stringify(args)}`;
-        const hit = readOnly && cache.get(cacheKey);
+        const hit = readOnly && !opts.noCache && cache.get(cacheKey);   // noCache：查進度這種每次都要新的
         const cacheHit = !!hit && Date.now() - hit.t < CACHE_TTL_MS;
         let result;
         if (cacheHit) {

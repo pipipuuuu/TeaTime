@@ -24,6 +24,7 @@ validate_question 針對 Verification Log 裡的缺陷各有一條規則：
 import ast
 import re
 import threading
+import time
 import unicodedata
 import uuid
 from fractions import Fraction
@@ -499,6 +500,36 @@ def generate_questions(ctx: Context, material_id: Optional[str] = None, range: s
 #   5. 取消：client 中斷連線 → 這裡收到取消 → 叫出題的執行緒停下來，這次已存的題目全部刪掉
 # 對應課程（PPT）：【第 12 週 P3】RAG；【第 10 週 P34】串流與漸進式結果；【第 6 週 P6】韌性；【期末 System 2】
 # ======================================================================
+# 【出題工作】連線斷掉後畫面還能接著等：generate_exam 帶 job_id，出題進度和結果記在這裡，畫面用 get_exam_job 查。
+# 線上實測：題組出題跑了 5 分 40 秒，瀏覽器的連線在 4 分半被中間的 Cloudflare 切斷，後端其實照樣出完、存好，
+# 畫面卻只顯示「連線中斷了」，老師以為沒出成功。Cloud Run 只開一個程序（max-instances=1），記在記憶體就好；出完保留 1 小時。
+EXAM_JOBS: dict = {}
+JOB_KEEP_SECONDS = 3600
+_JOB_LOCK = threading.Lock()
+_JOB_ID = re.compile(r"[\w-]{8,64}")
+
+
+def _job_set(job_id: Optional[str], **kw) -> None:
+    if not job_id:
+        return
+    with _JOB_LOCK:
+        now = time.time()
+        for k in [k for k, j in EXAM_JOBS.items() if j.get("finished") and now - j["finished"] > JOB_KEEP_SECONDS]:
+            EXAM_JOBS.pop(k, None)
+        job = EXAM_JOBS.setdefault(job_id, {"started": now})
+        job.update(kw)
+        if kw.get("status") in ("done", "error", "cancelled"):
+            job["finished"] = now
+
+
+def _job_of(actor, job_id: str) -> dict:
+    job = EXAM_JOBS.get(job_id)
+    if not job or job.get("owner") != actor.id:   # 別的老師的出題工作當作不存在
+        raise fail(NOT_FOUND, "找不到這次出題（可能後端剛好重新啟動或更新版本）",
+                   "到題庫看看已經存了哪些題目，再決定要不要重出")
+    return job
+
+
 CORE_FOR_PROMPT = {"自然": "自然科學"}   # 出題頁的段考範本、提示詞用「自然科學」
 EXAMPLES_PER_EXAM = 6
 
@@ -545,7 +576,8 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
                         subject: Optional[str] = None, grade: Optional[str] = None, topic: Optional[str] = None,
                         bloom_target: Optional[str] = None, use_examples: bool = True,
                         ai_first: Optional[str] = None, figures: Optional[List[FigureRef]] = None,
-                        syllabus_plan: Optional[List[dict]] = None, focus_concept: Optional[str] = None) -> dict:
+                        syllabus_plan: Optional[List[dict]] = None, focus_concept: Optional[str] = None,
+                        job_id: Optional[str] = None) -> dict:
     """依試卷結構（sections：每個大題的題型、題數或題組）出一整份考卷，存進題庫。
     教材來源三選一：unit_ids（課本單元，從 library 的 list_curriculum 拿，可以選好幾課）、
     document_context（老師上傳或貼上的教材文字，可再用 material_range 指定範圍）、都不給（只依科目和主題出題）。
@@ -556,13 +588,18 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
     用到圖的題目記下 figure，回傳的 figures 告訴畫面要裁哪一頁的哪一塊，裁好再交給 attach_figure。
     syllabus_plan：plan_exam 對好的課綱考點（不給就出題前自己對）；每題會記下考哪一條（content.syllabus）。
     focus_concept：針對弱點出題，每一題都只考這個觀念（例如 recommend_practice 的 missing_topics「氣候圖判讀」），
-    題目的主題記成這個觀念，recommend_practice 之後就找得到；這時不用出版社範例題（範例會把題目帶到單元的其他觀念）。"""
+    題目的主題記成這個觀念，recommend_practice 之後就找得到；這時不用出版社範例題（範例會把題目帶到單元的其他觀念）。
+    job_id：畫面自己產生的編號（8～64 個英數字或 -）。出題常要好幾分鐘，連線中途斷掉的話，用 get_exam_job 查進度、拿結果。"""
     with guard.check(ctx) as actor:
         total = sum(sum(s.groupSizes or []) if s.kind == "group" else max(0, s.count) for s in sections)
         if total <= 0:
             raise fail(INVALID_PARAMS, "請至少設定一種題型的題數")
         if total > MAX_QUESTIONS:
             raise fail(INVALID_PARAMS, f"單次最多出 {MAX_QUESTIONS} 題（目前 {total} 題）", "減少題數，或分兩次出題")
+        if job_id is not None and not _JOB_ID.fullmatch(job_id):
+            raise fail(INVALID_PARAMS, "job_id 要是 8～64 個英數字或 -")
+        if job_id and job_id in EXAM_JOBS:
+            raise fail(INVALID_PARAMS, "這個 job_id 已經用過了，請換一個")
         units, examples, context_text = [], [], document_context or ""
         focus = (focus_concept or "").strip()[:30] or None
         if unit_ids:
@@ -583,22 +620,33 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
 
         cancel = threading.Event()
         outcome: dict = {}
+        _job_set(job_id, owner=actor.id, status="running", current=0, total=total, message="準備出題…", cancel=cancel)
 
         def work():
             def on_event(kind: str, data: dict):
                 if kind != "progress":
                     outcome[kind] = data
                     return
+                msg = f"出題中（第 {data['current']}／{data['total']} 題）"
+                _job_set(job_id, current=data["current"], total=data["total"], message=msg)
                 try:   # 從背景執行緒回到 MCP 的事件迴圈送進度（client 斷線後送不出去也沒關係）
-                    anyio.from_thread.run(ctx.report_progress, data["current"], data["total"],
-                                          f"出題中（第 {data['current']}／{data['total']} 題）")
+                    anyio.from_thread.run(ctx.report_progress, data["current"], data["total"], msg)
                 except Exception:
                     pass
             svc = ExamService()           # 每次出題各自一份，多位老師同時出題不會互相干擾
             svc.teacher_id = actor.id
-            with db_session() as db:
-                svc.generate_with_progress(req, on_event, db, cancel)
-            outcome["provider"] = svc.ai.provider
+            try:
+                with db_session() as db:
+                    svc.generate_with_progress(req, on_event, db, cancel)
+                outcome["provider"] = svc.ai.provider
+            except Exception as e:
+                outcome.setdefault("error", {"message": user_message(e, "出題失敗，請稍後再試。")})
+            if "error" in outcome:
+                _job_set(job_id, status="error", message=outcome["error"].get("message") or "出題失敗，請稍後再試。")
+            elif "done" in outcome:
+                _job_set(job_id, status="done", result=_exam_result(outcome, total, examples, units, context_text))
+            else:
+                _job_set(job_id, status="cancelled", message="已取消出題，這次存的題目已經刪掉")
 
         try:
             await anyio.to_thread.run_sync(work, abandon_on_cancel=True)
@@ -609,8 +657,13 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
             raise fail(AI_FAILED, outcome["error"].get("message") or "出題失敗，請稍後再試。", "稍後再試一次，或減少題數")
         if "done" not in outcome:
             raise fail(CANCELLED, "已取消出題")
-        done = outcome["done"]
-        verification = done.get("verification") or {}
+    return _exam_result(outcome, total, examples, units, context_text)
+
+
+def _exam_result(outcome: dict, total: int, examples: list, units: list, context_text: str) -> dict:
+    """generate_exam 的回傳（get_exam_job 出完也回這個）"""
+    done = outcome["done"]
+    verification = done.get("verification") or {}
     return {"saved": done.get("saved", 0), "total": total, "skipped": done.get("skipped") or [],
             "ids": done.get("ids") or [],   # 這次存進題庫的題目
             "figures": done.get("figures") or [],   # 讀圖出題：要附圖的題目 [{id, page, box_2d}]
@@ -623,6 +676,30 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
                    retrieval="curriculum" if units else ("document" if context_text else "none"),
                    style_examples=len(examples),
                    checked_by="program+ai" if verification.get("checked") else "program")}
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=True, idempotent=True)
+def get_exam_job(job_id: str, ctx: Context) -> dict:
+    """查 generate_exam 的進度和結果（呼叫 generate_exam 時有帶 job_id）。出題常要好幾分鐘，連線中途斷掉時畫面用它接著等。
+    status：running（current／total／message 是進度）、done（result 和 generate_exam 的回傳一樣）、
+    error（message 是原因）、cancelled。只查得到自己的；出完保留 1 小時。"""
+    with guard.check(ctx) as actor:
+        job = _job_of(actor, job_id)
+        out = {k: job.get(k) for k in ("status", "current", "total", "message")}
+        if job.get("status") == "done":
+            out["result"] = job.get("result")
+    return {"job_id": job_id, **out, **meta("questions")}
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
+def cancel_exam_job(job_id: str, ctx: Context) -> dict:
+    """取消還在出的題（連線已經斷了、畫面改用 get_exam_job 等的時候按取消）：做完手上這批就停，這次已存的題目會刪掉。"""
+    with guard.check(ctx) as actor:
+        job = _job_of(actor, job_id)
+        if job.get("status") == "running" and job.get("cancel") is not None:
+            job["cancel"].set()
+            job["message"] = "取消中：做完手上這批就停，這次存的題目會刪掉"
+    return {"job_id": job_id, "status": job.get("status"), "message": job.get("message"), **meta("questions")}
 
 
 @guard.tool(mcp, roles=TEACHER, read_only=True, idempotent=True)

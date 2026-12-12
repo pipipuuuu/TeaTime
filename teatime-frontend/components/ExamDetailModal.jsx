@@ -216,8 +216,9 @@ export default function ExamDetailModal({ exam, onClose, onEdit, onDelete, onExp
                     )}
                 </div>
 
-                {/* Actions */}
+                {/* Actions：有傳進來的才顯示（學生頁看弱點題目時只有刪除） */}
                 <div className="px-6 pb-6 flex items-center justify-end gap-3">
+                    {onExportEditor && (
                     <button
                         onClick={() => { onExportEditor(exam.id); onClose(); }}
                         className="flex items-center gap-1.5 text-sm font-sans px-4 py-2 rounded-lg border border-[#8299A8] text-[#8299A8] hover:bg-[#8299A8] hover:text-white transition-colors"
@@ -225,6 +226,8 @@ export default function ExamDetailModal({ exam, onClose, onEdit, onDelete, onExp
                         <Layout className="w-4 h-4" />
                         匯出排版
                     </button>
+                    )}
+                    {onEdit && (
                     <button
                         onClick={() => { onEdit(exam); onClose(); }}
                         className="flex items-center gap-1.5 text-sm font-sans px-4 py-2 rounded-lg border border-[#9CB39E] text-[#9CB39E] hover:bg-[#9CB39E] hover:text-white transition-colors"
@@ -232,6 +235,8 @@ export default function ExamDetailModal({ exam, onClose, onEdit, onDelete, onExp
                         <Edit3 className="w-4 h-4" />
                         編輯
                     </button>
+                    )}
+                    {onDelete && (
                     <button
                         onClick={async () => { if (await confirmDialog('確定要刪除這道題目嗎？', { detail: '刪除後沒辦法復原。' })) { onDelete(exam.id); onClose(); } }}
                         className="flex items-center gap-1.5 text-sm font-sans px-4 py-2 rounded-lg border border-[#BA8781] text-[#BA8781] hover:bg-[#BA8781] hover:text-white transition-colors"
@@ -239,6 +244,7 @@ export default function ExamDetailModal({ exam, onClose, onEdit, onDelete, onExp
                         <Trash2 className="w-4 h-4" />
                         刪除
                     </button>
+                    )}
                 </div>
             </div>
         </div>

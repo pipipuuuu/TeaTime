@@ -565,5 +565,32 @@ class WeakConceptPractice(unittest.TestCase):
         self.assertNotIn("on_concept", self.seen["props"])
 
 
+
+class ExamJobs(unittest.TestCase):
+    """出題工作：連線斷掉後畫面用 get_exam_job 接著等（線上實測：瀏覽器連線 4 分半被切斷，後端照樣出完）"""
+
+    def test_job_progress_result_and_owner(self):
+        from types import SimpleNamespace
+        from mcp_servers import questions as q
+        q._job_set("job-test-0001", owner="t01", status="running", current=0, total=3)
+        q._job_set("job-test-0001", current=2, message="出題中（第 2／3 題）")
+        job = q._job_of(SimpleNamespace(id="t01"), "job-test-0001")
+        self.assertEqual((job["status"], job["current"]), ("running", 2))
+        with self.assertRaises(Exception):   # 別的老師查不到
+            q._job_of(SimpleNamespace(id="t02"), "job-test-0001")
+        q._job_set("job-test-0001", status="done", result={"saved": 3})
+        self.assertIn("finished", q.EXAM_JOBS["job-test-0001"])
+        q.EXAM_JOBS["job-test-0001"]["finished"] -= q.JOB_KEEP_SECONDS + 1   # 出完超過 1 小時：下次登記時清掉
+        q._job_set("job-test-0002", owner="t01", status="running")
+        self.assertNotIn("job-test-0001", q.EXAM_JOBS)
+        q.EXAM_JOBS.pop("job-test-0002", None)
+
+    def test_job_id_format(self):
+        from mcp_servers.questions import _JOB_ID
+        self.assertTrue(_JOB_ID.fullmatch("3f2b8c1e-1234-4abc-9def-0123456789ab"))
+        self.assertFalse(_JOB_ID.fullmatch("short"))
+        self.assertFalse(_JOB_ID.fullmatch("../../etc/passwd"))
+
+
 if __name__ == "__main__":
     unittest.main()
