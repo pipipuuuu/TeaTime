@@ -951,7 +951,8 @@ function ProgressCard({ s, studentId }) {
                         ))}
                     {p?._meta && <span className="text-[12.5px] font-sans text-[#B3B0A6] ml-auto">可信度 {Math.round(p._meta.confidence * 100)}%（共 {p._meta.sample_size ?? 0} 筆紀錄）</span>}
                 </div>
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                {/* 螢幕夠寬時，兩種成績各最多 17rem，多出來的寬度給「建議下次練習」（它至少 18rem，不會比原本窄），不要讓成績欄留一大片空白 */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 xl:grid-cols-[minmax(0,17rem)_minmax(0,17rem)_minmax(18rem,1fr)] gap-6">
                     {/* 成績分兩種分開算：上課的隨堂測驗、星星助教的課後作業 */}
                     <ScoreKind title="隨堂測驗" empty="還沒有隨堂測驗紀錄" sum={p?.byKind?.quiz}
                                rows={(p?.history || []).filter(h => h.kind === 'quiz')} />
@@ -996,9 +997,10 @@ function ScoreKind({ title, empty, sum, rows }) {
                 </div>
             </div>
             <div className="space-y-2">
-                {/* 單元名稱放第一行、最多兩行：同一科的單元常常開頭一樣（「臺灣的地形」「臺灣的氣候」），截成一小格會看不出是哪一次 */}
+                {/* 名稱欄最多 10rem，分數條緊跟在名稱後面（不要被推到最右邊、中間空一大段）。
+                    單元名稱放第一行、最多兩行：同一科的單元常常開頭一樣（「臺灣的地形」「臺灣的氣候」），截成一小格會看不出是哪一次 */}
                 {rows.slice(-5).reverse().map((h, i) => (
-                    <div key={i} className="grid grid-cols-[minmax(0,1fr)_56px_28px] sm:grid-cols-[minmax(0,1fr)_64px_28px] items-center gap-2 text-xs font-sans">
+                    <div key={i} className="grid grid-cols-[minmax(0,10rem)_56px_28px] sm:grid-cols-[minmax(0,10rem)_64px_28px] items-center gap-2 text-xs font-sans">
                         <div className="min-w-0" title={`${h.subject}・${h.unit}`}>
                             <div className="text-[#5D5963] leading-snug line-clamp-2">{h.unit || h.subject}</div>
                             <div className="text-[12.5px] text-[#B3B0A6] whitespace-nowrap">{shortDate(h.date)}{h.subject ? `・${h.subject}` : ''}</div>
