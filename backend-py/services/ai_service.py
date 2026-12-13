@@ -10,6 +10,8 @@ import base64
 import logging
 import requests
 import threading
+import re
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Dict, Any
 
 from services.text_clean import strip_foreign
@@ -38,21 +40,65 @@ def gemini_keys() -> list:
     return keys
 
 
-_QUOTA_WORDS = ("額度", "429", "quota", "rate limit", "resource_exhausted", "exhausted", "too many requests")
+_QUOTA_WORDS = ("額度", "太頻繁", "429", "quota", "rate limit", "resource_exhausted", "exhausted", "too many requests")
 
 
 def friendly_ai_error(raw: Optional[str]) -> str:
     """把 AI 服務的原始錯誤（英文、狀態碼、模型名稱）換成老師看得懂的一句話。
     原始內容只寫進後端的紀錄（黑色視窗），不顯示在畫面上。"""
+    # 已經是 quota_message() 寫好給老師看的話（有寫幾點恢復）：照原樣，不要換成「明天早上 8 點」
+    if str(raw or "").startswith(("今天的 AI 免費額度都用完了（", "AI 現在請求太頻繁")):
+        return str(raw)
     parts = [p for p in str(raw or "").split("；") if p.strip()]
     if parts and all(any(w in p.lower() for w in _QUOTA_WORDS) for p in parts):
+        # 「太頻繁」是每分鐘次數上限，過一兩分鐘就好；不要叫老師等到明天
+        if any("太頻繁" in p for p in parts):
+            return "AI 現在請求太頻繁（每分鐘次數上限），請過 1、2 分鐘再試。"
         return "今天的 AI 免費額度用完了，請明天早上 8 點後再試。"
     if any("太忙" in p for p in parts):
         return "AI 現在使用的人太多，請過幾分鐘再試。"
     return "AI 暫時沒有回應，請稍後再試；如果一直這樣，請聯絡系統管理員。"
 
 class AIQuotaError(Exception):
-    """Cloudflare Workers AI 今日免費額度用完。"""
+    """AI 回 429。daily＝今天的免費額度真的用完了（要等重置）；否則只是每分鐘次數上限（wait 秒後就好）。"""
+    def __init__(self, msg: str, daily: bool = False, wait: float = 0):
+        super().__init__(msg)
+        self.daily, self.wait = daily, wait
+
+
+TW = timezone(timedelta(hours=8))
+
+
+def next_reset(provider: str) -> float:
+    """這個 AI 的每日免費額度下次什麼時候重置（epoch 秒）。
+    Cloudflare：UTC 0 點＝台灣早上 8 點。Gemini：美國太平洋時間午夜（台灣下午 3、4 點）。"""
+    now = datetime.now(timezone.utc)
+    if provider == "cloudflare":
+        tz = timezone.utc
+    else:
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo("America/Los_Angeles")
+        except Exception:   # 沒有時區資料（Python 3.8、Windows 沒裝 tzdata）：用冬令時間
+            tz = timezone(timedelta(hours=-8))
+    loc = now.astimezone(tz)
+    return (loc + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
+def tw_time(ts: float) -> str:
+    """epoch 秒 → 「今天 16:00」／「明天 08:00」（台灣時間）"""
+    t, today = datetime.fromtimestamp(ts, TW), datetime.now(TW).date()
+    day = "今天" if t.date() == today else "明天" if t.date() == today + timedelta(days=1) else t.strftime("%m/%d")
+    return f"{day} {t:%H:%M}"
+
+
+# 最近幾次遇到 AI 額度問題（這台伺服器啟動後），健康檢查頁會顯示，出問題不用猜是哪一種
+QUOTA_LOG: List[dict] = []
+
+
+def _note_quota(provider: str, daily: bool, detail: str, until: float) -> None:
+    QUOTA_LOG.append({"at": time.time(), "provider": provider, "daily": daily, "detail": detail[:200], "until": until})
+    del QUOTA_LOG[:-10]
 
 
 class _BadGeminiKey(Exception):
@@ -63,6 +109,7 @@ class AIService:
     images: tuple = ()   # 讀圖：這次呼叫附的圖片 [{mime, data}]（FigureService 看圖、看圖驗算用；空的就是一般文字）
     key_offset: int = 0  # 從第幾把 Gemini 金鑰開始試（看圖驗算換另一把，分散額度）
     _cooldown: Dict[str, float] = {}  # 額度用完的服務先跳過一段時間（所有出題共用，知道今天哪個服務沒額度了）
+    _cool_kind: Dict[str, str] = {}   # 上面那段冷卻是 daily（今天用完）還是 rate（每分鐘次數上限）
     def __init__(self):
         # AI_PROVIDER：cloudflare（預設，和 AI 助教共用，不需要金鑰）或 gemini（需要 GEMINI_API_KEY）
         self.provider = (os.getenv("AI_PROVIDER") or "cloudflare").strip().lower()
@@ -115,9 +162,30 @@ class AIService:
 
     def exhausted(self) -> bool:
         """有設定的 AI 全部都在「額度用完」的冷卻中：再叫也只會失敗，出題應該立刻停下來告訴老師。"""
-        names = [n for n in ("cloudflare", "gemini") if self._has(n) and (n == self.provider or self.fallback)]
+        names = self._usable()
         now = time.time()
         return bool(names) and all(self._cooldown.get(n, 0) > now for n in names)
+
+    def _usable(self) -> list:
+        return [n for n in ("cloudflare", "gemini") if self._has(n) and (n == self.provider or self.fallback)]
+
+    def quota_kind(self) -> str:
+        """全部都在冷卻時：daily＝每一個都是今天額度用完；rate＝至少有一個只是太頻繁，等一下就能再用"""
+        names = self._usable()
+        return "daily" if names and all(self._cool_kind.get(n) == "daily" for n in names) else "rate"
+
+    def quota_wait(self) -> float:
+        """最快幾秒後會有一個 AI 恢復可以用"""
+        names = self._usable()
+        return max(0.0, min((self._cooldown.get(n, 0) for n in names), default=0) - time.time())
+
+    def quota_message(self, saved: Optional[int] = None) -> str:
+        """AI 都不能用時給老師看的話：今天用完說幾點恢復；只是太頻繁就說等一兩分鐘"""
+        tail = f"（已經停止出題，已存 {saved} 題）" if saved is not None else ""
+        if self.quota_kind() == "daily":
+            back = tw_time(time.time() + self.quota_wait())
+            return f"今天的 AI 免費額度都用完了（Cloudflare 和 Gemini），請{back} 後再試{tail}。"
+        return f"AI 現在請求太頻繁（每分鐘次數上限），請過 1、2 分鐘再試{tail}。"
 
     def _ready(self) -> bool:
         return self._has(self.provider) or (self.fallback and any(self._has(p) for p in ("cloudflare", "gemini")))
@@ -138,7 +206,7 @@ class AIService:
         """【第 6 週 韌性】依序試主要、備用的 AI，回傳第一個成功的文字；全部失敗回 None（原因在 last_error）。
         only：只用 prefer 那一個，不退回另一個（ask_only 用）。"""
         if self.exhausted():   # 全部都在額度冷卻中：不用再敲一次（Gemini 每次還要等節流間隔）
-            self.last_error = self.last_error or "今天的 AI 免費額度都用完了"
+            self.last_error = self.quota_message()
             return None
         errors = []
         names = self._order(prefer)
@@ -169,7 +237,11 @@ class AIService:
                         body["generationConfig"]["responseSchema"] = schema
                     result = self._call_gemini(body, timeout=timeout)
             except AIQuotaError as e:
-                self._cooldown[name] = time.time() + 600  # 10 分鐘內先用備用
+                # 今天用完：跳過到重置；只是太頻繁：照 AI 說的秒數（30 秒～3 分鐘）就再試，不要一律鎖 10 分鐘
+                until = next_reset(name) if e.daily else time.time() + max(30, min(e.wait or 60, 180))
+                self._cooldown[name], self._cool_kind[name] = until, ("daily" if e.daily else "rate")
+                _note_quota(name, e.daily, str(e), until)
+                logger.warning("%s %s，%s 前先不用", name, "今天的額度用完" if e.daily else "請求太頻繁", tw_time(until))
                 result, self.last_error = None, str(e)
             if result:
                 result = strip_foreign(result)   # Llama 偶爾在中文裡混進越南文等外文字（「短文 đều 是」），先拿掉
@@ -209,14 +281,14 @@ class AIService:
             if resp.status_code == 429:
                 msg = data.get("error") or "今天的 Workers AI 免費額度已用完，台灣時間早上 8 點會重置。"
                 self.last_error = msg
-                raise AIQuotaError(msg)
+                raise AIQuotaError(msg, daily=True)
             err = str(data.get("error") or "")
             gemini_err = err.split("備用也失敗", 1)[1].lower() if "額度已用完" in err and "備用也失敗" in err else ""
             if resp.status_code != 200 and any(w in gemini_err for w in _QUOTA_WORDS):
                 # Workers AI 額度用完、Worker 裡的 Gemini 備用也額度用完：Worker 回 502，其實就是額度用完
                 # （線上實測：當成一般錯誤，沒有進冷卻，出題一題一題重試了 8 分鐘，最後只說「AI 暫時沒有回應」）
                 self.last_error = "今天的 Workers AI 免費額度已用完（Worker 裡的 Gemini 備用也用完了）"
-                raise AIQuotaError(self.last_error)
+                raise AIQuotaError(self.last_error, daily=True)
             if resp.status_code != 200 or "result" not in data:
                 self.last_error = err or f"AI 服務錯誤（{resp.status_code}）"
                 logger.error("Worker 錯誤 %d: %s", resp.status_code, str(data)[:500])
@@ -288,6 +360,7 @@ class AIService:
     # ── 核心呼叫 ─────────────────────────────────────────────────────────────
 
     _key_cooldown: Dict[str, float] = {}  # 每把 Gemini 金鑰：到什麼時候之前先跳過（所有出題共用）
+    _key_daily: Dict[str, bool] = {}      # 這把金鑰的冷卻是不是「今天的額度用完」
     KEY_QUOTA_SKIP = 120     # 次數用完：先換下一把，2 分鐘後再試這把（每分鐘限制很快就恢復）
     KEY_BAD_SKIP = 3600      # 金鑰錯誤／沒權限：1 小時內不要再用
 
@@ -301,15 +374,16 @@ class AIService:
             off = self.key_offset % len(keys)
             keys = keys[off:] + keys[:off]
         if not keys:
-            raise AIQuotaError("Gemini 的金鑰都暫時用完了，請稍後再試。")
+            raise self._gemini_quota()
         bad = 0
         for n, key in enumerate(keys, 1):
             try:
                 # 只剩一把時才照舊「等 15 秒再試一次」；還有別把就直接換
                 return self._call_gemini_key(body, key, timeout, _retry=(len(keys) == 1))
-            except AIQuotaError:
-                self._key_cooldown[key] = time.time() + self.KEY_QUOTA_SKIP
-                logger.warning("Gemini 第 %d 把金鑰次數用完，換下一把", n)
+            except AIQuotaError as e:
+                self._key_daily[key] = e.daily
+                self._key_cooldown[key] = next_reset("gemini") if e.daily else time.time() + max(15, min(e.wait or self.KEY_QUOTA_SKIP, self.KEY_QUOTA_SKIP))
+                logger.warning("Gemini 第 %d 把金鑰%s，換下一把", n, "今天的額度用完" if e.daily else "請求太頻繁")
             except _BadGeminiKey as e:
                 bad += 1
                 self._key_cooldown[key] = time.time() + self.KEY_BAD_SKIP
@@ -317,7 +391,17 @@ class AIService:
                 logger.error("Gemini 第 %d 把金鑰不能用：%s", n, e)
         if bad == len(keys):
             return None   # 全部都是金鑰錯誤，不是額度問題（last_error 已經寫好）
-        raise AIQuotaError("Gemini 的免費額度用完了（或請求太頻繁），請稍後再試。")
+        raise self._gemini_quota()
+
+    def _gemini_quota(self) -> AIQuotaError:
+        """Gemini 每把金鑰都在冷卻：全部是今天用完才算 daily；否則等最快恢復的那把"""
+        now = time.time()
+        cooling = [k for k in self.api_keys if self._key_cooldown.get(k, 0) > now]
+        quota = [k for k in cooling if k in self._key_daily]   # 金鑰錯誤的不算
+        if quota and all(self._key_daily[k] for k in quota):
+            return AIQuotaError("Gemini 今天的免費額度用完了。", daily=True)
+        wait = min((self._key_cooldown[k] - now for k in quota if not self._key_daily[k]), default=60)
+        return AIQuotaError("Gemini 請求太頻繁（每分鐘次數上限），等一下就會恢復。", wait=wait)
 
     def _call_gemini_key(self, body: Dict[str, Any], key: str, timeout: int = 120, _retry: bool = True, _busy: int = 0) -> Optional[str]:
         self._throttle("gemini")
@@ -335,12 +419,19 @@ class AIService:
                 raise _BadGeminiKey(f"Gemini 金鑰錯誤或沒有權限（{resp.status_code}）")
 
             if resp.status_code == 429:
+                # Google 的 429 會寫撞到哪個上限：quotaId 有 PerDay＝今天用完；PerMinute＝每分鐘次數，retryDelay 秒後就好
+                daily = "perday" in resp.text.lower()
+                m = re.search(r'"retryDelay"\s*:\s*"(\d+)', resp.text)
+                wait = float(m.group(1)) if m else 0
+                if daily:
+                    raise AIQuotaError("Gemini 今天的免費額度用完了。", daily=True)
                 # 只重試一次：以前會無限重試，每日額度用完時整個出題會卡住
                 if _retry:
-                    logger.warning("Gemini rate limit 429，等待 15 秒後重試一次")
-                    time.sleep(15)
+                    pause = max(5, min(wait or 15, 30))
+                    logger.warning("Gemini 每分鐘次數上限 429，等待 %d 秒後重試一次", pause)
+                    time.sleep(pause)
                     return self._call_gemini_key(body, key, timeout, _retry=False)
-                raise AIQuotaError("Gemini 的免費額度用完了（或請求太頻繁），請稍後再試。")
+                raise AIQuotaError("Gemini 請求太頻繁（每分鐘次數上限），等一下就會恢復。", wait=wait)
 
             if resp.status_code in (500, 502, 503, 504):
                 # Google 那邊暫時太忙（503 high demand）：通常幾秒就好，等一下再試，最多再試兩次

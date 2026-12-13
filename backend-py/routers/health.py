@@ -24,7 +24,7 @@ from database import DATABASE_URL, engine
 from mcp_servers import MCP_SERVERS
 from routers.ai import gemini_status
 from services import file_store
-from services.ai_service import DEFAULT_WORKER_URL
+from services.ai_service import DEFAULT_WORKER_URL, QUOTA_LOG, tw_time
 
 router = APIRouter()
 
@@ -122,6 +122,22 @@ def _worker() -> dict:
     return _item("Cloudflare AI Worker", WARN if spent else OK, detail)
 
 
+def _ai_quota() -> dict:
+    """最近一次 AI 額度問題：今天用完（要等重置）還是太頻繁（一兩分鐘就好）。只記這台伺服器啟動後的"""
+    name = "AI 額度（最近一次 429）"
+    if not QUOTA_LOG:
+        return _item(name, OK, "這台伺服器啟動後還沒遇到 AI 額度問題")
+    q = QUOTA_LOG[-1]
+    who = "Cloudflare" if q["provider"] == "cloudflare" else "Gemini"
+    kind = f"今天的免費額度用完，{tw_time(q['until'])} 重置" if q["daily"] else "請求太頻繁（每分鐘次數上限），一兩分鐘就恢復"
+    detail = f"{tw_time(q['at'])} {who}：{kind}"
+    if q["daily"] and q["until"] > time.time():
+        return _item(name, WARN, detail,
+                     "等重置時間過後就好；要更多額度：在 deploy/cloudrun.env 的 GEMINI_API_KEYS 多加幾把金鑰，"
+                     "再跑 python deploy/deploy_backend.py --env-only")
+    return _item(name, OK, detail)
+
+
 def _session_secret() -> dict:
     if _env("TEATIME_SESSION_SECRET"):
         return _item("登入金鑰", OK, "TEATIME_SESSION_SECRET 已設定")
@@ -215,7 +231,7 @@ async def _mcp() -> list:
     return out
 
 
-SYNC_CHECKS = [_platform, _database, _storage, _gemini, _worker, _last_exam_check, _session_secret, _google, _line, _typst, _settings]
+SYNC_CHECKS = [_platform, _database, _storage, _gemini, _worker, _ai_quota, _last_exam_check, _session_secret, _google, _line, _typst, _settings]
 
 
 async def _run_all() -> dict:

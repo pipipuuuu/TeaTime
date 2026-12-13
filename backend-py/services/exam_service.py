@@ -11,6 +11,7 @@ from difflib import SequenceMatcher
 from fractions import Fraction
 import uuid
 import logging
+import time
 from typing import Dict, List, Optional, Callable
 from datetime import datetime
 from sqlalchemy.orm import Session
@@ -433,7 +434,7 @@ class ExamService:
         if not results and self.ai.last_error:
             logger.warning("出題失敗：%s", self.ai.last_error)   # 原始錯誤只寫在後端紀錄
             if self.ai.exhausted():
-                raise ValueError("今天的 AI 免費額度用完了，請明天早上 8 點後再試。")
+                raise ValueError(self.ai.quota_message())
             raise ValueError(friendly_ai_error(self.ai.last_error))
 
     def generate_with_progress(
@@ -1577,10 +1578,18 @@ class ExamService:
         def stop_if_exhausted():
             if getattr(self, "_cancel", None) is not None and self._cancel.is_set():
                 raise GenerationCancelled()
-            # 兩邊的 AI 都額度用完：不要一題一題重試讓老師空等好幾分鐘，直接停下來說原因
+            # 只是每分鐘次數上限（太頻繁）：等它恢復再接著出，最多等 3 分鐘，不要叫老師明天再來
+            if self.ai.exhausted() and self.ai.quota_kind() == "rate":
+                logger.warning("AI 請求太頻繁，等 %d 秒再接著出題", self.ai.quota_wait())
+                deadline = time.time() + 180
+                while self.ai.exhausted() and self.ai.quota_kind() == "rate" and time.time() < deadline:
+                    if getattr(self, "_cancel", None) is not None and self._cancel.is_set():
+                        raise GenerationCancelled()
+                    time.sleep(max(1, min(5, self.ai.quota_wait())))
+            # 兩邊的 AI 都今天額度用完：不要一題一題重試讓老師空等好幾分鐘，直接停下來說原因
             if self.ai.exhausted():
                 logger.warning("AI 都不能用，停止出題：%s", self.ai.last_error)
-                raise ValueError(f"今天的 AI 免費額度用完了，請明天早上 8 點後再試（已經停止出題，已存 {len(results)} 題）")
+                raise ValueError(self.ai.quota_message(len(results)))
 
         try:
             for si, sec in enumerate(sections):
