@@ -24,6 +24,9 @@ import { openDoc } from '../src/classroom/doc.js';
 import { cropFigure } from '../src/figureCrop.js';
 import { confirmDialog } from './ConfirmDialog.jsx';
 
+// 出題的教材來源：目前只用內建的課本單元。文件上傳、圖片／截圖、直接輸入先藏起來，要再開放改成 true 就好
+const SHOW_UPLOAD_SOURCES = false;
+
 const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會', '其他'];
 const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
 const BLOOM_OPTIONS   = ['記憶', '理解', '應用', '分析', '評鑑', '創作'];
@@ -1210,7 +1213,7 @@ export default function UploadView({ setCurrentView }) {
                     語義文件佈局分析 (SCAN)
                 </h2>
                 <p className="text-[#8299A8] font-sans text-sm sm:text-base">
-                    選課本單元或上傳教材，AI 萃取關鍵知識後自動命題。
+                    {SHOW_UPLOAD_SOURCES ? '選課本單元或上傳教材，AI 萃取關鍵知識後自動命題。' : '選課本單元，AI 萃取關鍵知識後自動命題。'}
                 </p>
             </div>
 
@@ -1269,11 +1272,12 @@ export default function UploadView({ setCurrentView }) {
             )}
 
             <p className="text-xs text-[#B3B0A6] font-sans text-center mb-3">
-                — 或選課本單元、上傳新教材 —
+                {SHOW_UPLOAD_SOURCES ? '— 或選課本單元、上傳新教材 —' : '— 或選課本單元 —'}
             </p>
 
             {/* ── #6/#7 輸入模式切換 Tab ────────────────────────────────── */}
-            <div className="flex bg-[#F4F4F1] rounded-xl p-1 mb-4 gap-1">
+            {/* 只剩課本單元時不用顯示切換列 */}
+            {SHOW_UPLOAD_SOURCES && <div className="flex bg-[#F4F4F1] rounded-xl p-1 mb-4 gap-1">
                 {[
                     { id: 'curriculum', icon: Library, label: '課本單元', desc: '康軒・各科各冊' },
                     { id: 'file',  icon: FileText, label: '文件上傳',  desc: 'PDF / DOCX / TXT' },
@@ -1293,7 +1297,7 @@ export default function UploadView({ setCurrentView }) {
                         </span>
                     </button>
                 ))}
-            </div>
+            </div>}
 
             {/* ── 課本單元（科目 → 冊別 → 單元）────────────────────────── */}
             {inputMode === 'curriculum' && (
