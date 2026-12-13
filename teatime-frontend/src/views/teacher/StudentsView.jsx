@@ -573,9 +573,10 @@ function ScheduleCard({ s, linked, onStartClass }) {
                                 const noMat = !c.materialId && !c.noMaterial;
                                 return (
                                 <li key={c.id} className="rounded-lg border border-[#E8E6E1] px-3 py-2">
-                                    <div className="flex items-center gap-3">
+                                    {/* 欄位窄時（例如 1024 寬、兩欄並排）按鈕換到下一行，日期文字至少留 10rem，不會被擠成直排 */}
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                                         <CalendarDays className="w-4 h-4 text-[#8299A8] flex-shrink-0" />
-                                        <span className="flex-1 min-w-0 text-sm font-sans">
+                                        <span className="flex-1 min-w-[10rem] text-sm font-sans">
                                             <span className="block text-[#5D5963] font-medium">{fmtDate(c.start)} {fmtTime(c.start)}–{fmtTime(c.end)}</span>
                                             <span className="block text-xs text-[#8299A8] truncate">{[c.subject, !noTitle && c.title, c.mode === 'online' ? '線上' : `實體${c.location ? `（${c.location}）` : ''}`,
                                                 c.materialTitle && `教材：${c.materialTitle}`, c.noMaterial && '不用教材'].filter(Boolean).join('・')}</span>
