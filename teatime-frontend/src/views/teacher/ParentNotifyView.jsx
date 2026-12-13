@@ -161,6 +161,18 @@ function Conversation({ studentId, autoDraft }) {
                 {history.loading && !history.data ? <Loading /> : messages.length === 0 ? (
                     <div className="text-center text-sm font-sans text-[#B3B0A6] py-10">還沒有傳過訊息</div>
                 ) : messages.map((m, i) => (
+                    // 家長傳來的放左邊（白底），老師傳的放右邊（藍底），跟 LINE 聊天室一樣
+                    m.fromParent ? (
+                        <div key={i} className="flex justify-start">
+                            <div className="max-w-[85%]">
+                                <div className="text-[11px] font-sans text-[#8299A8] mb-1">{p.parentName || '家長'}</div>
+                                <div className="bg-white text-[#5D5963] border border-[#E8E6E1] rounded-2xl rounded-tl-sm px-3.5 py-2 text-sm font-sans whitespace-pre-wrap">
+                                    {m.text}
+                                </div>
+                                <div className="text-[11px] font-sans text-[#B3B0A6] mt-1">{fmtAt(m.at)}</div>
+                            </div>
+                        </div>
+                    ) : (
                     <div key={i} className="flex justify-end">
                         <div className="max-w-[85%]">
                             <div className="bg-[#8299A8] text-white rounded-2xl rounded-tr-sm px-3.5 py-2 text-sm font-sans whitespace-pre-wrap">
@@ -171,6 +183,7 @@ function Conversation({ studentId, autoDraft }) {
                             <div className="text-[11px] font-sans text-[#B3B0A6] mt-1 text-right">{fmtAt(m.at)}</div>
                         </div>
                     </div>
+                    )
                 ))}
                 <div ref={bottom} />
             </div>
