@@ -23,7 +23,7 @@ const shortDate = (d) => { const [, m, day] = d.split('-'); return `${+m}/${+day
 const pct = (v) => (Number.isInteger(v) ? v : v.toFixed(1));
 
 function Change({ value, label }) {
-    if (value == null) return <span className="text-[11px] text-[#B3B0A6]">只有一次成績</span>;
+    if (value == null) return <span className="text-[12.5px] text-[#B3B0A6]">只有一次成績</span>;
     const up = value >= 3, down = value <= -3;
     const Icon = up ? TrendingUp : down ? TrendingDown : Minus;
     const color = up ? '#5E8A62' : down ? '#BA8781' : '#8299A8';
@@ -37,16 +37,17 @@ function Change({ value, label }) {
 // 每一科一格：最近一次的分數（百分制）、比上次、比第一次
 function SubjectTiles({ subjects }) {
     return (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 mb-4">
+        // 每格至少 11rem，放得下幾格就排幾格（固定 5 欄時，窄螢幕「比上次 +8 分（進步）」會被擠成兩行）
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-2 mb-4">
             {subjects.map(s => (
                 <div key={s.subject} className="rounded-xl border border-[#E8E6E1] bg-white p-3">
                     <div className="flex items-center gap-1.5 text-xs font-sans text-[#8299A8]">
                         <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: colorOf(s.subject) }} />{s.subject}
                     </div>
                     <div className="text-2xl font-bold text-[#5D5963] mt-1">{pct(s.latest.percent)}</div>
-                    <div className="text-[11px] font-sans text-[#B3B0A6] mb-1 truncate">{s.latest.examName}{s.latest.fullScore !== 100 && `（${s.latest.score}/${s.latest.fullScore}）`}</div>
+                    <div className="text-[12.5px] font-sans text-[#B3B0A6] mb-1 truncate">{s.latest.examName}{s.latest.fullScore !== 100 && `（${s.latest.score}/${s.latest.fullScore}）`}</div>
                     <div className="font-sans"><Change value={s.change} label="比上次" /></div>
-                    {s.sinceFirst != null && s.count > 2 && <div className="text-[11px] font-sans text-[#8299A8] mt-0.5">比第一次 {s.sinceFirst > 0 ? '+' : ''}{pct(s.sinceFirst)} 分</div>}
+                    {s.sinceFirst != null && s.count > 2 && <div className="text-[12.5px] font-sans text-[#8299A8] mt-0.5">比第一次 {s.sinceFirst > 0 ? '+' : ''}{pct(s.sinceFirst)} 分</div>}
                 </div>
             ))}
         </div>
@@ -84,12 +85,12 @@ function TrendChart({ scores }) {
                 {[0, 25, 50, 75, 100].map(v => (
                     <g key={v}>
                         <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#E8E6E1" strokeWidth="1" />
-                        <text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="10" fill="#B3B0A6">{v}</text>
+                        <text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="12" fill="#B3B0A6">{v}</text>
                     </g>
                 ))}
                 {exams.map((e, i) => (
                     // 第一個靠左、最後一個靠右對齊，才不會壓到左邊的分數刻度或超出圖
-                    <text key={e.key} x={x(i)} y={H - B + 16} textAnchor={i === 0 ? 'start' : i === exams.length - 1 ? 'end' : 'middle'} fontSize="10" fill="#8299A8">
+                    <text key={e.key} x={x(i)} y={H - B + 16} textAnchor={i === 0 ? 'start' : i === exams.length - 1 ? 'end' : 'middle'} fontSize="12" fill="#8299A8">
                         <tspan x={x(i)}>{shortDate(e.date)}</tspan>
                         <tspan x={x(i)} dy="12">{e.name.length > 6 ? e.name.slice(-5) : e.name}</tspan>
                     </text>
@@ -105,7 +106,7 @@ function TrendChart({ scores }) {
                         ))}
                     </g>
                 ))}
-                {ends.map(e => <text key={e.sub} x={e.x + 9} y={e.y + 4} fontSize="11" fill="#5D5963">{e.sub}</text>)}
+                {ends.map(e => <text key={e.sub} x={e.x + 9} y={e.y + 4} fontSize="13" fill="#5D5963">{e.sub}</text>)}
             </svg>
             {hover && (
                 <div className="absolute pointer-events-none bg-white border border-[#E8E6E1] shadow-md rounded-lg px-2.5 py-1.5 text-xs font-sans text-[#5D5963]"
@@ -173,7 +174,7 @@ function AddScores({ s, onClose, onSaved }) {
                     </label>
                 ))}
             </div>
-            <p className="text-[11px] text-[#B3B0A6]">只能登記你教 {s.name} 的科目；沒考或還不知道的科目留空就好。</p>
+            <p className="text-[12.5px] text-[#B3B0A6]">只能登記你教 {s.name} 的科目；沒考或還不知道的科目留空就好。</p>
             <ErrorBox error={state.error} />
             <div className="flex items-center justify-between">
                 <ToolBadge server="records" tool="record_exam_score" />

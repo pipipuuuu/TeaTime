@@ -163,7 +163,7 @@ export default function NewClassForm({ student, onCancel, onSubmit, existing = [
                         這段時間你的 Google 日曆是「忙碌」（{clash.map(b => `${fmtTime(b.start)}–${fmtTime(b.end)}`).join('、')}），確定還要排嗎？
                     </div>
                 ) : !calReady && (
-                    <p className="text-[11px] font-sans text-[#B3B0A6]">到「行事曆」連接 Google 日曆，排課時就會提醒你和私人行程撞時間。</p>
+                    <p className="text-[12.5px] font-sans text-[#B3B0A6]">到「行事曆」連接 Google 日曆，排課時就會提醒你和私人行程撞時間。</p>
                 )}
                 <div className="flex justify-end gap-2 pt-1">
                     <Btn type="button" variant="ghost" onClick={onCancel}>取消</Btn>

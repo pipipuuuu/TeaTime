@@ -34,12 +34,12 @@ function TemplateCard({ settings, applyPreset, templates, activeTemplate, onSave
                                 <div className="flex items-center gap-1 text-xs font-sans font-medium text-[#5D5963]">
                                     {on && <Check className="w-3 h-3 text-[#8299A8]" />}{p.name}
                                 </div>
-                                <div className="text-[10px] font-sans text-[#8A8790] leading-snug">{p.desc}</div>
+                                <div className="text-[12px] font-sans text-[#8A8790] leading-snug">{p.desc}</div>
                             </button>
                         );
                     })}
                 </div>
-                <p className="text-[10px] text-[#B3B0A6] font-sans mt-1">只改紙張、欄數、字級這些版面設定，學校名稱和標題不會動。</p>
+                <p className="text-[12px] text-[#B3B0A6] font-sans mt-1">只改紙張、欄數、字級這些版面設定，學校名稱和標題不會動。</p>
             </div>
 
             <div className="border-t border-[#E8E6E1] pt-2.5">
@@ -64,7 +64,7 @@ function TemplateCard({ settings, applyPreset, templates, activeTemplate, onSave
                             </div>
                         ))}
                     </div>
-                ) : <p className="text-[11px] text-[#B3B0A6] font-sans mb-2">還沒有範本。調好版面後取個名字存起來，下次一鍵套用。</p>}
+                ) : <p className="text-[12.5px] text-[#B3B0A6] font-sans mb-2">還沒有範本。調好版面後取個名字存起來，下次一鍵套用。</p>}
                 {modified && (
                     <button onClick={() => onSave(active.name)}
                         className="w-full mb-1.5 py-1.5 rounded-lg text-xs font-sans font-medium bg-[#8299A8] text-white hover:bg-[#6B85A0] transition-colors">
@@ -92,7 +92,7 @@ function ScoreBox({ settings, set, selectedExams }) {
         const count = selectedExams.filter(e => (e.questionType ?? extractContent(e).type ?? 'single') === type).length;
         return count ? { type, count, points: pointsOf(settings, type) } : null;
     }).filter(Boolean);
-    if (!rows.length) return <p className="text-[11px] text-[#B3B0A6] font-sans">選了題目之後，這裡會算總分。</p>;
+    if (!rows.length) return <p className="text-[12.5px] text-[#B3B0A6] font-sans">選了題目之後，這裡會算總分。</p>;
     const total = rows.reduce((s, r) => s + r.count * r.points, 0);
     return (
         <div className="bg-[#F9F8F6] rounded-xl p-3 space-y-2">

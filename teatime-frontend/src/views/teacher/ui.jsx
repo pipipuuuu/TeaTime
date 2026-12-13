@@ -33,7 +33,7 @@ const SHOW_TOOLS = (() => {
 export function ToolBadge({ server, tool }) {
     if (!SHOW_TOOLS) return null;
     return (
-        <span className="inline-flex items-center gap-1 text-[11px] font-mono text-[#8299A8] bg-[#F4F4F1] border border-[#E8E6E1] rounded-full px-2 py-0.5">
+        <span className="inline-flex items-center gap-1 text-[12.5px] font-mono text-[#8299A8] bg-[#F4F4F1] border border-[#E8E6E1] rounded-full px-2 py-0.5">
             <Plug className="w-3 h-3" />{server}/{tool}
         </span>
     );

@@ -155,17 +155,17 @@ export default function WeakPractice({ practice }) {
                                        onChange={() => toggle(x.topic)} aria-label={`針對「${x.topic}」出題`} />
                                 <span className="min-w-0 flex-1 cursor-pointer" onClick={() => !busy && toggle(x.topic)}>
                                     <span className="text-[#5D5963]">{x.topic}</span>
-                                    <span className="block text-[11px] text-[#8299A8]">
+                                    <span className="block text-[12.5px] text-[#8299A8]">
                                         {x.subject}・{x.unit_label ? `${x.grade}${x.unit_label}` : `${x.unit || '沒有對到課本單元'}（只依觀念出題）`}
                                     </span>
                                 </span>
                                 {qs.length > 0 ? (
                                     <button onClick={() => setOpen(isOpen ? null : x.topic)}
-                                            className="flex items-center text-[11px] text-[#8299A8] hover:text-[#5D5963] flex-shrink-0 mt-0.5">
+                                            className="flex items-center text-[12.5px] text-[#8299A8] hover:text-[#5D5963] flex-shrink-0 mt-0.5">
                                         題庫 {qs.length} 題・{isOpen ? '收起' : '查看'}
                                         {isOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
                                     </button>
-                                ) : <span className="text-[11px] text-[#B3B0A6] flex-shrink-0 mt-0.5">題庫還沒有</span>}
+                                ) : <span className="text-[12.5px] text-[#B3B0A6] flex-shrink-0 mt-0.5">題庫還沒有</span>}
                             </div>
                             {isOpen && qs.length > 0 && (
                                 <ul className="mt-1.5 ml-5 space-y-1.5">
@@ -180,7 +180,7 @@ export default function WeakPractice({ practice }) {
                                                         // 程式依資料畫的氣候圖、等高線圖（點開看大圖）
                                                         <img src={e.content.figure.image} alt="題目附圖" className="mt-1 max-h-32 rounded border border-[#E8E6E1]" />
                                                     )}
-                                                    <span className="block text-[11px] text-[#8299A8] mt-0.5">
+                                                    <span className="block text-[12.5px] text-[#8299A8] mt-0.5">
                                                         答案 {e.answerText || '—'}
                                                         {c && <span className={`ml-2 ${c[1]}`}>{c[0]}</span>}
                                                         <span className="ml-2 text-[#B3B0A6]">點開看選項和詳解</span>
@@ -199,7 +199,7 @@ export default function WeakPractice({ practice }) {
             {/* 題型：和智能出題同一份，依科目列出（社會有題組、國文有字音字形…）；每個勾選的觀念都照這個出 */}
             {shownSubjects.map(subj => (
                 <div key={subj} className="mt-2.5 rounded border border-[#E8E6E1] bg-white px-2.5 py-2">
-                    <div className="text-[11px] text-[#8299A8] mb-1">
+                    <div className="text-[12.5px] text-[#8299A8] mb-1">
                         {subj} 題型（每個觀念各出）
                     </div>
                     <div className="space-y-1">

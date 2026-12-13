@@ -39,7 +39,7 @@ export default function ParentView({ user, onLogout }) {
                 <div className="h-14 bg-[#06C755] text-white flex items-center justify-between px-4 flex-shrink-0">
                     <div>
                         <div className="font-bold text-sm">TeaTime 家教班</div>
-                        <div className="text-[11px] opacity-80">LINE 官方帳號（示範畫面）</div>
+                        <div className="text-[12.5px] opacity-80">LINE 官方帳號（示範畫面）</div>
                     </div>
                     <button onClick={onLogout} className="p-1.5 rounded hover:bg-white/20"><LogOut className="w-4 h-4" /></button>
                 </div>
@@ -62,7 +62,7 @@ export default function ParentView({ user, onLogout }) {
                                         <div key={i} className="grid grid-cols-[minmax(0,1fr)_64px_30px] gap-2 items-center text-xs text-[#5D5963]">
                                             <div className="min-w-0">
                                                 <div className="leading-snug line-clamp-2">{h.unit || h.subject || '成績'}</div>
-                                                <div className="text-[11px] text-[#B3B0A6] whitespace-nowrap">{fmtDate(h.date)}{h.subject ? `・${h.subject}` : ''}</div>
+                                                <div className="text-[12.5px] text-[#B3B0A6] whitespace-nowrap">{fmtDate(h.date)}{h.subject ? `・${h.subject}` : ''}</div>
                                             </div>
                                             <ScoreBar score={h.score} />
                                             <span className="text-right">{h.score}</span>
@@ -83,17 +83,17 @@ export default function ParentView({ user, onLogout }) {
                             : !upcoming.loading && <div className="text-xs text-[#B3B0A6]">這週沒有排課</div>}
                     </div>
 
-                    <div className="text-center text-[11px] text-[#B3B0A6]">老師傳來的訊息</div>
+                    <div className="text-center text-[12.5px] text-[#B3B0A6]">老師傳來的訊息</div>
                     <ErrorBox error={inbox.error} />
                     {messages.length === 0 ? (
                         <div className="text-center text-xs text-[#B3B0A6] py-2">還沒有訊息（老師在「家長通知」核准送出後會出現在這裡）</div>
                     ) : messages.map((m, i) => (
                         <div key={i} className="flex">
                             <div className="bg-white rounded-2xl rounded-tl-sm px-3 py-2 text-sm text-[#5D5963] whitespace-pre-wrap max-w-[85%] shadow-sm">
-                                {m.kind === 'payment' && <div className="text-[11px] text-[#BA8781] mb-0.5">繳費提醒</div>}
-                                {m.kind === 'class_report' && <div className="text-[11px] text-[#6E8B71] mb-0.5">課堂回報</div>}
+                                {m.kind === 'payment' && <div className="text-[12.5px] text-[#BA8781] mb-0.5">繳費提醒</div>}
+                                {m.kind === 'class_report' && <div className="text-[12.5px] text-[#6E8B71] mb-0.5">課堂回報</div>}
                                 {m.text}
-                                <div className="text-[10px] text-[#B3B0A6] mt-1 text-right">{new Date(m.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}</div>
+                                <div className="text-[12px] text-[#B3B0A6] mt-1 text-right">{new Date(m.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}</div>
                             </div>
                         </div>
                     ))}

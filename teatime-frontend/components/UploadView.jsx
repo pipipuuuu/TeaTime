@@ -151,7 +151,7 @@ function SourcePreview({ src }) {
     }, [src]);
 
     if (state.loading) return <div className="flex items-center gap-2 text-xs text-[#B3B0A6] py-6 justify-center"><Loader className="w-4 h-4 animate-spin" />讀取原始檔…</div>;
-    if (!state.url) return <p className="text-[11px] text-[#B3B0A6] font-sans mb-2">{state.error || '這份教材沒有原始檔可以顯示，下面是讀到的文字。'}</p>;
+    if (!state.url) return <p className="text-[12.5px] text-[#B3B0A6] font-sans mb-2">{state.error || '這份教材沒有原始檔可以顯示，下面是讀到的文字。'}</p>;
     return (
         <div className="rounded-lg overflow-hidden border border-[#E8E6E1] bg-[#F4F4F1] mb-3">
             {state.image
@@ -874,7 +874,7 @@ export default function UploadView({ setCurrentView }) {
                         {figSrc && <SourcePreview src={figSrc} />}
                         {(!figSrc || showScanFull) && (
                             <>
-                                {figSrc && <p className="text-[11px] text-[#B3B0A6] font-sans mb-1">AI 出題時讀的是這些文字（圖、表格、注音可能讀不完整）：</p>}
+                                {figSrc && <p className="text-[12.5px] text-[#B3B0A6] font-sans mb-1">AI 出題時讀的是這些文字（圖、表格、注音可能讀不完整）：</p>}
                                 <p className={`text-[#8299A8] font-sans text-sm leading-relaxed whitespace-pre-line ${showScanFull ? 'max-h-[50vh] overflow-y-auto' : 'line-clamp-4'}`}>
                                     {scanResult.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').replace(/ {2,}/g, ' ').trim()}
                                 </p>
@@ -1035,7 +1035,7 @@ export default function UploadView({ setCurrentView }) {
                                                 </span>
                                                 <span className="text-xs text-[#B3B0A6] ml-2 hidden sm:inline">{r.desc}</span>
                                                 <div className="flex items-center gap-2 mt-1.5">
-                                                    <div className="inline-flex rounded-full border border-[#B3B0A6] overflow-hidden text-[11px]">
+                                                    <div className="inline-flex rounded-full border border-[#B3B0A6] overflow-hidden text-[12.5px]">
                                                         {[['single', '單題'], ['group', '題組']].map(([m, txt]) => (
                                                             <button key={m} type="button" onClick={() => setMode(r.key, m)}
                                                                 className={`px-2.5 py-0.5 flex items-center gap-0.5 transition-colors ${
@@ -1197,8 +1197,8 @@ export default function UploadView({ setCurrentView }) {
                         )
                     )}
                     <p className="text-xs text-[#B3B0A6] font-sans text-center">
-                        提示：<kbd className="bg-[#F4F4F1] px-1.5 py-0.5 rounded text-[10px] border border-[#E8E6E1]">Ctrl</kbd>
-                        +<kbd className="bg-[#F4F4F1] px-1.5 py-0.5 rounded text-[10px] border border-[#E8E6E1]">Enter</kbd> 快速開始出題
+                        提示：<kbd className="bg-[#F4F4F1] px-1.5 py-0.5 rounded text-[12px] border border-[#E8E6E1]">Ctrl</kbd>
+                        +<kbd className="bg-[#F4F4F1] px-1.5 py-0.5 rounded text-[12px] border border-[#E8E6E1]">Enter</kbd> 快速開始出題
                     </p>
                 </form>
             </div>
@@ -1277,7 +1277,8 @@ export default function UploadView({ setCurrentView }) {
 
             {/* ── #6/#7 輸入模式切換 Tab ────────────────────────────────── */}
             {/* 只剩課本單元時不用顯示切換列 */}
-            {SHOW_UPLOAD_SOURCES && <div className="flex bg-[#F4F4F1] rounded-xl p-1 mb-4 gap-1">
+            {/* 手機上排成 2×2（四個擠一排時「圖片 / 截圖」會斷成兩行） */}
+            {SHOW_UPLOAD_SOURCES && <div className="grid grid-cols-2 sm:flex bg-[#F4F4F1] rounded-xl p-1 mb-4 gap-1">
                 {[
                     { id: 'curriculum', icon: Library, label: '課本單元', desc: '康軒・各科各冊' },
                     { id: 'file',  icon: FileText, label: '文件上傳',  desc: 'PDF / DOCX / TXT' },
@@ -1285,14 +1286,14 @@ export default function UploadView({ setCurrentView }) {
                     { id: 'text',  icon: AlignLeft, label: '直接輸入', desc: '貼上教材文字' },
                 ].map(m => (
                     <button key={m.id} onClick={() => { setInputMode(m.id); setError(''); }}
-                        className={`flex-1 flex flex-col items-center py-2.5 px-2 rounded-lg text-xs font-sans transition-colors ${
+                        className={`flex-1 flex flex-col items-center py-2.5 px-2 rounded-lg text-xs font-sans whitespace-nowrap transition-colors ${
                             inputMode === m.id
                                 ? 'bg-white shadow-sm text-[#5D5963] font-medium'
                                 : 'text-[#B3B0A6] hover:text-[#8299A8]'
                         }`}>
                         <m.icon className="w-4 h-4 mb-0.5" />
                         <span>{m.label}</span>
-                        <span className={`text-[10px] hidden sm:block ${inputMode === m.id ? 'text-[#B3B0A6]' : 'text-[#D4D1CD]'}`}>
+                        <span className={`text-[12px] hidden sm:block ${inputMode === m.id ? 'text-[#B3B0A6]' : 'text-[#D4D1CD]'}`}>
                             {m.desc}
                         </span>
                     </button>

@@ -53,11 +53,11 @@ export default function Sidebar({ currentView, setCurrentView, collapsed = false
                             ? <div className="mx-2 mb-2 border-t border-[#E8E6E1]" />
                             : group.collapsible ? (
                                 <button onClick={toggleTools} aria-expanded={toolsOpen}
-                                        className="w-full flex items-center justify-between px-2 mb-1.5 text-[11px] font-sans tracking-widest text-[#B3B0A6] hover:text-[#8299A8]">
+                                        className="w-full flex items-center justify-between px-2 mb-1.5 text-[12.5px] font-sans tracking-widest text-[#B3B0A6] hover:text-[#8299A8]">
                                     {group.title}
                                     <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${toolsOpen ? '' : '-rotate-90'}`} />
                                 </button>
-                            ) : <div className="px-2 mb-1.5 text-[11px] font-sans tracking-widest text-[#B3B0A6]">{group.title}</div>}
+                            ) : <div className="px-2 mb-1.5 text-[12.5px] font-sans tracking-widest text-[#B3B0A6]">{group.title}</div>}
                         {open && <div className="space-y-1">
                             {group.items.map(item => (
                                 <button

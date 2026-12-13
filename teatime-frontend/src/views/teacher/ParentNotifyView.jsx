@@ -68,9 +68,9 @@ function ParentList({ onOpen }) {
                                         <span className="block text-xs font-sans text-[#8299A8] truncate">{p.studentName}（{p.grade}）的家長</span>
                                         <span className="flex flex-wrap gap-1 mt-1.5">
                                             {p.lineLinked
-                                                ? <span className="text-[11px] font-sans bg-[#06C755]/10 text-[#06A045] rounded-full px-2 py-0.5">已綁定 LINE</span>
-                                                : <span className="text-[11px] font-sans bg-[#BA8781]/10 text-[#BA8781] rounded-full px-2 py-0.5">未綁定 LINE</span>}
-                                            {p.unpaid && <span className="text-[11px] font-sans bg-[#E5D298]/40 text-[#9A8540] rounded-full px-2 py-0.5">學費未繳</span>}
+                                                ? <span className="text-[12.5px] font-sans bg-[#06C755]/10 text-[#06A045] rounded-full px-2 py-0.5">已綁定 LINE</span>
+                                                : <span className="text-[12.5px] font-sans bg-[#BA8781]/10 text-[#BA8781] rounded-full px-2 py-0.5">未綁定 LINE</span>}
+                                            {p.unpaid && <span className="text-[12.5px] font-sans bg-[#E5D298]/40 text-[#9A8540] rounded-full px-2 py-0.5">學費未繳</span>}
                                         </span>
                                     </span>
                                     <ChevronRight className="w-4 h-4 text-[#B3B0A6] flex-shrink-0 mt-1" />
@@ -172,22 +172,22 @@ function Conversation({ studentId, autoDraft }) {
                     m.fromParent ? (
                         <div key={i} className="flex justify-start">
                             <div className="max-w-[85%]">
-                                <div className="text-[11px] font-sans text-[#8299A8] mb-1">{p.parentName || '家長'}</div>
+                                <div className="text-[12.5px] font-sans text-[#8299A8] mb-1">{p.parentName || '家長'}</div>
                                 <div className="bg-white text-[#5D5963] border border-[#E8E6E1] rounded-2xl rounded-tl-sm px-3.5 py-2 text-sm font-sans whitespace-pre-wrap">
                                     {m.text}
                                 </div>
-                                <div className="text-[11px] font-sans text-[#B3B0A6] mt-1">{fmtAt(m.at)}</div>
+                                <div className="text-[12.5px] font-sans text-[#B3B0A6] mt-1">{fmtAt(m.at)}</div>
                             </div>
                         </div>
                     ) : (
                     <div key={i} className="flex justify-end">
                         <div className="max-w-[85%]">
                             <div className="bg-[#8299A8] text-white rounded-2xl rounded-tr-sm px-3.5 py-2 text-sm font-sans whitespace-pre-wrap">
-                                {m.kind === 'payment' && <div className="text-[11px] text-white/80 mb-0.5">繳費提醒</div>}
-                                {m.kind === 'class_report' && <div className="text-[11px] text-white/80 mb-0.5">課堂回報</div>}
+                                {m.kind === 'payment' && <div className="text-[12.5px] text-white/80 mb-0.5">繳費提醒</div>}
+                                {m.kind === 'class_report' && <div className="text-[12.5px] text-white/80 mb-0.5">課堂回報</div>}
                                 {m.text}
                             </div>
-                            <div className="text-[11px] font-sans text-[#B3B0A6] mt-1 text-right">{fmtAt(m.at)}</div>
+                            <div className="text-[12.5px] font-sans text-[#B3B0A6] mt-1 text-right">{fmtAt(m.at)}</div>
                         </div>
                     </div>
                     )
@@ -204,7 +204,7 @@ function Conversation({ studentId, autoDraft }) {
                             <div key={d.id} className={`flex items-start gap-2 rounded-md px-2 py-1.5 text-xs font-sans ${using?.id === d.id ? 'bg-[#8299A8]/15' : 'bg-white'}`}>
                                 <span className="flex-shrink-0 font-medium text-[#8299A8] w-14">{draftDate(d.createdAt)}</span>
                                 <span className="flex-1 min-w-0 text-[#5D5963] line-clamp-2 whitespace-pre-wrap">
-                                    {d.kind === 'class_report' && <span className="mr-1 rounded bg-[#9CB39E]/20 px-1 text-[11px] text-[#5E7A61]">課堂回報</span>}
+                                    {d.kind === 'class_report' && <span className="mr-1 rounded bg-[#9CB39E]/20 px-1 text-[12.5px] text-[#5E7A61]">課堂回報</span>}
                                     {d.text}
                                 </span>
                                 {using?.id === d.id
@@ -237,7 +237,7 @@ function Conversation({ studentId, autoDraft }) {
                           placeholder={drafting ? 'AI 草擬中…' : `輸入要傳給${p.parentName}的訊息，或按上面的按鈕讓 AI 先草擬`}
                           className="w-full border border-[#B3B0A6] rounded-lg p-3 text-sm font-sans focus:outline-none focus:border-[#8299A8]" />
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-sans text-[#B3B0A6]">只包含這位學生自己的成績，不會出現其他學生或全班排名（資料最小化，第 9 週）。</span>
+                    <span className="text-[12.5px] font-sans text-[#B3B0A6]">只包含這位學生自己的成績，不會出現其他學生或全班排名（資料最小化，第 9 週）。</span>
                     <div className="flex flex-wrap gap-2">
                         <Btn variant="ghost" disabled={!text.trim() || drafting} onClick={saveAsDraft}><Save className="w-4 h-4" />{using ? '存回草稿' : '存成草稿'}</Btn>
                         <Btn disabled={!p.lineLinked || !text.trim()} onClick={() => setApproval(using?.kind === 'class_report' && using.sessionId ? {

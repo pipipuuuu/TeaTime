@@ -104,7 +104,7 @@ function LineBind({ s }) {
                         <Btn variant="ghost" className="!py-1 !px-2.5 text-xs" onClick={copy}>
                             {state.copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}{state.copied ? '已複製' : '複製給家長'}
                         </Btn>
-                        {!res.lineConfigured && <div className="text-[11px] text-[#9A6B2F]">LINE 通知還沒開放，家長綁好前訊息不會真的送出。</div>}
+                        {!res.lineConfigured && <div className="text-[12.5px] text-[#9A6B2F]">LINE 通知還沒開放，家長綁好前訊息不會真的送出。</div>}
                     </div>
                 )}
             </div>
@@ -189,13 +189,13 @@ export default function StudentsView({ initialSelected = null, onStartClass, onD
                                 <span className="flex-1 min-w-0">
                                     <span className="flex items-center gap-1.5 flex-wrap">
                                         <span className="font-bold text-[#5D5963]">{s.name}</span>
-                                        {LINK_BADGE[s.link] && <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 ${LINK_BADGE[s.link].cls}`}>{LINK_BADGE[s.link].text}</span>}
+                                        {LINK_BADGE[s.link] && <span className={`text-[12.5px] font-sans rounded-full px-2 py-0.5 ${LINK_BADGE[s.link].cls}`}>{LINK_BADGE[s.link].text}</span>}
                                     </span>
                                     <span className="block text-xs font-sans text-[#8299A8] truncate">
                                         {s.link === 'accepted' ? `${s.grade || ''}${s.school ? `${s.grade ? '・' : ''}${s.school}` : ''}` : '學生接受邀請後，才會顯示姓名、年級、學校'}
                                     </span>
                                     <span className="flex flex-wrap gap-1 mt-1.5">
-                                        {s.subjects.map(sub => <span key={sub} className="text-[11px] font-sans bg-[#F4F4F1] text-[#5D5963] rounded-full px-2 py-0.5">{sub}</span>)}
+                                        {s.subjects.map(sub => <span key={sub} className="text-[12.5px] font-sans bg-[#F4F4F1] text-[#5D5963] rounded-full px-2 py-0.5">{sub}</span>)}
                                     </span>
                                 </span>
                                 <ChevronRight className="w-4 h-4 text-[#B3B0A6] flex-shrink-0" />
@@ -257,7 +257,7 @@ function AddStudent({ teacherName, onClose, onInvited }) {
                             </div>
                         </div>
                         <label className="block text-xs font-sans text-[#8299A8]">家長稱呼（可不填）<input className={input} value={f.parent_name} onChange={set('parent_name')} placeholder="例如：吳媽媽" /></label>
-                        <p className="text-[11px] font-sans text-[#B3B0A6] flex items-start gap-1">
+                        <p className="text-[12.5px] font-sans text-[#B3B0A6] flex items-start gap-1">
                             <Mail className="w-3.5 h-3.5 flex-shrink-0 mt-px" />
                             邀請會寄到學生的星星助教信箱：「嗨～我是{teacherName}！請加入我的課程」。學生按「接受」後，兩邊才會連在一起。
                             姓名、年級、學校不用填，會用學生第一次登入星星助教時自己填的資料；學生還沒登入過的話，名單上會先顯示 Gmail。
@@ -415,7 +415,7 @@ function ProfileCard({ s, linked, privacy, onDraftReport, onSaved }) {
                 {linked && <LineBind s={s} />}
             </div>
             {privacy && (
-                <div className="mt-4 flex items-center gap-1 text-[11px] font-sans text-[#B3B0A6]">
+                <div className="mt-4 flex items-center gap-1 text-[12.5px] font-sans text-[#B3B0A6]">
                     <Info className="w-3 h-3" />這份資料標記為 {privacy}，只給老師看（第 6 週 _meta 範例 3）
                 </div>
             )}
@@ -453,7 +453,7 @@ function EditStudent({ s, onCancel, onSaved }) {
                 <input value={parent} onChange={e => setParent(e.target.value)} placeholder="例如：吳媽媽"
                        className="w-full border border-[#B3B0A6] rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:border-[#8299A8]" />
             </label>
-            <p className="text-[11px] text-[#B3B0A6]">姓名、年級、學校是學生在星星助教自己填的，要改請學生到星星助教的個人檔案修改。</p>
+            <p className="text-[12.5px] text-[#B3B0A6]">姓名、年級、學校是學生在星星助教自己填的，要改請學生到星星助教的個人檔案修改。</p>
             <ErrorBox error={state.error} />
             <div className="flex items-center justify-between">
                 <ToolBadge server="records" tool="update_student" />
@@ -581,8 +581,8 @@ function ScheduleCard({ s, linked, onStartClass }) {
                                                 c.materialTitle && `教材：${c.materialTitle}`, c.noMaterial && '不用教材'].filter(Boolean).join('・')}</span>
                                             {(noTitle || noMat) && (
                                                 <span className="flex gap-1 mt-0.5">
-                                                    {noTitle && <span className="text-[10px] rounded-full px-1.5 bg-[#BA8781]/10 text-[#BA8781]">主題未填</span>}
-                                                    {noMat && <span className="text-[10px] rounded-full px-1.5 bg-[#F4F4F1] text-[#B3B0A6]">教材未選</span>}
+                                                    {noTitle && <span className="text-[12px] rounded-full px-1.5 bg-[#BA8781]/10 text-[#BA8781]">主題未填</span>}
+                                                    {noMat && <span className="text-[12px] rounded-full px-1.5 bg-[#F4F4F1] text-[#B3B0A6]">教材未選</span>}
                                                 </span>
                                             )}
                                         </span>
@@ -686,14 +686,14 @@ function ClassHistory({ s, onClose }) {
                                     <div className="text-xs font-sans text-[#8299A8] truncate">{[c.subject, c.title, c.mode === 'offline' ? '實體' : '線上'].filter(Boolean).join('・')}</div>
                                 </div>
                                 {c.held
-                                    ? <span className="flex items-center gap-1 text-[11px] font-sans bg-[#9CB39E]/20 text-[#5E8A62] rounded-full px-2 py-0.5 flex-shrink-0"><Clock className="w-3 h-3" />{c.minutes ? `上了 ${c.minutes} 分鐘` : '上課中'}</span>
-                                    : <span className="text-[11px] font-sans bg-[#F4F4F1] text-[#B3B0A6] rounded-full px-2 py-0.5 flex-shrink-0">{c.mode === 'offline' ? '實體課' : '沒有上課紀錄'}</span>}
+                                    ? <span className="flex items-center gap-1 text-[12.5px] font-sans bg-[#9CB39E]/20 text-[#5E8A62] rounded-full px-2 py-0.5 flex-shrink-0"><Clock className="w-3 h-3" />{c.minutes ? `上了 ${c.minutes} 分鐘` : '上課中'}</span>
+                                    : <span className="text-[12.5px] font-sans bg-[#F4F4F1] text-[#B3B0A6] rounded-full px-2 py-0.5 flex-shrink-0">{c.mode === 'offline' ? '實體課' : '沒有上課紀錄'}</span>}
                             </div>
                             {c.material && (
                                 <div className="mt-2 flex items-center gap-1.5 text-xs font-sans text-[#5D5963]">
                                     <BookOpen className="w-3.5 h-3.5 text-[#8299A8] flex-shrink-0" />
                                     <span className="truncate">教材：{c.material.name}</span>
-                                    {c.material.source === 'drive' && <span className="text-[10px] rounded-full px-1.5 bg-[#5B7FA6]/10 text-[#5B7FA6] flex-shrink-0">Google 雲端</span>}
+                                    {c.material.source === 'drive' && <span className="text-[12px] rounded-full px-1.5 bg-[#5B7FA6]/10 text-[#5B7FA6] flex-shrink-0">Google 雲端</span>}
                                 </div>
                             )}
                             {c.note ? (
@@ -767,7 +767,7 @@ function AiAnalysisBlock({ s }) {
             {busy && !result ? <Loading text="AI 正在讀取成績和錯題…" /> : result ? (
                 <>
                     <div className="text-sm font-sans text-[#5D5963] whitespace-pre-wrap leading-relaxed">{result.text}</div>
-                    <div className="text-[11px] font-sans text-[#B3B0A6] mt-3">{new Date(result.at).toLocaleString('zh-TW')} 產生・AI 助理透過 MCP 讀取學習紀錄，僅供參考</div>
+                    <div className="text-[12.5px] font-sans text-[#B3B0A6] mt-3">{new Date(result.at).toLocaleString('zh-TW')} 產生・AI 助理透過 MCP 讀取學習紀錄，僅供參考</div>
                 </>
             ) : (
                 <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">按「產生分析」，AI 會整理這位學生的表現和下次上課建議。</div>
@@ -820,7 +820,7 @@ function HomeworkCard({ s }) {
                                 {/* 出題失敗的原因整句顯示（不截斷），老師才知道要改什麼 */}
                                 {d.status === 'error' && d.error && <span className="block text-xs text-[#BA8781] mt-0.5">{d.error}</span>}
                             </span>
-                            <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${DRAFT_STATUS[d.status][1]}`}>{DRAFT_STATUS[d.status][0]}</span>
+                            <span className={`text-[12.5px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${DRAFT_STATUS[d.status][1]}`}>{DRAFT_STATUS[d.status][0]}</span>
                             {d.status !== 'generating' && (
                                 <Btn className="!py-1 text-xs flex-shrink-0" onClick={() => { setNotice(''); setOpen({ type: 'new', draft: d }); }}>
                                     {d.status === 'ready' ? '檢查並發布' : '補寫並出題'}
@@ -847,7 +847,7 @@ function HomeworkCard({ s }) {
                                     {sub ? `・答對 ${sub.score} / ${sub.results.length} 題${sub.done ? '・已完成' : '・複習中'}` : status !== 'upcoming' ? '・還沒寫' : ''}
                                 </span>
                             </span>
-                            <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${STATUS[status][1]}`}>{STATUS[status][0]}</span>
+                            <span className={`text-[12.5px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${STATUS[status][1]}`}>{STATUS[status][0]}</span>
                             {status === 'upcoming' && (
                                 <Btn variant="ghost" className="!py-1 text-xs flex-shrink-0" onClick={() => { setNotice(''); setOpen({ type: 'edit', assignment: a }); }}>編輯</Btn>
                             )}
@@ -916,7 +916,7 @@ function StudentMessagesCard({ s }) {
                                 {b.questions.map(q => (
                                     <li key={q.id} className="rounded-xl rounded-tl-sm bg-[#F4F4F1] px-3 py-2 text-sm font-sans text-[#5D5963]">
                                         <div className="whitespace-pre-wrap break-words">{q.text}</div>
-                                        <div className="text-[11px] text-[#B3B0A6] mt-1">{when(q.askedAt)} 記下</div>
+                                        <div className="text-[12.5px] text-[#B3B0A6] mt-1">{when(q.askedAt)} 記下</div>
                                     </li>
                                 ))}
                             </ul>
@@ -948,7 +948,7 @@ function ProgressCard({ s, studentId }) {
                         p.weakTopics.slice(0, 5).map(w => (
                             <span key={w.topic} className="text-xs font-sans bg-[#BA8781]/10 text-[#BA8781] border border-[#BA8781]/30 rounded-full px-2 py-0.5">{w.topic} ×{w.count}</span>
                         ))}
-                    {p?._meta && <span className="text-[11px] font-sans text-[#B3B0A6] ml-auto">可信度 {Math.round(p._meta.confidence * 100)}%（共 {p._meta.sample_size ?? 0} 筆紀錄）</span>}
+                    {p?._meta && <span className="text-[12.5px] font-sans text-[#B3B0A6] ml-auto">可信度 {Math.round(p._meta.confidence * 100)}%（共 {p._meta.sample_size ?? 0} 筆紀錄）</span>}
                 </div>
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                     {/* 成績分兩種分開算：上課的隨堂測驗、星星助教的課後作業 */}
@@ -991,7 +991,7 @@ function ScoreKind({ title, empty, sum, rows }) {
                 <div className="text-4xl font-bold text-[#5D5963]">{sum?.average ?? '—'}</div>
                 <div className="pb-1">
                     <div className="flex items-center gap-1 text-sm font-sans" style={{ color: t.color }}><t.icon className="w-4 h-4" />{t.text}</div>
-                    <div className="text-[11px] font-sans text-[#B3B0A6]">平均分數（{sum?.count ?? 0} 次）</div>
+                    <div className="text-[12.5px] font-sans text-[#B3B0A6]">平均分數（{sum?.count ?? 0} 次）</div>
                 </div>
             </div>
             <div className="space-y-2">
@@ -1000,7 +1000,7 @@ function ScoreKind({ title, empty, sum, rows }) {
                     <div key={i} className="grid grid-cols-[minmax(0,1fr)_56px_28px] sm:grid-cols-[minmax(0,1fr)_64px_28px] items-center gap-2 text-xs font-sans">
                         <div className="min-w-0" title={`${h.subject}・${h.unit}`}>
                             <div className="text-[#5D5963] leading-snug line-clamp-2">{h.unit || h.subject}</div>
-                            <div className="text-[11px] text-[#B3B0A6] whitespace-nowrap">{shortDate(h.date)}{h.subject ? `・${h.subject}` : ''}</div>
+                            <div className="text-[12.5px] text-[#B3B0A6] whitespace-nowrap">{shortDate(h.date)}{h.subject ? `・${h.subject}` : ''}</div>
                         </div>
                         <ScoreBar score={h.score} />
                         <span className="text-right font-medium text-[#5D5963]">{h.score}</span>

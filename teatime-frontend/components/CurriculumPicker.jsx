@@ -151,7 +151,7 @@ export function CurriculumPicker({ initialUnits = [], onConfirm }) {
                                         <Chip key={s} active={current?.semester === s} disabled={!b}
                                             onClick={() => { if (b && current?.semester !== s) { setGrade(b.grade); setSemester(s); setPicked(new Set()); retry(); } }}>
                                             {name}
-                                            <span className="ml-1.5 text-[11px] opacity-60">{b ? `${b.units} 單元` : '尚未提供'}</span>
+                                            <span className="ml-1.5 text-[12.5px] opacity-60">{b ? `${b.units} 單元` : '尚未提供'}</span>
                                         </Chip>
                                     );
                                 })}
@@ -194,7 +194,7 @@ export function CurriculumPicker({ initialUnits = [], onConfirm }) {
                                                 </span>
                                                 <span className={`flex-1 text-[#5D5963] ${on ? 'font-medium' : ''}`}>{u.label}</span>
                                                 {u.has_examples && (
-                                                    <span className="text-[10px] text-[#7A9E7E] border border-[#9CB39E]/60 rounded-full px-1.5 py-0.5 whitespace-nowrap">
+                                                    <span className="text-[12px] text-[#7A9E7E] border border-[#9CB39E]/60 rounded-full px-1.5 py-0.5 whitespace-nowrap">
                                                         有試卷範例
                                                     </span>
                                                 )}
@@ -343,7 +343,7 @@ export function CurriculumScope({ units, useExamples, onUseExamples, onChars, di
                                             <span className="text-[#5D5963] leading-relaxed">
                                                 {ex.section && <span className="text-[#8299A8]">（{ex.section}）</span>}{ex.text}
                                             </span>
-                                            <span className="block mt-1 text-[10px] text-[#B3B0A6]">{ex.source}</span>
+                                            <span className="block mt-1 text-[12px] text-[#B3B0A6]">{ex.source}</span>
                                         </li>
                                     ))}
                                 </ul>

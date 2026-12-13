@@ -207,13 +207,13 @@ export default function CalendarView({ onStartClass }) {
                                     </div>
                                     <div className="hidden sm:block space-y-1">
                                         {list.slice(0, 3).map(c => (
-                                            <div key={c.id} className="rounded px-1.5 py-0.5 text-[11px] font-sans text-white truncate" style={{ backgroundColor: colorOf(c) }}>
+                                            <div key={c.id} className="rounded px-1.5 py-0.5 text-[12.5px] font-sans text-white truncate" style={{ backgroundColor: colorOf(c) }}>
                                                 {fmtTime(c.start)} {c.studentName}
                                             </div>
                                         ))}
-                                        {list.length > 3 && <div className="text-[11px] font-sans text-[#8299A8]">還有 {list.length - 3} 堂</div>}
+                                        {list.length > 3 && <div className="text-[12.5px] font-sans text-[#8299A8]">還有 {list.length - 3} 堂</div>}
                                         {busyList.slice(0, 2).map((b, i) => (
-                                            <div key={'b' + i} className="rounded px-1.5 py-0.5 text-[11px] font-sans text-[#8C897F] bg-[#ECEAE4] truncate">忙碌 {fmtTime(b.start)}</div>
+                                            <div key={'b' + i} className="rounded px-1.5 py-0.5 text-[12.5px] font-sans text-[#8C897F] bg-[#ECEAE4] truncate">忙碌 {fmtTime(b.start)}</div>
                                         ))}
                                     </div>
                                 </button>

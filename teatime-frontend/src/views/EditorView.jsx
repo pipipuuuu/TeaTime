@@ -107,7 +107,7 @@ function QuestionPicker({ allExams, loadingExams, selectedIds, selectedExams, qu
                                 <span className="text-xs font-sans text-[#5D5963] font-medium flex-1 truncate">
                                     {batch.isLegacy ? '舊有資料' : `${batch.subject}・${batch.topic}`}
                                 </span>
-                                <span className="text-[11px] text-[#B3B0A6] font-sans flex-shrink-0">{batch.isLegacy ? '' : fmtDate(batch.createdAt)} {batch.exams.length} 題</span>
+                                <span className="text-[12.5px] text-[#B3B0A6] font-sans flex-shrink-0">{batch.isLegacy ? '' : fmtDate(batch.createdAt)} {batch.exams.length} 題</span>
                             </label>
                             <div className="divide-y divide-[#F4F4F1]">
                                 {batch.exams.map(exam => {
@@ -136,9 +136,9 @@ function QuestionPicker({ allExams, loadingExams, selectedIds, selectedExams, qu
                         <p className="text-xs text-[#8A8790] font-sans flex items-center gap-1">
                             <GripVertical className="w-3 h-3" />{autoSections ? '考卷順序（依題型自動分大題）' : '考卷順序（拖拉調整）'}
                         </p>
-                        <button onClick={() => setQuestionOrder([])} className="text-[11px] text-[#B3B0A6] hover:text-[#BA8781] font-sans">全部取消</button>
+                        <button onClick={() => setQuestionOrder([])} className="text-[12.5px] text-[#B3B0A6] hover:text-[#BA8781] font-sans">全部取消</button>
                     </div>
-                    {autoSections && <p className="text-[11px] text-[#B3B0A6] font-sans mb-1.5">想自己排順序：到「版面」取消「依題型自動分大題」。</p>}
+                    {autoSections && <p className="text-[12.5px] text-[#B3B0A6] font-sans mb-1.5">想自己排順序：到「版面」取消「依題型自動分大題」。</p>}
                     <div className="space-y-1">
                         {ordered.map((exam, i) => {
                             const { stem } = extractContent(exam);
@@ -152,8 +152,8 @@ function QuestionPicker({ allExams, loadingExams, selectedIds, selectedExams, qu
                                         ? 'bg-white border-[#E8E6E1]' : dragIdx === origIdx ? 'bg-[#8299A8]/10 border-[#8299A8]/30 opacity-70 cursor-grab'
                                             : 'bg-white border-[#E8E6E1] hover:border-[#B3B0A6] cursor-grab'}`}>
                                     {!autoSections && <GripVertical className="w-3 h-3 flex-shrink-0 text-[#C8C5BE]" />}
-                                    <span className="text-[11px] font-sans text-[#B3B0A6] flex-shrink-0 w-5 text-right">{i + 1}.</span>
-                                    <span className="text-[11px] font-sans text-[#8299A8] flex-shrink-0">{typeShort(exam)}</span>
+                                    <span className="text-[12.5px] font-sans text-[#B3B0A6] flex-shrink-0 w-5 text-right">{i + 1}.</span>
+                                    <span className="text-[12.5px] font-sans text-[#8299A8] flex-shrink-0">{typeShort(exam)}</span>
                                     <span className="text-xs font-sans text-[#5D5963] flex-1 truncate">{stem || exam.title || '（無題幹）'}</span>
                                     <button onClick={() => toggle(exam.id)} title="從考卷拿掉" className="text-[#C8C5BE] hover:text-[#BA8781] flex-shrink-0"><X className="w-3 h-3" /></button>
                                 </div>
@@ -399,7 +399,7 @@ export default function EditorView({ initialExamIds = [], initialTab }) {
             className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-md text-xs font-sans font-medium transition-colors ${
                 leftTab === id ? 'bg-white text-[#5D5963] shadow-sm' : 'text-[#8A8790] hover:text-[#5D5963]'}`}>
             <Icon className="w-3.5 h-3.5" />{label}
-            {badge > 0 && <span className="ml-0.5 px-1.5 rounded-full bg-[#8299A8] text-white text-[10px] leading-4">{badge}</span>}
+            {badge > 0 && <span className="ml-0.5 px-1.5 rounded-full bg-[#8299A8] text-white text-[12px] leading-4">{badge}</span>}
         </button>
     );
     const smallBtn = 'flex items-center gap-1.5 text-xs font-sans px-3 py-1.5 rounded-lg border transition-colors disabled:opacity-60';
@@ -414,7 +414,7 @@ export default function EditorView({ initialExamIds = [], initialTab }) {
                     <div className="flex items-center justify-between mb-2">
                         <h2 className="text-base font-bold text-[#5D5963]">考卷排版</h2>
                         {leftTab === 'layout' && (
-                            <button onClick={resetSettings} title="版面設定改回預設值" className="flex items-center gap-1 text-[11px] font-sans text-[#B3B0A6] hover:text-[#5D5963]">
+                            <button onClick={resetSettings} title="版面設定改回預設值" className="flex items-center gap-1 text-[12.5px] font-sans text-[#B3B0A6] hover:text-[#5D5963]">
                                 <RotateCcw className="w-3.5 h-3.5" />重設
                             </button>
                         )}
@@ -439,11 +439,11 @@ export default function EditorView({ initialExamIds = [], initialTab }) {
             {/* ── 右邊：預覽／Typst 程式碼 ── */}
             <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between px-4 py-2 bg-white border-b border-[#B3B0A6] gap-2 flex-shrink-0">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         <div className="flex items-center gap-1 bg-[#F4F4F1] rounded-lg p-0.5">
                             {[['preview', Eye, '預覽'], ['code', Code2, 'Typst']].map(([id, Icon, label]) => (
                                 <button key={id} onClick={() => setRightTab(id)}
-                                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-sans font-medium transition-colors ${
+                                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-sans font-medium whitespace-nowrap transition-colors ${
                                         rightTab === id ? 'bg-white text-[#5D5963] shadow-sm' : 'text-[#B3B0A6] hover:text-[#5D5963]'}`}>
                                     <Icon className="w-3.5 h-3.5" />{label}
                                 </button>
@@ -452,9 +452,9 @@ export default function EditorView({ initialExamIds = [], initialTab }) {
                         {/* 學生版／教師版：預覽、Word、PDF 都照這裡 */}
                         <div className="flex items-center bg-[#F4F4F1] rounded-lg p-0.5" role="group" aria-label="試卷版本">
                             <button onClick={() => set('showAnswerKey', false)}
-                                className={`text-xs font-sans font-medium px-3 py-1.5 rounded-md transition-colors ${!settings.showAnswerKey ? 'bg-white text-[#5D5963] shadow-sm' : 'text-[#B3B0A6] hover:text-[#5D5963]'}`}>學生版</button>
+                                className={`text-xs font-sans font-medium whitespace-nowrap px-3 py-1.5 rounded-md transition-colors ${!settings.showAnswerKey ? 'bg-white text-[#5D5963] shadow-sm' : 'text-[#B3B0A6] hover:text-[#5D5963]'}`}>學生版</button>
                             <button onClick={() => set('showAnswerKey', true)}
-                                className={`text-xs font-sans font-medium px-3 py-1.5 rounded-md transition-colors ${settings.showAnswerKey ? 'bg-[#9CB39E] text-white shadow-sm' : 'text-[#B3B0A6] hover:text-[#5D5963]'}`}>教師版</button>
+                                className={`text-xs font-sans font-medium whitespace-nowrap px-3 py-1.5 rounded-md transition-colors ${settings.showAnswerKey ? 'bg-[#9CB39E] text-white shadow-sm' : 'text-[#B3B0A6] hover:text-[#5D5963]'}`}>教師版</button>
                         </div>
                         {rightTab === 'preview' && pageCount > 0 && <span className="text-xs font-sans text-[#8A8790]">共 {pageCount} 頁</span>}
                     </div>

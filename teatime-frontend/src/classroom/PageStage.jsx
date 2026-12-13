@@ -405,7 +405,7 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
                     style={{ touchAction: 'none', cursor: pen ? 'crosshair' : act.current?.kind === 'pan' ? 'grabbing' : 'grab' }}
                     onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
                     onDoubleClick={() => !pen && applyFit(fitMode === 'width' ? 'page' : 'width')} />
-            {rendering && <div className="absolute top-3 left-1/2 -translate-x-1/2 text-[11px] font-sans bg-black/50 rounded-full px-3 py-1">載入第 {page + 1} 頁…</div>}
+            {rendering && <div className="absolute top-3 left-1/2 -translate-x-1/2 text-[12.5px] font-sans bg-black/50 rounded-full px-3 py-1">載入第 {page + 1} 頁…</div>}
 
             {/* 頁面工具列：翻頁、縮放、對齊 */}
             <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-0.5 bg-[#2F2D33]/90 backdrop-blur rounded-full px-1.5 py-1 shadow-lg font-sans text-white whitespace-nowrap">
@@ -417,7 +417,7 @@ export default function PageStage({ doc, title, page, onPage, pen, penColor, pen
                 <button className={btn} onClick={() => onPage(page + 1)} disabled={page >= last} title="下一頁（→）" aria-label="下一頁"><ChevronRight className="w-4 h-4" /></button>
                 <span className="w-px h-5 bg-white/20 mx-1" />
                 <button className={btn} onClick={() => zoomAt(1 / 1.25)} title="縮小（−）" aria-label="縮小"><ZoomOut className="w-4 h-4" /></button>
-                <span className="text-[11px] w-10 text-center tabular-nums">{zoomPct}%</span>
+                <span className="text-[12.5px] w-10 text-center tabular-nums">{zoomPct}%</span>
                 <button className={btn} onClick={() => zoomAt(1.25)} title="放大（+）" aria-label="放大"><ZoomIn className="w-4 h-4" /></button>
                 <span className="w-px h-5 bg-white/20 mx-1" />
                 <button className={`${btn} ${fitMode === 'page' ? 'bg-white/25' : ''}`} onClick={() => applyFit('page')} title="整頁（0）"><Maximize className="w-3.5 h-3.5" />整頁</button>

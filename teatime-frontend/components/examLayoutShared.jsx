@@ -38,7 +38,7 @@ export function Section({ title, icon: Icon, children, defaultOpen = true, hint 
                     <span className="truncate">{title}</span>
                 </div>
                 <div className="flex items-center gap-1.5 flex-shrink-0">
-                    {hint && !open && <span className="text-[11px] text-[#B3B0A6] font-sans">{hint}</span>}
+                    {hint && !open && <span className="text-[12.5px] text-[#B3B0A6] font-sans">{hint}</span>}
                     {open ? <ChevronUp className="w-4 h-4 text-[#B3B0A6]" /> : <ChevronDown className="w-4 h-4 text-[#B3B0A6]" />}
                 </div>
             </button>
@@ -104,7 +104,7 @@ export function NumberInput({ value, onChange, min = 0, max = 100, unit = 'mm', 
 export function MarginInputs({ settings, set }) {
     const box = (key, label) => (
         <label className="flex flex-col items-center gap-0.5">
-            <span className="text-[10px] text-[#B3B0A6] font-sans leading-none">{label}</span>
+            <span className="text-[12px] text-[#B3B0A6] font-sans leading-none">{label}</span>
             <input type="number" min={5} max={50} aria-label={`${label}邊距（mm）`}
                 className="w-12 border border-[#B3B0A6] rounded-md px-1 py-0.5 text-xs text-center font-sans focus:outline-none focus:border-[#8299A8] bg-white"
                 value={settings[key]}
@@ -117,7 +117,7 @@ export function MarginInputs({ settings, set }) {
             <div className="grid grid-cols-[auto_1fr_auto] items-center gap-1.5 justify-items-center">
                 <span />{box('marginTop', '上')}<span />
                 {box('marginLeft', '左')}
-                <div className="w-full h-14 border border-dashed border-[#B3B0A6] rounded bg-[#FAFAF8] flex items-center justify-center text-[10px] text-[#B3B0A6] font-sans">題目區</div>
+                <div className="w-full h-14 border border-dashed border-[#B3B0A6] rounded bg-[#FAFAF8] flex items-center justify-center text-[12px] text-[#B3B0A6] font-sans">題目區</div>
                 {box('marginRight', '右')}
                 <span />{box('marginBottom', '下')}<span />
             </div>

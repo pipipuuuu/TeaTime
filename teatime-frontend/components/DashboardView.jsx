@@ -216,7 +216,7 @@ function CoverageStats({ exams }) {
                                         <div className="w-full bg-[#E5D298]/70 rounded-sm transition-all"
                                             style={{ height: `${exams.length ? (n / exams.length) * 32 : 0}px`, marginTop: 'auto' }} />
                                     </div>
-                                    <span className="text-[10px] text-[#B3B0A6] font-sans">{'★'.repeat(i + 1)}</span>
+                                    <span className="text-[12px] text-[#B3B0A6] font-sans">{'★'.repeat(i + 1)}</span>
                                 </div>
                             ))}
                         </div>
@@ -310,7 +310,7 @@ function BatchRow({ exam, isSelected, onToggle, onView, onEdit, onExportSingle,
     const qualityIcon = exam.isValid === true
         ? <CheckCircle2 className="w-3 h-3 text-[#9CB39E] flex-shrink-0" title="AI 驗算過，答案沒問題" />
         : exam.isValid === false
-        ? <span className="flex-shrink-0 text-[11px] leading-none px-1.5 py-1 rounded bg-[#FBEFEE] text-[#9A4F47] font-sans whitespace-nowrap"
+        ? <span className="flex-shrink-0 text-[12.5px] leading-none px-1.5 py-1 rounded bg-[#FBEFEE] text-[#9A4F47] font-sans whitespace-nowrap"
                 title={why || '答案 AI 沒辦法確定，請老師確認'}>請確認答案</span>
         : null;
 
@@ -334,7 +334,7 @@ function BatchRow({ exam, isSelected, onToggle, onView, onEdit, onExportSingle,
 
             {/* 課綱：這題考哪一條學習內容（滑過去看內容） */}
             {exam.content?.syllabus?.code && (
-                <span className="flex-shrink-0 text-[11px] leading-none px-1.5 py-1 rounded bg-[#F4F4F1] text-[#8A8790] font-mono"
+                <span className="flex-shrink-0 text-[12.5px] leading-none px-1.5 py-1 rounded bg-[#F4F4F1] text-[#8A8790] font-mono"
                       title={`108 課綱 ${exam.content.syllabus.code}：${exam.content.syllabus.text || ''}`}>
                     {exam.content.syllabus.code}
                 </span>
@@ -359,7 +359,7 @@ function BatchRow({ exam, isSelected, onToggle, onView, onEdit, onExportSingle,
 
             {/* #4 108課綱 Bloom 層次 */}
             {exam.bloomLevel && (
-                <span className={`flex-shrink-0 text-[10px] px-1.5 py-0.5 rounded-full font-sans border ${
+                <span className={`flex-shrink-0 text-[12px] px-1.5 py-0.5 rounded-full font-sans border ${
                     BLOOM_COLORS[exam.bloomLevel] || 'bg-gray-50 text-gray-500 border-gray-200'
                 }`}>
                     {exam.bloomLevel}
@@ -471,7 +471,7 @@ function BatchCard({ batch, selectedIds, duplicateIds, onToggleBatch, onToggleIt
                         <span>共 {batch.exams.length} 題</span>
                         {/* #4 Bloom 層次 */}
                         {batch.bloomLevel && (
-                            <span className={`px-1.5 py-0.5 rounded-full border text-[10px] font-sans ${
+                            <span className={`px-1.5 py-0.5 rounded-full border text-[12px] font-sans ${
                                 BLOOM_COLORS[batch.bloomLevel] || 'bg-gray-50 text-gray-500 border-gray-200'
                             }`}>
                                 {batch.bloomLevel}
@@ -479,7 +479,7 @@ function BatchCard({ batch, selectedIds, duplicateIds, onToggleBatch, onToggleIt
                         )}
                         {/* #3 重複題目警告 */}
                         {batch.exams.some(e => duplicateIds.has(e.id)) && (
-                            <span className="flex items-center gap-0.5 text-amber-500 font-sans text-[10px]">
+                            <span className="flex items-center gap-0.5 text-amber-500 font-sans text-[12px]">
                                 <AlertTriangle className="w-3 h-3" />
                                 含疑似重複題
                             </span>

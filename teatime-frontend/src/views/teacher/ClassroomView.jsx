@@ -816,7 +816,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                 </div>
                 <div className="flex items-center gap-2 min-w-0">
                 {material && (
-                    <span className="hidden sm:flex items-center gap-1 text-[11px] font-sans text-white/60 flex-shrink-0">
+                    <span className="hidden sm:flex items-center gap-1 text-[12.5px] font-sans text-white/60 flex-shrink-0">
                         {material._meta?.source === 'google_drive' ? <Cloud className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
                         {material._meta?.source === 'google_drive' ? '雲端教材' : '教材庫'}
                     </span>
@@ -921,7 +921,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                                           : <User className="w-5 h-5 text-white/40" />}
                             {remoteStream && !studentCam && <CamOff text="學生關了鏡頭" />}
                             {remoteStream && !studentMic && dcOpen && <span className="absolute top-0.5 right-0.5 z-10 rounded-full bg-black/60 p-0.5"><MicOff className="w-3 h-3 text-white/90" /></span>}
-                            <span className="absolute bottom-0.5 left-1.5 text-[10px] font-sans text-white/80">{studentName}</span>
+                            <span className="absolute bottom-0.5 left-1.5 text-[12px] font-sans text-white/80">{studentName}</span>
                         </button>
                     )}
                 </div>
@@ -938,25 +938,25 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                 <div className={`${sideOpen ? 'md:flex' : 'md:hidden'} md:w-56 flex md:flex-col gap-3 flex-shrink-0`}>
                     <div className="flex-1 md:flex-none aspect-video rounded-xl bg-black/40 overflow-hidden relative flex items-center justify-center">
                         {camStream ? <video ref={camRef} autoPlay playsInline muted className="w-full h-full object-cover" /> : <CameraOff className="w-6 h-6 text-white/40" />}
-                        <span className="absolute bottom-1 left-2 text-[11px] font-sans text-white/80">老師（你）</span>
+                        <span className="absolute bottom-1 left-2 text-[12.5px] font-sans text-white/80">老師（你）</span>
                     </div>
                     <div className={`flex-1 md:flex-none aspect-video rounded-xl bg-black/40 overflow-hidden relative flex flex-col items-center justify-center text-center p-2 ${hand ? 'ring-4 ring-[#E5D298]' : ''}`}>
                         {hand && <span className="absolute top-1.5 left-1.5 z-20 flex items-center justify-center w-8 h-8 rounded-full bg-[#E5D298] text-lg shadow" title={`${studentName} 舉手了`}>✋</span>}
                         {remoteStream ? (<>
                             <video ref={remoteVideoRef} autoPlay playsInline className="absolute inset-0 w-full h-full object-cover" />
                             {!studentCam && <CamOff text={studentMic ? `${studentName} 關了鏡頭（聲音還聽得到）` : `${studentName} 關了鏡頭`} />}
-                            {!studentMic && dcOpen && <span className="absolute top-1 right-1 z-10 flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] font-sans text-white/90"><MicOff className="w-3 h-3" />麥克風關著</span>}
+                            {!studentMic && dcOpen && <span className="absolute top-1 right-1 z-10 flex items-center gap-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[12px] font-sans text-white/90"><MicOff className="w-3 h-3" />麥克風關著</span>}
                         </>) : (
                             <>
                                 <User className="w-6 h-6 text-white/40" />
-                                <span className="text-[11px] font-sans text-white/50 mt-1">
+                                <span className="text-[12.5px] font-sans text-white/50 mt-1">
                                     {peerState === 'left' ? `${studentName} 離開了`
                                         : peerState === 'connected' ? '已連線（學生沒有開鏡頭）'
                                         : peerState === 'connecting' ? '連線中…' : `等待 ${studentName} 從星星助教 APP 加入`}
                                 </span>
                             </>
                         )}
-                        <span className="absolute bottom-1 left-2 text-[11px] font-sans text-white/80">{studentName}{peerState === 'connected' && '・已連線'}</span>
+                        <span className="absolute bottom-1 left-2 text-[12.5px] font-sans text-white/80">{studentName}{peerState === 'connected' && '・已連線'}</span>
                     </div>
                     <div className="hidden md:flex flex-col flex-1 min-h-0 gap-1.5 rounded-lg bg-white/10 p-2">
                         <div className="flex items-center gap-1 text-xs font-sans text-white/80"><ListChecks className="w-3.5 h-3.5" />教學重點<span className="text-white/40">（講了就打勾）</span></div>
@@ -970,7 +970,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                                     <span className={p.done ? 'line-through decoration-white/40' : ''}>{p.text}</span>
                                 </button>
                             ))}
-                            {points && !points.length && <div className="text-[11px] font-sans text-white/40 px-1">備課時沒有寫重點：可以在下面加，或上完課再補</div>}
+                            {points && !points.length && <div className="text-[12.5px] font-sans text-white/40 px-1">備課時沒有寫重點：可以在下面加，或上完課再補</div>}
                         </div>
                         <div className="flex gap-1">
                             <input value={pointDraft} onChange={e => setPointDraft(e.target.value)} placeholder="加一個重點（Enter）"
@@ -980,7 +980,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                         </div>
                         <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="其他補充（可不填）" rows={2}
                                   className="w-full bg-white/10 rounded p-1.5 text-xs font-sans text-white placeholder-white/40 focus:outline-none resize-none" />
-                        {pointErr && <div className="text-[10px] font-sans text-[#F0B8B2]">{pointErr}</div>}
+                        {pointErr && <div className="text-[12px] font-sans text-[#F0B8B2]">{pointErr}</div>}
                     </div>
                 </div>
             </div>
@@ -1021,7 +1021,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
                         <Btn variant="ghost" onClick={() => setEnding(false)}>繼續上課</Btn>
                     </div>
                 ) : (
-                    <button onClick={() => setEnding(true)} className="flex flex-col items-center text-[11px] font-sans">
+                    <button onClick={() => setEnding(true)} className="flex flex-col items-center text-[12.5px] font-sans">
                         <span className="w-10 h-10 rounded-full bg-[#BA8781] flex items-center justify-center"><PhoneOff className="w-4 h-4" /></span>下課
                     </button>
                 )}
@@ -1037,7 +1037,7 @@ export default function ClassroomView({ studentId, classId, materialId, noMateri
 
 // 學生關鏡頭時蓋在影片上（不然只看到黑畫面，會以為壞掉）
 function CamOff({ text }) {
-    return <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[#2b2a30] text-[11px] font-sans text-white/70 text-center px-2">
+    return <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[#2b2a30] text-[12.5px] font-sans text-white/70 text-center px-2">
         <CameraOff className="w-5 h-5 text-white/40" />{text}</div>;
 }
 
@@ -1083,7 +1083,7 @@ function MaterialPlaceholder({ state, hasMaterials, loadingList, onLoad, noMater
 
 function CtrlBtn({ active, onClick, icon: Icon, label, busy = false }) {
     return (
-        <button onClick={onClick} disabled={busy} className="flex flex-col items-center text-[11px] font-sans disabled:opacity-60">
+        <button onClick={onClick} disabled={busy} className="flex flex-col items-center text-[12.5px] font-sans disabled:opacity-60">
             <span className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${active ? 'bg-[#8299A8]' : 'bg-white/10 hover:bg-white/20'}`}>
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Icon className="w-4 h-4" />}</span>
             {label}

@@ -179,13 +179,13 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
                 <div className="flex items-center gap-2">
                     <span className="font-medium text-sm truncate flex-1">{prep.title || '隨堂練習'}</span>
                     {hasKey && (
-                        <button onClick={onToggleKey} className={`inline-flex items-center gap-1 text-[11px] rounded px-1.5 py-0.5 ${keyOpen ? 'bg-[#E0B85C] text-[#2F2D33]' : 'bg-white/10 hover:bg-white/20'}`} title="你的詳解版，學生看不到">
+                        <button onClick={onToggleKey} className={`inline-flex items-center gap-1 text-[12.5px] rounded px-1.5 py-0.5 ${keyOpen ? 'bg-[#E0B85C] text-[#2F2D33]' : 'bg-white/10 hover:bg-white/20'}`} title="你的詳解版，學生看不到">
                             <KeyRound className="w-3 h-3" />詳解
                         </button>
                     )}
-                    <button onClick={onOpenPrep} className="text-[11px] text-white/60 hover:text-white underline">改備課</button>
+                    <button onClick={onOpenPrep} className="text-[12.5px] text-white/60 hover:text-white underline">改備課</button>
                 </div>
-                <div className="flex items-center gap-2 text-[11px] text-white/60">
+                <div className="flex items-center gap-2 text-[12.5px] text-white/60">
                     {linkBadge}
                     {options.star !== false && <span className="inline-flex items-center gap-0.5"><Star className="w-3 h-3 text-[#E0B85C]" />星星陪寫</span>}
                     {options.instantCheck && <span>・馬上對答案</span>}
@@ -200,24 +200,24 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
                         <label key={i} className="flex items-center gap-2 rounded-lg bg-white/5 px-2 py-1.5 cursor-pointer">
                             <input type="checkbox" checked={sel.includes(i)} onChange={e => setSel(e.target.checked ? [...sel, i] : sel.filter(x => x !== i))} />
                             <span className="flex-1 truncate">{s.name}</span>
-                            <span className="text-[11px] text-white/50">{s.items.length} 題</span>
+                            <span className="text-[12.5px] text-white/50">{s.items.length} 題</span>
                         </label>
                     ))}
                     <button onClick={start} disabled={!linkOpen || !sel.length}
                             className="w-full mt-2 inline-flex items-center justify-center gap-1.5 bg-[#9CB39E] hover:bg-[#8aa58c] disabled:bg-white/10 disabled:text-white/40 rounded-lg py-2 font-medium">
                         <Send className="w-4 h-4" />發給學生
                     </button>
-                    {!linkOpen && <div className="text-[11px] text-[#F0B8B2]">{studentName}還沒從星星助教加入上課，連上後才能發題（不然學生收不到）。</div>}
+                    {!linkOpen && <div className="text-[12.5px] text-[#F0B8B2]">{studentName}還沒從星星助教加入上課，連上後才能發題（不然學生收不到）。</div>}
                 </div>
             ) : (
                 <>
                     <div className="px-3 py-2 border-b border-white/10 space-y-1.5">
-                        <div className="text-[11px] text-white/70 flex flex-wrap gap-x-2">
+                        <div className="text-[12.5px] text-white/70 flex flex-wrap gap-x-2">
                             <span>{linkOpen ? (acked ? '✓ 學生收到了' : <><Loader2 className="inline w-3 h-3 animate-spin" /> 傳送中…</>) : <span className="text-[#F0B8B2]">學生斷線了，連回來會接著寫（答案不會不見）</span>}</span>
                             {doneAt && <span className="text-[#A8C5AA]">・學生說寫完了</span>}
                         </div>
                         {linkOpen && acked && stuVer !== null && stuVer < STUDENT_VER && (
-                            <div className="rounded-md bg-[#E0B85C]/20 border border-[#E0B85C]/50 px-2 py-1.5 text-[11px] text-[#F3DFA8] leading-relaxed">
+                            <div className="rounded-md bg-[#E0B85C]/20 border border-[#E0B85C]/50 px-2 py-1.5 text-[12.5px] text-[#F3DFA8] leading-relaxed">
                                 {studentName}的星星助教是舊版，{quizDoc ? '看不到考卷題目' : '有些功能不能用'}。
                                 請{studentName}按「離開」，把星星助教整個關掉再打開（電腦就重新整理），然後重新加入上課；題目和寫好的答案會自動補上。
                             </div>
@@ -229,7 +229,7 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
                             <Stat n={count('right')} label="對" cls="text-[#A8C5AA]" on={only === 'right'} onClick={() => setOnly(o => o === 'right' ? null : 'right')} />
                         </div>
                         {quizDoc && (
-                            <div className="flex items-center gap-1.5 text-[11px] text-white/70">
+                            <div className="flex items-center gap-1.5 text-[12.5px] text-white/70">
                                 <MapPin className="w-3 h-3 flex-shrink-0" />
                                 <span className="flex-1 truncate">{stuPage === undefined ? `${studentName}還沒翻考卷` : stuPage === null ? `${studentName}在看你的畫面` : `${studentName}在看考卷第 ${stuPage + 1} 頁`}</span>
                                 {Number.isInteger(stuPage) && onFollow && <button onClick={() => onFollow(stuPage)} className="rounded bg-white/10 hover:bg-white/20 px-1.5 py-0.5">跟過去</button>}
@@ -237,7 +237,7 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
                         )}
                     </div>
                     <div className="flex-1 overflow-y-auto p-2 space-y-2">
-                        <div className="flex items-center gap-2 text-[11px] text-white/50">
+                        <div className="flex items-center gap-2 text-[12.5px] text-white/50">
                             <span className="flex-1">{only ? '只列' + { wrong: '錯的', pending: '待批改', empty: '沒寫', right: '對的' }[only] : '點一格：考卷跳到那一題'}</span>
                             {rows.some(r => r.it.pos) && (
                                 <label className="inline-flex items-center gap-1 cursor-pointer" title="學生的答案和對錯標在考卷每一題旁邊（只有你看得到）">
@@ -251,7 +251,7 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
                             const bad = gp.rows.filter(r => r.status === 'wrong').length, blank = gp.rows.filter(r => r.status === 'empty').length;
                             return (
                                 <div key={gp.si}>
-                                    <div className="flex items-baseline gap-1.5 text-[11px] mb-1">
+                                    <div className="flex items-baseline gap-1.5 text-[12.5px] mb-1">
                                         <span className="font-medium text-white/85 truncate flex-1" title={gp.sec}>{gp.sec}</span>
                                         <span className="text-white/45 flex-shrink-0">{bad ? <span className="text-[#F0B8B2]">錯 {bad}</span> : null}{bad && blank ? '・' : ''}{blank ? `沒寫 ${blank}` : ''}</span>
                                     </div>
@@ -259,8 +259,8 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
                                         {shown.map(r => (
                                             <button key={r.k} onClick={() => pick(r)} title={`${r.it.n}：${r.status === 'empty' ? '沒寫' : r.v}`}
                                                     className={`rounded-md px-0.5 py-0.5 text-center leading-tight ${CELL[r.status]} ${r.k === picked ? 'ring-2 ring-[#E0B85C]' : 'hover:ring-1 hover:ring-white/40'}`}>
-                                                <div className="text-[9px] opacity-70 tabular-nums">{r.it.n}</div>
-                                                <div className="text-[11px] font-semibold truncate">{r.status === 'empty' ? '—' : r.v}</div>
+                                                <div className="text-[11px] opacity-70 tabular-nums">{r.it.n}</div>
+                                                <div className="text-[12.5px] font-semibold truncate">{r.status === 'empty' ? '—' : r.v}</div>
                                             </button>
                                         ))}
                                     </div>
@@ -289,7 +289,7 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
                                     <button onClick={() => onShowStudent(cur.it.pos)} title="學生的畫面也跳到這一題，一起講解" className="inline-flex items-center gap-0.5 rounded bg-white/10 hover:bg-white/20 px-1.5 h-6"><Users className="w-3.5 h-3.5" />帶學生看</button>
                                 )}
                             </div>
-                            {!cur.it.pos && <div className="text-[10px] text-white/45">這題沒有找到在考卷上的位置，請自己翻到這一題</div>}
+                            {!cur.it.pos && <div className="text-[12px] text-white/45">這題沒有找到在考卷上的位置，請自己翻到這一題</div>}
                         </div>
                     )}
                     <div className="p-2 border-t border-white/10 grid grid-cols-2 gap-1.5 text-xs">
@@ -300,7 +300,7 @@ export default function PracticePanel({ classId, prep, linkOpen, studentName, se
                         <PBtn onClick={() => setState('closed')} icon={X}>收回題目</PBtn>
                         <PBtn onClick={start} icon={RotateCcw} disabled={!linkOpen}>重新發題</PBtn>
                     </div>
-                    {saveState?.error && <div className="px-3 pb-2 text-[11px] text-[#F0B8B2]">沒存成功：{saveState.error}</div>}
+                    {saveState?.error && <div className="px-3 pb-2 text-[12.5px] text-[#F0B8B2]">沒存成功：{saveState.error}</div>}
                 </>
             )}
         </Box>
@@ -316,7 +316,7 @@ function Empty({ children }) {
 function Stat({ n, label, cls, on, onClick }) {
     return (
         <button onClick={onClick} title={on ? '看全部' : `只列${label}的`} className={`rounded py-1 ${on ? 'bg-white/25 ring-1 ring-white/50' : 'bg-white/5 hover:bg-white/10'}`}>
-            <div className={`text-base font-bold tabular-nums ${cls}`}>{n}</div><div className="text-[10px] text-white/50">{label}</div>
+            <div className={`text-base font-bold tabular-nums ${cls}`}>{n}</div><div className="text-[12px] text-white/50">{label}</div>
         </button>
     );
 }

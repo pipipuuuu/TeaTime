@@ -13,7 +13,7 @@ function Stat({ value, label }) {
     return (
         <div className="rounded-lg bg-[#F4F4F1] px-3 py-2 text-center">
             <div className="text-lg font-bold text-[#5D5963]">{value}</div>
-            <div className="text-[11px] font-sans text-[#8299A8]">{label}</div>
+            <div className="text-[12.5px] font-sans text-[#8299A8]">{label}</div>
         </div>
     );
 }
@@ -81,7 +81,7 @@ export default function HomeworkReport({ assignment: a, submission: sub, student
                                 <div className="font-bold text-xs text-[#8299A8] pt-1">下次上課可以加強</div>
                                 <ul className="list-disc pl-5 space-y-1">{report.suggestions.map((t, i) => <li key={i}>{t}</li>)}</ul>
                             </>)}
-                            <p className="flex items-start gap-1 text-[11px] text-[#9CB39E]">
+                            <p className="flex items-start gap-1 text-[12.5px] text-[#9CB39E]">
                                 <CheckCircle2 className="w-3.5 h-3.5 flex-shrink-0 mt-px" />
                                 分數由系統直接計算；每個問題點都核對過學生實際的作答或發言{report.droppedCount > 0 ? `（另有 ${report.droppedCount} 筆找不到學生原話，已自動移除）` : ''}。
                             </p>
@@ -129,7 +129,7 @@ export default function HomeworkReport({ assignment: a, submission: sub, student
                                     const fixed = !r.correct && resolved.includes(i);
                                     return (
                                         <tr key={i} className="border-b border-[#F4F4F1] align-top text-[#5D5963]">
-                                            <td className="py-2 pr-2">{i + 1}. {q.q}{q.point && <div className="text-[11px] text-[#B3B0A6]">{q.point}</div>}</td>
+                                            <td className="py-2 pr-2">{i + 1}. {q.q}{q.point && <div className="text-[12.5px] text-[#B3B0A6]">{q.point}</div>}</td>
                                             <td className="py-2 pr-2">{r.given || '（沒寫）'}</td>
                                             <td className="py-2 pr-2">{answerText(q)}</td>
                                             <td className={`py-2 whitespace-nowrap ${r.correct ? 'text-[#5E8A62]' : fixed ? 'text-[#9A6B2F]' : 'text-[#BA8781]'}`}>
@@ -155,7 +155,7 @@ export default function HomeworkReport({ assignment: a, submission: sub, student
                             <div className="mt-2 space-y-1.5 max-h-72 overflow-y-auto">
                                 {sub.chat.map((m, i) => (
                                     <div key={i} className={m.role === 'tutor' ? 'text-[#5D5963]' : 'text-[#8299A8]'}>
-                                        <span className="text-[11px] font-bold mr-1">{m.role === 'tutor' ? '助教' : studentName}</span>{m.text}
+                                        <span className="text-[12.5px] font-bold mr-1">{m.role === 'tutor' ? '助教' : studentName}</span>{m.text}
                                     </div>
                                 ))}
                             </div>

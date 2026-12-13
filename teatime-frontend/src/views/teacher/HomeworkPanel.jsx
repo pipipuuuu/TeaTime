@@ -119,7 +119,7 @@ function PageRange({ pages, sel, toggle, stale }) {
                 這次出題範圍：<b>{sel.length ? rangeLabel(sel) : '還沒選頁面'}</b>
                 {sel.length > 0 && <span className="text-xs text-[#8299A8]">（上課停留約 {Math.round(mins)} 分鐘）</span>}
             </div>
-            <p className="text-[11px] text-[#B3B0A6] mt-0.5">上課時一頁停留滿 1 分鐘、或在那頁畫過筆記才算有上到；點頁碼可以加入或拿掉。學生的星星助教仍然看得到整份教材。</p>
+            <p className="text-[12.5px] text-[#B3B0A6] mt-0.5">上課時一頁停留滿 1 分鐘、或在那頁畫過筆記才算有上到；點頁碼可以加入或拿掉。學生的星星助教仍然看得到整份教材。</p>
             <div className="flex flex-wrap gap-1.5 mt-2 max-h-28 overflow-y-auto">
                 {Array.from({ length: total }, (_, i) => {
                     const on = sel.includes(i), m = pages.minutes?.[i] || 0;
@@ -408,7 +408,7 @@ export function HomeworkPublish({ student, onPublished, draft = null }) {
                                 <input type="file" accept=".pdf,.docx,.txt,.md" className="hidden" onChange={uploadFile} />
                             </label>
                         </div>
-                        <p className="text-[11px] font-sans text-[#B3B0A6]">上傳的檔案只用來出這份作業，不會放進教材庫。</p>
+                        <p className="text-[12.5px] font-sans text-[#B3B0A6]">上傳的檔案只用來出這份作業，不會放進教材庫。</p>
                         </>}
                     </div>
                 )}
@@ -741,7 +741,7 @@ export function HomeworkHistory({ student, onEdit }) {
                                     {sub ? `・答對 ${sub.score} / ${sub.results.length}${sub.done ? '・已完成' : '・複習錯題中'}` : st !== 'upcoming' ? '・還沒寫' : ''}
                                 </span>
                             </span>
-                            <span className={`text-[11px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${STATUS[st][1]}`}>{STATUS[st][0]}</span>
+                            <span className={`text-[12.5px] font-sans rounded-full px-2 py-0.5 flex-shrink-0 ${STATUS[st][1]}`}>{STATUS[st][0]}</span>
                             {expanded ? <ChevronUp className="w-4 h-4 text-[#B3B0A6]" /> : <ChevronDown className="w-4 h-4 text-[#B3B0A6]" />}
                         </button>
                         {/* 學生寫完、和助教複習完（已完成）才能看成效分析 */}

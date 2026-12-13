@@ -107,7 +107,7 @@ function MaterialCard({ mat, onDelete, expanded, onToggle, onChange, onAttach })
             </div>
 
             {mat.source === 'drive' && (
-                <p className="text-[11px] text-[#B3B0A6] font-sans">檔案留在你的 Google 雲端，TeaTime 只記檔名；用的時候才讀取，不會存到我們的資料庫。刪除這裡不會刪到雲端上的檔案。</p>
+                <p className="text-[12.5px] text-[#B3B0A6] font-sans">檔案留在你的 Google 雲端，TeaTime 只記檔名；用的時候才讀取，不會存到我們的資料庫。刪除這裡不會刪到雲端上的檔案。</p>
             )}
 
             {/* 雲端教材的預覽直接由 Google 顯示（用你瀏覽器登入的 Google 帳號），不經過 TeaTime 的伺服器 */}
@@ -115,7 +115,7 @@ function MaterialCard({ mat, onDelete, expanded, onToggle, onChange, onAttach })
                 <div className="rounded-lg overflow-hidden border border-[#E8E6E1] bg-[#F4F4F1]">
                     <iframe title={`預覽：${mat.filename}`} src={`https://drive.google.com/file/d/${encodeURIComponent(mat.driveFileId)}/preview`}
                             className="w-full h-[70vh] border-0" allow="autoplay" />
-                    <p className="text-[11px] text-[#B3B0A6] font-sans px-3 py-2 bg-white">
+                    <p className="text-[12.5px] text-[#B3B0A6] font-sans px-3 py-2 bg-white">
                         看不到的話，按右上角的 <ExternalLink className="w-3 h-3 inline" /> 在 Google 雲端開啟（要用匯入時的那個 Google 帳號）。
                     </p>
                 </div>
@@ -152,7 +152,7 @@ function OriginalPreview({ mat }) {
     );
     return (
         <div className="space-y-1.5">
-            <p className="text-[11px] text-[#B3B0A6] font-sans">{state.error || '這份教材沒有原始檔可以顯示，下面是讀到的文字：'}</p>
+            <p className="text-[12.5px] text-[#B3B0A6] font-sans">{state.error || '這份教材沒有原始檔可以顯示，下面是讀到的文字：'}</p>
             {mat.contentPreview && (
                 <p className="text-xs text-[#5D5963] bg-[#F4F4F1] rounded-lg p-3 leading-relaxed whitespace-pre-wrap break-words">
                     {mat.contentPreview}{mat.contentLength > 200 ? '…' : ''}
@@ -360,7 +360,7 @@ export default function MaterialsView() {
                             if (g === '未分類' && !n) return null;
                             return <Chip key={g || 'all'} label={g || '全部'} n={n} active={gradeFilter === g} onClick={() => setGradeFilter(g)} />;
                         })}
-                        <span className="text-[11px] font-sans text-[#B3B0A6]">科目和年級會從檔名自動判斷，判斷錯了可以直接在卡片上改</span>
+                        <span className="text-[12.5px] font-sans text-[#B3B0A6]">科目和年級會從檔名自動判斷，判斷錯了可以直接在卡片上改</span>
                     </div>
                 )}
                 {loading ? (

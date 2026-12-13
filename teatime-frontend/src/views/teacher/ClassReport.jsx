@@ -117,7 +117,7 @@ export default function ClassReport({ summary, studentId, studentName, subject, 
                         <div key={k} className="flex flex-wrap items-center gap-1.5">
                             <span className="w-16 text-xs font-sans text-[#8299A8]">{label}</span>
                             {k === 'homework' && r0.homework === null && autoHw.title && (
-                                <span className="text-[11px] font-sans text-[#B3B0A6] order-last">依作業紀錄「{autoHw.title}」自動帶入</span>
+                                <span className="text-[12.5px] font-sans text-[#B3B0A6] order-last">依作業紀錄「{autoHw.title}」自動帶入</span>
                             )}
                             {opts.map(o => (
                                 <button key={o} type="button" onClick={() => set(k, r[k] === o ? '' : o)}
