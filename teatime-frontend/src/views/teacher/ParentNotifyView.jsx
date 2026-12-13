@@ -118,6 +118,13 @@ function Conversation({ studentId, autoDraft }) {
     const messages = history.data?.messages || [];
 
     useEffect(() => { bottom.current?.scrollIntoView({ block: 'nearest' }); }, [messages.length]);
+    // 打開就把家長傳來的新訊息標成已讀（學生頁「家長報告」前面的未讀數、AI 助理首頁的提醒會跟著消失）
+    const unread = messages.filter(m => m.fromParent && !m.read).length;
+    useEffect(() => {
+        if (!unread) return;
+        callTool('notify', 'mark_parent_messages_read', { student_id: studentId })
+            .then(() => window.dispatchEvent(new Event('teatime:parent-read'))).catch(() => {});
+    }, [unread, studentId]);
 
     const draft = async (period) => {
         setDrafting(true); setError(null);

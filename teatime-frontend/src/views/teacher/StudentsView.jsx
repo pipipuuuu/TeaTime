@@ -11,12 +11,12 @@
 //   【第 11 週 P41】AI 成效分析：交給後端 AI 助理（Orchestrator）用 MCP 工具讀資料再回答
 // ======================================================================
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen, Send, CalendarX } from 'lucide-react';
+import { TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen, CalendarX } from 'lucide-react';
 import { cancelClass, canCancel, classIsOver } from './cancelClass.js';
 import { callTool, refreshServer, getActor } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { STAR_TUTOR_URL } from '../LoginView.jsx';
-import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, ApprovalDialog, fmtDate, fmtTime, JoinButton, useNow } from './ui.jsx';
+import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, fmtDate, fmtTime, JoinButton, useNow } from './ui.jsx';
 import NewClassForm from './NewClassForm.jsx';
 import ExamScoresCard from './ExamScoresCard.jsx';
 import ClassPrepDialog from './ClassPrepDialog.jsx';
@@ -354,7 +354,6 @@ function StudentDetail({ studentId, onStartClass, onDraftReport, onInviteCancell
                              onSaved={() => { refreshServer('records'); profile.reload(); }} />
                 <ScheduleCard s={s} linked={linked} onStartClass={onStartClass} />
             </div>
-            {linked && <ParentChatCard s={s} />}
             {linked ? (
                 <>
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -371,70 +370,15 @@ function StudentDetail({ studentId, onStartClass, onDraftReport, onInviteCancell
     );
 }
 
-// 卡片：和家長的 LINE 訊息（家長傳來的＋老師傳的）。打開就標成已讀；回覆要核准，真的綁 LINE 的家長每則用掉 1 則推播
-function ParentChatCard({ s }) {
+// 家長從 LINE 傳來、還沒讀的訊息有幾則（放在「家長報告」按鈕前面）；按家長報告進去看就會標成已讀
+function ParentUnread({ s }) {
     const msgs = useTool('notify', 'list_messages', { student_id: s.id });
-    const [text, setText] = useState('');
-    const [approval, setApproval] = useState(null);
-    const [state, setState] = useState({ busy: false, error: null });
-    const list = (msgs.data?.messages || []).slice(-30);
-    const unread = list.filter(m => m.fromParent && !m.read).length;
     const reload = msgs.reload;
     // 家長的新訊息：每分鐘看一次
     useEffect(() => { const t = setInterval(reload, 60e3); return () => clearInterval(t); }, [reload]);
-    useEffect(() => {
-        if (!unread) return;
-        callTool('notify', 'mark_parent_messages_read', { student_id: s.id })
-            .then(() => window.dispatchEvent(new Event('teatime:parent-read'))).catch(() => {});
-    }, [unread, s.id]);
-    const send = async () => {
-        const t = approval.args.text;
-        setApproval(null); setState({ busy: true, error: null });
-        try {
-            await callTool('notify', 'send_line_message', { student_id: s.id, text: t }, { approved: true });
-            setText(''); reload(); setState({ busy: false, error: null });
-        } catch (e) { setState({ busy: false, error: e }); }
-    };
-    const canSend = s.parent.lineLinked;
-    return (
-        <div className="morandi-card p-5">
-            <CardTitle right={unread > 0 && <span className="text-xs font-sans rounded-full bg-[#BA8781] text-white px-2 py-0.5">{unread} 則新訊息</span>}>
-                {s.parent.name}的 LINE 訊息
-            </CardTitle>
-            {msgs.loading && !msgs.data ? <Loading /> : (
-                <div className="space-y-2 max-h-80 overflow-auto pr-1">
-                    {list.length === 0 && <div className="text-sm font-sans text-[#B3B0A6] text-center py-3">還沒有訊息。家長綁定 LINE 後傳給官方帳號的訊息會出現在這裡。</div>}
-                    {list.map(m => (
-                        <div key={m.id} className={`flex ${m.fromParent ? 'justify-start' : 'justify-end'}`}>
-                            <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm font-sans ${m.fromParent ? 'bg-[#F4F4F1] text-[#5D5963]' : 'bg-[#8299A8] text-white'}`}>
-                                <div className="whitespace-pre-wrap">{m.text}</div>
-                                <div className={`text-[10px] mt-1 ${m.fromParent ? 'text-[#B3B0A6]' : 'text-white/70'}`}>
-                                    {fmtDate(m.at)} {fmtTime(m.at)}{m.kind === 'payment' ? '・繳費提醒' : m.kind === 'class_report' ? '・課堂回報' : ''}{m.channel === 'LINE(mock)' ? '・示範（沒有真的傳）' : ''}
-                                </div>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            )}
-            <ErrorBox error={msgs.error || state.error} />
-            {canSend ? (
-                <form className="mt-3 space-y-1.5" onSubmit={e => { e.preventDefault(); if (text.trim()) setApproval({
-                    server: 'notify', tool: 'send_line_message', args: { student_id: s.id, text: text.trim() },
-                    summary: `用 LINE 回覆${s.parent.name}，要送出嗎？` + (s.parent.lineReal ? '（會用掉 1 則推播，每月免費 200 則）' : ''), preview: text.trim() }); }}>
-                    <div className="flex gap-2">
-                        <textarea value={text} onChange={e => setText(e.target.value)} rows={2} maxLength={2000} placeholder={`回覆${s.parent.name}…`}
-                                  className="flex-1 border border-[#B3B0A6] rounded-lg px-3 py-2 text-sm font-sans resize-none focus:outline-none focus:border-[#8299A8]" />
-                        <Btn type="submit" disabled={state.busy || !text.trim()}><Send className="w-4 h-4" /></Btn>
-                    </div>
-                    <div className="text-[11px] font-sans text-[#B3B0A6]">
-                        {s.parent.lineReal ? '從這裡回覆會用 LINE 推播傳出，每則算 1 則（每月免費 200 則）；到 LINE 官方帳號的聊天室回覆不算則數。' : '這位家長是示範資料，訊息只存在 TeaTime，不會真的傳出。'}
-                    </div>
-                </form>
-            ) : <div className="mt-3 text-xs font-sans text-[#B3B0A6]">家長還沒綁定 LINE：在上面的學生資料按「產生 LINE 綁定碼」。</div>}
-            <div className="mt-2"><ToolBadge server="notify" tool="list_messages" /></div>
-            <ApprovalDialog request={approval} onApprove={send} onCancel={() => setApproval(null)} />
-        </div>
-    );
+    const unread = (msgs.data?.messages || []).filter(m => m.fromParent && !m.read).length;
+    if (!unread) return null;
+    return <span className="text-xs font-sans rounded-full bg-[#BA8781] text-white px-2 py-0.5">{unread} 則未讀</span>;
 }
 
 function CardTitle({ children, right }) {
@@ -464,6 +408,7 @@ function ProfileCard({ s, linked, privacy, onDraftReport, onSaved }) {
                 <div className={row}><span className="text-[#8299A8] pt-1.5">家長</span>
                     <span className="flex flex-wrap items-center gap-2">
                         <span className="text-[#5D5963]">{s.parent.name}<span className="text-xs text-[#B3B0A6] ml-1">（{s.parent.lineReal ? '已綁定 LINE' : s.parent.lineLinked ? '已綁定 LINE（示範）' : '尚未綁定 LINE'}）</span></span>
+                        {linked && <ParentUnread s={s} />}
                         {linked && <Btn variant="ghost" className="!py-1 !px-2.5 text-xs" onClick={onDraftReport}><MessageCircle className="w-3.5 h-3.5" />家長報告</Btn>}
                     </span>
                 </div>
