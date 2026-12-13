@@ -92,8 +92,11 @@ async function rpc(serverId, method, params, { signal, onNotification } = {}) {
         });
     } catch (e) {
         if (signal?.aborted) throw new McpError(ERR.CANCELLED, '已取消');
-        console.warn('[TeaTime] 連不到 MCP server', serverId, e);
-        throw new McpError(ERR.INTERNAL, '連不到伺服器，請稍後再試。');
+        console.warn('[TeaTime] 連不到 MCP server', serverId, method, params?.name, e);
+        // 把瀏覽器回報的原因也顯示出來（例如 Failed to fetch、NetworkError、被擴充功能擋下），不然只看到「連不到」查不出是哪裡斷
+        throw new McpError(ERR.INTERNAL, '連不到伺服器，請稍後再試。', {
+            hint: `請重新整理頁面再試一次；還是不行，把這行告訴負責的組員：${serverId}/${params?.name || method}，瀏覽器回報「${e?.message || e}」`,
+        });
     }
     let body;
     const sse = (res.headers.get('content-type') || '').includes('text/event-stream');
