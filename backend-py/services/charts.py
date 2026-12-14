@@ -666,7 +666,8 @@ def _contour_svg(c: dict) -> Tuple[str, int, int]:
             # 地名寫在點的右上方（約 1.5～5 單位往東、1～4 單位往北）：數字不要蓋到地名和黑點（實測：窪地的「200」蓋住「乙」）
             hit = any((abs(q[0] - p["x"] - 3.3) < 4.8 and abs(q[1] - p["y"] - 2.5) < 3.3)
                       or (abs(q[0] - p["x"]) < 3.5 and abs(q[1] - p["y"]) < 2) for p in c["points"])
-            return dp + 1.5 * dl + edge - (100 if any(overlap(q, a) for a in placed) else 0) - (50 if hit else 0)
+            north = q[0] > 86 and q[1] > 89   # 右上角是「N↑」（實測：「300」蓋在 N 上）
+            return dp + 1.5 * dl + edge - (100 if any(overlap(q, a) for a in placed) else 0) - (50 if hit or north else 0)
         x, y = max(line[2:-2:2] or line, key=score)
         if any(overlap((x, y), a) for a in placed):
             continue   # 這條線上沒有空位：寧可不標，也不要疊在一起

@@ -1090,6 +1090,8 @@ class ProgramContourMaps(unittest.TestCase):
                 for i in range(len(xy)):
                     for j in range(i + 1, len(xy)):
                         self.assertFalse(abs(xy[i][0] - xy[j][0]) < 26 and abs(xy[i][1] - xy[j][1]) < 12, (part, xy[i], xy[j]))
+                for x, y in xy:   # 右上角的「N↑」
+                    self.assertFalse(x > 20 + 86 * 4 and y < 20 + 11 * 4 + 3.5, (part, x, y))
                 for p in c["points"]:   # 數字不蓋到地名（地名在點的右上方）
                     X, Y = 20 + p["x"] * 4, 20 + (100 - p["y"]) * 4
                     for x, y in xy:
