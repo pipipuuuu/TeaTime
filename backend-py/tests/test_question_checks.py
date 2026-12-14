@@ -783,22 +783,18 @@ class ProgramDrawnCharts(unittest.TestCase):
         self.assertIn("程式已經畫好", p.focus_block())
         self.assertIn("文字表格", p.focus_block(chart_ok=False))
 
-    def test_climate_chart_redrawn_when_it_cannot_test_the_part(self):
-        """氣候圖還是 AI 出資料：圖不能考這個子題（最暖月和第二名差不到 1°C）就告訴 AI 原因重畫"""
+    def test_climate_chart_made_by_program_without_ai(self):
+        """氣候圖也由程式出資料（不叫 AI）：最暖月比第二名明顯，事實裡算好最暖月"""
         svc = ExamService()
         svc.prompt.focus, svc.prompt.chart = "氣候圖判讀", "climate"
-        flat = {"stations": [{"name": "甲地", "temps": [20, 21, 23, 25, 27, 28.6, 29, 28.8, 27, 25, 23, 21], "rains": [50] * 12}]}
-        good = {"stations": [{"name": "甲地", "temps": [15, 16, 18, 21, 24, 27, 30, 28, 26, 22, 19, 16], "rains": [50] * 12}]}
-        replies, asked = [json.dumps(flat), json.dumps(good)], []
-        def fake(system, user, *a, **k):
-            asked.append(user)
-            return replies.pop(0)
-        svc.ai._complete = fake
+        def no_ai(*a, **k):
+            raise AssertionError("氣候圖不應該叫 AI")
+        svc.ai._complete = no_ai
         svc._slots = [{"code": "", "text": "x", "focus": "氣候圖判讀：由氣溫折線讀出最暖月、最冷月和年溫差", "form": "一個測站", "ask": "最暖"}]
         svc._assign([1])
-        self.assertEqual(len(asked), 2)
-        self.assertIn("至少 1°C", asked[1])
-        self.assertIn("最暖 7 月", svc.prompt.assigned[0]["facts"])
+        slot = svc.prompt.assigned[0]
+        self.assertEqual([s["name"] for s in slot["chart"]["stations"]], ["甲地"])
+        self.assertRegex(slot["facts"], r"最暖 [78] 月")
 
     def _svc(self):
         from services import concept_parts
@@ -1141,6 +1137,112 @@ class ProgramContourMaps(unittest.TestCase):
         self.assertIsNone(charts.tells_chart("contour", route, "在一張等高距為50公尺的等高線地形圖上，甲、乙兩地的高度差約為多少公尺？", []))
         self.assertIsNotNone(charts.tells_chart("contour", route, "甲、乙、丙三個地點的坡度由陡到緩的排序為甲＞丙＞乙，請判斷是否正確。", []))
         self.assertIsNone(charts.tells_chart("contour", route, "甲、乙、丙三地的坡度由陡到緩為何？", ["A. 甲＞丙＞乙", "B. 乙＞甲＞丙"]))
+
+
+class LeakChecksEveryType(unittest.TestCase):
+    """各類題目洩題：全部由程式判斷（不花 AI 額度），程式擋下來的題目也不送去 AI 驗算"""
+
+    def test_climate_charts_made_by_program_for_every_part(self):
+        import random
+        from services import charts, concept_parts
+        for part in (p["focus"] for p in concept_parts.parts_for("氣候圖判讀")):
+            for seed in range(10):
+                c = charts.make_climate(part, random.Random(seed))
+                self.assertIsNotNone(c, part)
+                self.assertIsNone(charts.supports("climate", part, c), part)
+                self.assertEqual([s["name"] for s in c["stations"]][:1], ["甲地"])
+                self.assertIsNotNone(charts.render("climate", c), part)
+
+    def test_climate_answers_vary(self):
+        """兩測站：誰比較冷、誰是夏雨都由亂數決定（不會永遠是甲地）"""
+        import random
+        from services import charts
+        colder, summer = set(), set()
+        for seed in range(12):
+            a, b = charts.make_climate("比較兩測站的氣溫判斷誰的緯度或海拔較高", random.Random(seed))["stations"]
+            colder.add(a["name"] if sum(a["temps"]) < sum(b["temps"]) else b["name"])
+            a, b = charts.make_climate("比較兩測站雨量判斷冬雨或夏雨", random.Random(seed))["stations"]
+            summer.add(a["name"] if charts._share(a["rains"]) > charts._share(b["rains"]) else b["name"])
+        self.assertEqual(colder, {"甲地", "乙地"})
+        self.assertEqual(summer, {"甲地", "乙地"})
+
+    def test_climate_leaks(self):
+        import random
+        from services import charts
+        c1 = charts.make_climate("由氣溫折線讀出最暖月、最冷月和年溫差", random.Random(1))
+        c2 = charts.make_climate("比較兩測站的氣溫判斷誰的緯度或海拔較高", random.Random(2))
+        t = c1["stations"][0]["temps"]
+        for c, stem in [(c1, "甲地 8 月最熱，請問甲地的年溫差約多少？"),
+                        (c1, f"甲地 7 月均溫 {t[6]}°C，1 月均溫 {t[0]}°C，年溫差為何？"),
+                        (c1, f"甲地最熱月的均溫是 {max(t)}，請問最熱的是幾月？"),
+                        (c1, "甲地的降水集中在夏季，請問下列哪一個月雨量最多？"),
+                        (c1, "已知甲地屬於夏雨型氣候，請判斷甲地最多雨的季節？"),
+                        (c2, "甲地位於臺灣北部的平地，乙地位於高山上，哪一地的海拔較高？"),
+                        (c2, "甲地位於臺北，乙地位於阿里山，請比較兩地氣溫？"),
+                        (c2, "甲地比乙地冷，請問哪一地的緯度或海拔可能較高？"),
+                        (c2, "甲地的氣溫較低，請問哪一地海拔較高？")]:
+            self.assertIsNotNone(charts.tells_chart("climate", c, stem, ["A. 甲地", "B. 乙地"]), stem)
+        for c, stem in [(c1, "下圖是甲地的氣候圖，甲地最暖的月份是哪一個月？"),
+                        (c1, "下圖是甲地的氣候圖，甲地最多雨的月份，最可能是下列哪一個月？"),
+                        (c1, "根據圖中甲地的降水集中情形，判斷甲地的雨季在哪一季？"),
+                        (c1, "下圖為甲地全年 12 個月的氣候圖，請問最冷月是幾月？"),
+                        (c1, "下圖為甲地的氣候圖，圖中長條代表雨量、折線代表氣溫。若要在甲地種植需要夏季多水的作物，下列敘述何者正確？"),
+                        (c2, "甲、乙兩地的氣溫折線如下圖，兩地中何者較冷？")]:
+            self.assertIsNone(charts.tells_chart("climate", c, stem, ["A. 甲地", "B. 乙地"]), stem)
+
+    def test_contour_options_that_tell_the_answer(self):
+        """本機實測：選項寫「等高線最密集的甲地」；正確選項「河水由海拔高處流向海拔低處」不用看圖"""
+        import random
+        from services import charts
+        c = charts.make_contour("由等高線疏密判斷坡度陡緩", random.Random(3))
+        self.assertIsNotNone(charts.tells_chart("contour", c, "小明想走訪坡度最陡峭的路段，應該選擇哪一個地點？",
+                                                ["A. 等高線最密集的甲地", "B. 等高線最稀疏的乙地"]))
+        self.assertIsNotNone(charts.uses_chart("contour", c, "圖中甲、乙兩地附近有河流，河水流向應為下列何者？",
+                                               ["A. 河水由海拔高處流向海拔低處", "B. 河水由低處流向高處"], "A"))
+        self.assertIsNone(charts.uses_chart("contour", c, "圖中甲、乙、丙三地，哪一地坡度最陡？", ["A. 甲地", "B. 乙地"], "A"))
+        self.assertIsNone(charts.tells_chart("contour", c, "從甲、乙、丙出發爬到山頂的丁，哪一條路線最省力？",
+                                             ["A. 從甲地出發", "B. 從乙地出發"]))
+
+    def test_answer_written_in_the_stem(self):
+        from services.validation_service import answer_in_stem
+        self.assertTrue(answer_in_stem("single", "冬季時臺灣吹東北季風，請問冬季吹的是什麼季風？",
+                                       ["(A)東北季風", "(B)西南季風", "(C)東南季風", "(D)西北季風"], "A", None))
+        self.assertTrue(answer_in_stem("fill", "臺灣最高的山是玉山，海拔約 3952 公尺。臺灣最高的山是（　　）。", None, "", ["玉山"]))
+        for q, stem, opts, ans, answers in [
+                ("single", "圖中標示了甲地、乙地、丙地、丁地，哪一地坡度最陡？", ["甲地", "乙地", "丙地", "丁地"], "B", None),
+                ("single", "下列何者是臺灣冬季的季風？", ["東北季風", "西南季風"], "A", None),
+                ("single", "小明說：「東北季風和西南季風哪一個在冬天吹？」老師回答東北季風，請問冬天吹哪一個？", ["東北季風", "西南季風"], "A", None),
+                ("fill", "臺灣最高的山是（　　）。", None, "", ["玉山"]),
+                ("fill", "3 + 5 = （　）", None, "", ["8"]),
+                ("single", "Choose the correct word: I ___ to school every day.", ["go", "goes"], "A", None)]:
+            self.assertFalse(answer_in_stem(q, stem, opts, ans, answers), stem)
+
+    def test_season_answer_checked_by_program(self):
+        """本機實測（12/15）：圖上冬天雨多，AI 出的答案是「夏季」，驗算的 AI 也說對。程式要算出來"""
+        from services import charts
+        c = {"stations": [{"name": "甲地", "temps": [9.4, 7.9, 9.8, 12.6, 16.5, 20.7, 23.7, 25.3, 23.6, 20.9, 16.8, 12.6],
+                           "rains": [412, 351, 265, 185, 155, 136, 112, 132, 149, 193, 271, 338]}]}
+        opts = ["A. 冬季", "B. 春季", "C. 夏季", "D. 秋季"]
+        stem = "根據下圖的氣候圖，甲地的降水量最集中的季節是？"
+        self.assertEqual(charts.check_answer("climate", c, stem, opts, "C")[0], "wrong")
+        self.assertEqual(charts.check_answer("climate", c, stem, opts, "A")[0], "ok")
+        self.assertEqual(charts.check_answer("climate", c, "甲地哪一個季節最乾燥？", opts, "C")[0], "ok")
+
+    def test_program_rejected_questions_skip_the_ai(self):
+        """程式已經擋下來的題目（題幹寫出海拔）不送 AI 驗算，省額度"""
+        import random
+        from services import charts
+        svc = ExamService()
+        svc.prompt.chart, svc.prompt.focus = "contour", "等高線判讀"
+        c = charts.make_contour("由等高距讀出兩地的海拔和高度差", random.Random(5))
+        sent = []
+        svc._ask_checker = lambda system, user, props, required, n: sent.append(user) or [{"work": "", "answer": "A", "issue": ""}] * n
+        svc._overlap_check = lambda *a, **k: None
+        raw = json.dumps({"stem": "甲地的海拔高度約為 400 公尺，乙地呢？甲、乙兩地的高度差是多少？", "answer": "A",
+                          "options": ["A. 100 公尺", "B. 150 公尺"], "chart": c}, ensure_ascii=False)
+        out = svc._verify(ExamGenerateReq(subject="社會", grade="國一"), "single", [raw])
+        self.assertIn("海拔", out[0])
+        self.assertEqual(sent, [])
 
 
 if __name__ == "__main__":

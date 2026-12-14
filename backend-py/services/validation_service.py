@@ -123,6 +123,44 @@ def answer_in_context(stem: str, answer: str, context: str) -> str:
     return ""
 
 
+_QUESTION = re.compile(r"何|哪|誰|是否|嗎|多少|幾|為什麼|甚麼|什麼|怎麼|如何|下列|選出|[？?（(]\s*[）)]|_{2,}|＿")
+
+
+def answer_in_stem(q_type: str, stem: str, options, answer_text: str, answers) -> str:
+    """一般題目（不是題組）的題幹自己把答案說出來了：回傳洩漏答案的那一段，沒有回空字串。程式判斷，不花 AI 額度。
+    ‧ 單選：正確選項的內容出現在題幹的敘述句裡（不是問句），而且錯的選項一個都沒出現
+      （「甲地、乙地」這種選項全是題幹提到的東西，不算；只有正解被寫出來才算）。
+    ‧ 填充：答案在題幹裡已經寫了（空格以外的地方）。
+    答案是純數字（數學要算）、不含中文（英文題目）、只有一個字的不檢查。"""
+    flat = lambda t: re.sub(r"[\W_]", "", t or "")
+    if not _CJK.search(stem or ""):
+        return ""
+    said = [c for c in re.split(r"[，,。；;：:！!\n]", stem or "") if c.strip() and not _QUESTION.search(c)]
+    usable = lambda a: len(a) >= 2 and _CJK.search(a) and not re.fullmatch(r"[\d.]+", a)
+    if q_type == "fill":
+        whole = flat(re.sub(r"[（(]\s*[）)]|_{2,}|＿+", "", stem or ""))
+        for a in answers or ([answer_text] if answer_text else []):
+            a = flat(str(a))
+            if usable(a) and a in whole:
+                return a
+        return ""
+    if q_type != "single" or not options or not answer_text:
+        return ""
+    m = re.search(r"[A-H]", str(answer_text).upper())
+    k = "ABCDEFGH".index(m.group(0)) if m else -1
+    if not 0 <= k < len(options):
+        return ""
+    cores = [flat(re.sub(r"^\s*[\(（]?[A-Ha-h][\)）.、．]\s*", "", str(o))) for o in options]
+    right = cores[k]
+    if not usable(right):
+        return ""
+    for c in said:
+        f = flat(c)
+        if right in f and not any(len(w) >= 2 and w in flat("".join(said)) for j, w in enumerate(cores) if j != k):
+            return c.strip()
+    return ""
+
+
 def _strip_labels(text: str) -> str:
     t = _flat_stem(text)
     t = re.sub(r"[（(]\s*\d{1,2}\s*[)）]", "", t)          # (1) （2）

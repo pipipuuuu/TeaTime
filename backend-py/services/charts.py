@@ -1,7 +1,7 @@
 # ======================================================================
 # 檔案：backend-py/services/charts.py
-# 這是什麼：AI 出資料、程式畫圖。針對弱點出題的「氣候圖判讀」「等高線判讀」：
-#   AI 在題目的 chart 欄位寫數字（各月氣溫雨量／山在哪、多高、地點在哪），程式照數字畫成 SVG，
+# 這是什麼：程式出資料、程式畫圖（不叫 AI）。針對弱點出題的「氣候圖判讀」「等高線判讀」：
+#   程式照子題出數字（make_climate：各月氣溫雨量／make_contour：山、山谷、地點在哪），照數字畫成 SVG，
 #   存在題目的 content.figure（和讀圖出題的附圖同一個欄位，題目詳細、編輯、匯出排版都會印出來）。
 #   好處：圖上的數字一定和題目一致；程式也會自己算出年溫差、最多雨月份、各地點海拔、坡度、山脊山谷、
 #   河流流向，交給驗算的 AI 當標準答案對（多一道驗算）。
@@ -121,6 +121,96 @@ def supports(kind: str, part: str, c: dict) -> Optional[str]:
             if 0.35 < share < 0.65:
                 return f"5～10 月的雨量占全年 {share * 100:.0f}%，看不出集中在哪一季"
     return None
+
+
+# ── 程式自己出氣候圖（不用 AI，不花額度）────────────────────────────
+# 和等高線一樣：照子題出資料（最暖、最冷月份比第二名明顯、夏雨或冬雨很清楚、兩測站差很多），
+# 程式檢查過才用。測站一律叫甲地、乙地，哪一個是答案由亂數決定。
+def climate_goal(part: str) -> str:
+    if "兩測站" in part and "雨" in part:
+        return "rain2"
+    if "兩測站" in part:
+        return "temp2"
+    if "降水" in part or "雨量長條" in part:
+        return "season"
+    if "最暖" in part or "年溫差" in part:
+        return "temp"
+    return "read"
+
+
+def _climate_temps(rng: random.Random, mean: float, amp: float) -> List[float]:
+    p = rng.choice([6, 7])   # 7 月或 8 月最熱
+    t = [mean + amp * math.cos(2 * math.pi * (i - p) / 12) + rng.uniform(-0.25, 0.25) for i in range(12)]
+    bump = rng.uniform(0.6, 0.9)   # 最熱、最冷的月份比第二名明顯（圖上才分得出來）
+    t[p] += bump
+    t[(p + 6) % 12] -= bump
+    return [round(v, 1) for v in t]
+
+
+def _climate_rains(rng: random.Random, kind: str) -> List[int]:
+    if kind == "summer":   # 夏雨：7、8 月最多（颱風、梅雨）
+        base, peak, amp, width = rng.uniform(20, 70), rng.choice([6, 7]), rng.uniform(300, 480), 1.6
+    else:                  # 冬雨：東北季風，12、1 月最多
+        base, peak, amp, width = rng.uniform(70, 130), rng.choice([11, 0]), rng.uniform(180, 280), 1.8
+    r = []
+    for i in range(12):
+        d = min(abs(i - peak), 12 - abs(i - peak))
+        r.append((base + amp * math.exp(-(d / width) ** 2 / 2)) * rng.uniform(0.92, 1.08))
+    order = sorted(range(12), key=lambda i: -r[i])
+    r[order[0]] = max(r[order[0]], r[order[1]] * 1.15)   # 最多雨的月份要明顯
+    r[order[-1]] = min(r[order[-1]], r[order[-2]] * 0.85)   # 最少雨的也是
+    return [int(round(v)) for v in r]
+
+
+def make_climate(part: str, rng: Optional[random.Random] = None) -> Optional[dict]:
+    """照子題出一張氣候圖的資料（和 AI 寫的格式一樣，交給 render 畫）"""
+    rng = rng or random.Random()
+    goal = climate_goal(part)
+    for _ in range(80):
+        kinds = rng.sample(["summer", "winter"], 2)
+        if goal == "temp2":
+            warm = rng.uniform(22, 25)
+            cool = warm - rng.uniform(3, 6)   # 緯度或海拔較高的那一站
+            pair = [(warm, rng.uniform(4, 6.5)), (cool, rng.uniform(5.5, 8.5))]
+            rng.shuffle(pair)
+            st = [{"temps": _climate_temps(rng, m, a), "rains": _climate_rains(rng, rng.choice(kinds))} for m, a in pair]
+        elif goal == "rain2":
+            st = [{"temps": _climate_temps(rng, rng.uniform(18, 24), rng.uniform(4.5, 7.5)), "rains": _climate_rains(rng, k)}
+                  for k in kinds]
+        else:
+            st = [{"temps": _climate_temps(rng, rng.uniform(16, 25), rng.uniform(4.5, 8.5)), "rains": _climate_rains(rng, kinds[0])}]
+        for s, name in zip(st, ["甲地", "乙地"]):
+            s["name"] = name
+        clean = _clean_climate({"stations": st})
+        if clean and supports("climate", part, clean) is None and _climate_ok(clean, goal):
+            return clean
+    return None
+
+
+def _share(r: List[float]) -> float:
+    return sum(r[4:10]) / sum(r) if sum(r) else 0.5
+
+
+def _climate_ok(c: dict, goal: str) -> bool:
+    st = c["stations"]
+    for s in st:
+        t = sorted(s["temps"])
+        if t[-1] - t[-2] < 0.8 or t[1] - t[0] < 0.8:
+            return False
+        if 0.35 < _share(s["rains"]) < 0.65:
+            return False
+        r = s["rains"]   # 最多雨的季節要比第二名多很多（選項只寫季節時，程式用這個算答案）
+        seasons = sorted([r[2] + r[3] + r[4], r[5] + r[6] + r[7], r[8] + r[9] + r[10], r[11] + r[0] + r[1]])
+        if seasons[-1] - seasons[-2] < 90:
+            return False
+    if goal == "temp2":
+        a, b = st
+        diff = [x - y for x, y in zip(a["temps"], b["temps"])]
+        return abs(sum(diff) / 12) >= 2.5 and (sum(d > 0 for d in diff) >= 11 or sum(d < 0 for d in diff) >= 11)
+    if goal == "rain2":
+        sa, sb = (_share(s["rains"]) for s in st)
+        return (sa >= 0.65) != (sb >= 0.65)
+    return True
 
 
 # ── 程式自己出等高線圖（不用 AI，不花額度）────────────────────────────
@@ -997,7 +1087,7 @@ def _check_climate(c: dict, stem: str, opts: List[str], answer):
                 return "wrong", f"程式依圖算出是 {want[0]} 月和 {want[1]} 月，選項裡沒有"
             return _verdict(got.index(want), opts, answer, "最暖月和最冷月")
         return None
-    if len(st) == 1 and _re.search(r"降水|降雨|雨量", stem) and _re.search(r"集中|特徵|型態|分布|季節", stem):
+    if len(st) == 1 and _re.search(r"降水|降雨|雨量|乾燥|乾季|雨季|多雨|少雨", stem) and _re.search(r"集中|特徵|型態|分布|季節|季", stem):
         # 降水集中的季節：程式算 5～10 月的雨量占全年幾成
         r = st[0]["rains"]
         share = sum(r[4:10]) / sum(r) if sum(r) else 0.5
@@ -1012,6 +1102,14 @@ def _check_climate(c: dict, stem: str, opts: List[str], answer):
             else:
                 kinds.append(None)
         named = [k for k in kinds if k]
+        seasons = [_re.fullmatch(r"(?:在|於)?(春|夏|秋|冬)(季|天)?", o) for o in opts]
+        if len(named) < 2 and sum(bool(m) for m in seasons) >= 2:
+            # 選項只寫季節（本機實測：圖上冬天雨多，AI 出的答案卻是「夏季」，驗算的 AI 也說對）：
+            # 程式算各季的雨量（春 3～5 月、夏 6～8 月、秋 9～11 月、冬 12～2 月）
+            sums = {"春": r[2] + r[3] + r[4], "夏": r[5] + r[6] + r[7], "秋": r[8] + r[9] + r[10], "冬": r[11] + r[0] + r[1]}
+            dry = bool(_re.search(r"乾|少雨|最少|最低", stem))
+            vals = [sums[m.group(1)] if m else None for m in seasons]
+            return _best(vals, opts, answer, not dry, "雨量最少的季節" if dry else "雨量最多（降水最集中）的季節", 60)
         if len(named) >= 2 and len(set(named)) == len(named):
             want = "summer" if share >= 0.65 else "winter" if share <= 0.35 else ("even" if 0.42 <= share <= 0.58 else None)
             if want is None:
@@ -1053,7 +1151,9 @@ def _check_climate(c: dict, stem: str, opts: List[str], answer):
                 (r"(年雨量|年降雨量|全年雨量).{0,4}(較多|最多|多)", lambda s: sum(s["rains"]), True, "年雨量較多的測站", 100),
                 (r"(年雨量|年降雨量|全年雨量).{0,4}(較少|最少|少)", lambda s: sum(s["rains"]), False, "年雨量較少的測站", 100),
                 (r"冬(季|天).{0,6}(雨量|降雨|雨).{0,4}(較多|最多|多)|冬雨",
-                 lambda s: s["rains"][11] + s["rains"][0] + s["rains"][1], True, "冬季雨量較多的測站", 30)):
+                 lambda s: s["rains"][11] + s["rains"][0] + s["rains"][1], True, "冬季雨量較多的測站", 30),
+                (r"夏(季|天).{0,6}(雨量|降雨|雨).{0,4}(較多|最多|多)|夏雨",
+                 lambda s: _share(s["rains"]), True, "夏雨型（5～10 月雨量占全年比例較高）的測站", 0.1)):
             if _re.search(pat, stem):
                 return _best([f(s) if s else None for s in ss], opts, answer, high, what, close)
     return None
@@ -1069,8 +1169,30 @@ _TELLS = {
 _LINK = r"(位於|位在|處於|在|為|是|的|附近|一帶|[（(]|海拔(為|是|約)?)"
 
 
+_ASKING = _re.compile(r"何|哪|誰|是否|嗎|多少|幾|為什麼|怎麼|如何|[？?]")
+_PLACES = ("臺北|台北|新北|基隆|桃園|新竹|苗栗|臺中|台中|彰化|南投|雲林|嘉義|臺南|台南|高雄|屏東|宜蘭|花蓮|臺東|台東|"
+           "澎湖|金門|馬祖|恆春|阿里山|玉山|合歡山|蘭嶼|綠島")
+
+
+def _statements(stem: str) -> List[str]:
+    """題幹裡的敘述句（不是在問問題的那幾句）：洩題是「敘述」把答案說出來，問句裡出現「最陡」是在問"""
+    return [c for c in _re.split(r"[，,。；;：:！!\n]", stem or "") if c.strip() and not _ASKING.search(c)]
+
+
+def _numbers(text: str) -> List[Tuple[float, int]]:
+    """題幹裡的數字（月份、等高距不算）：(數值, 位置)"""
+    out = []
+    for m in _re.finditer(r"\d+(?:\.\d+)?", text or ""):
+        head = text[max(0, m.start() - 5):m.start()]
+        if _re.match(r"\s*(個?月|年|季|題|人|天|日)", text[m.end():m.end() + 3]) or "距" in head:
+            continue
+        out.append((float(m.group(0)), m.start()))
+    return out
+
+
 def tells_chart(kind: str, chart, stem: str, options) -> Optional[str]:
-    """題幹或選項在地名（測站名）後面直接寫了圖上要讀的特徵：回原因，沒有回 None"""
+    """題目把圖上要讀的東西直接寫出來了（學生不用讀圖就答得出來）：回原因，沒有回 None。
+    全部是程式判斷，不花 AI 額度；各子題常見的洩題寫法都列在下面（都是實測遇到的）。"""
     pat = _TELLS.get(kind)
     if not pat or not isinstance(chart, dict):
         return None
@@ -1081,41 +1203,125 @@ def tells_chart(kind: str, chart, stem: str, options) -> Optional[str]:
     names = [_re.escape(_re.sub(r"(地|測站|站)$", "", n)) for n in names if n]
     if not names:
         return None
-    for text in [stem or ""] + [str(o) for o in options or []]:   # 把程式給的事實整段抄進題目（本機實測：「【地圖資料】甲地：海拔約 482 公尺…」）
+    stem = stem or ""
+    N = "|".join(names)
+    said = _statements(stem)
+    # ── 每種圖都一樣 ──
+    for text in [stem] + [str(o) for o in options or []]:   # 把程式給的事實整段抄進題目（本機實測：「【地圖資料】甲地：海拔約 482 公尺…」）
         m = _re.search(r"地圖資料|圖的資料|圖上資料|程式算|程式判斷", text)
         if m:
             return f"題目把圖上的資料抄進來了（「{m.group(0)}」），學生不用讀圖就答得出來"
+    # 題幹寫出排序（本機實測：「坡度由陡到緩的排序為甲＞丙＞乙，請判斷是否正確」）：排序就是答案；選項寫排序可以
+    m = _re.search(f"({N})(地|點|站)?\\s*[＞>＜<]\\s*({N})", stem)
+    if m:
+        return f"題目寫出了排序（「{m.group(0)}」），那就是答案，要讓學生自己從圖上比"
+    # 敘述句裡說誰比較怎樣（「甲地坡度較陡」「丙地離山頂最遠」「甲地比乙地冷」）
+    cmp_words = "陡|緩|密|疏|遠|近" if kind == "contour" else "暖|冷|熱|涼|高|低|大|小|多|少"
+    for c in said:
+        for m in _re.finditer(f"({N})(地|點|站)?([^，。]{{0,8}}?)(較|最|比|更)[^，。]{{0,6}}?({cmp_words})", c):
+            # 「甲地最多雨的月份」是在講要問的東西（後面接「的」），不是說答案；「丁地位於坡度最緩的地方」才是
+            if _re.match(r"[雨溫熱冷暖]?的", c[m.end():]) and not _re.search(r"位於|位在|在|是|為|屬", m.group(3)):
+                continue
+            return f"題目直接說了誰比較怎樣（「{m.group(0)}」），那就是答案，要讓學生自己從圖上比"
     if kind == "contour":
-        # 題幹寫出海拔的數字（本機實測：「甲、乙、丙、丁四個地點的海拔高度分別為 835 公尺、299 公尺…」「乙地的海拔高度約為400公尺」）：
-        # 海拔要學生自己讀等高線
-        m = _re.search(r"(海拔|高度|高程)[^，。；？?]{0,8}?\d{2,}\s*(公尺|m\b)", stem or "")
+        # 題幹寫出海拔（本機實測：「四個地點的海拔高度分別為 835 公尺、299 公尺…」「乙地的海拔高度約為400公尺」）
+        m = _re.search(r"(海拔|高度|高程)[^，。；？?]{0,8}?\d{2,}\s*(公尺|m\b)", stem)
         if m:
             return f"題目寫出了海拔（「{m.group(0)[:24]}」），要讓學生自己從等高線讀"
-        # 題幹寫出排序（本機實測：「三個地點的坡度由陡到緩的排序為甲＞丙＞乙，請判斷是否正確」）：排序就是答案；選項寫排序可以
-        m = _re.search(f"({'|'.join(names)})(地|點)?\\s*[＞>＜<]\\s*({'|'.join(names)})", stem or "")
-        if m:
-            return f"題目寫出了地點的排序（「{m.group(0)}」），那就是答案，要讓學生自己從圖上比"
         # 「甲地剛好坐落在標示為 250 公尺的等高線上」（線上實測）：等於直接給海拔；「等高距為 50 公尺的等高線地形圖」不算
-        for m in _re.finditer(r"\d{2,}\s*公尺的?等高線(?!地形?圖)", stem or ""):
-            if "距" not in (stem or "")[max(0, m.start() - 5):m.start()]:
+        for m in _re.finditer(r"\d{2,}\s*公尺的?等高線(?!地形?圖)", stem):
+            if "距" not in stem[max(0, m.start() - 5):m.start()]:
                 return f"題目寫出了地點在哪一條等高線上（「{m.group(0)}」），要讓學生自己從圖上讀"
-        near = _re.compile(f"({'|'.join(names)})(地|點|處)?[：:，,\\s]?(?:{_LINK}[^，。；？?]{{0,12}}?{pat}|的?海拔(為|是|約)?\\s*\\d+)")
+        # 「甲地比乙地高 150 公尺」「兩地相差 150 公尺」：高度差就是答案
+        m = _re.search(r"(高出|低於|高了|低了|相差|差距|落差|高|低)\s*約?\s*\d{2,}\s*公尺", "".join(said))
+        if m:
+            return f"題目寫出了高度差（「{m.group(0)}」），那就是答案"
+        # 程式算的海拔、高度差出現在題幹裡（換了寫法的也抓得到）
+        facts = set()
+        pts = [p for p in chart.get("points") or [] if isinstance(p, dict)]
+        zs = [elevation(chart, p["x"], p["y"]) for p in pts]
+        iv = chart.get("interval") or 1
+        for z in zs:
+            facts.add(round(z))
+            if abs(round(z / iv) * iv - z) < iv * 0.12:
+                facts.add(round(z / iv) * iv)
+        facts |= {round(abs(a - b)) for i, a in enumerate(zs) for b in zs[i + 1:]}
+        for v, at in _numbers(stem):
+            if v >= 10 and round(v) in facts and _re.match(r"\s*(公尺|m\b)", stem[at + len(f"{v:g}"):] or ""):
+                return f"題目寫出了圖上要讀的海拔或高度差（{v:g} 公尺），要讓學生自己從等高線讀"
+        # 河水往哪流（「河水往東北流」「河流由甲地流向乙地」）
+        for c in said:
+            m = _re.search(r"(往|向|朝)正?(東北|東南|西北|西南|東|西|南|北)方?流|由\s*[甲乙丙丁]地?\s*流(向|往|到)|流向\s*[甲乙丙丁]", c)
+            if m:
+                return f"題目寫出了河水流向（「{m.group(0)}」），那就是答案"
+        # 「爬到山頂的丁」：登山路線的題目要講山頂在哪（目的地），不算洩題
+        climb = bool(_re.search(r"爬|登山|登頂|攻頂|出發", stem))
+        if climb:
+            pat = pat.replace("|山頂", "")
+        # 「A. 等高線最密集的甲地」「位於平緩山麓的丁地」（本機實測）：特徵寫在地點前面，選項自己就說了答案
+        attr = (r"(等高線[^，。；？?]{0,5}?(密集|稀疏|最密|最疏|間距最?(寬|窄|大|小))|陡峭|平緩|較陡|較緩|最陡|最緩|"
+                r"海拔[^，。；？?]{0,3}?(最高|最低)|窪地|鞍部|山谷|山脊|河谷" + ("" if climb else r"|最高點|山頂") + ")")
+        rev = _re.compile(f"{attr}[^，。；？?]{{0,5}}?的({N})(地|點|處)")
+        for text in said + [str(o) for o in options or []]:
+            m = rev.search(text)
+            if m:
+                return f"題目直接寫出圖上要讀的東西（「{m.group(0)[:24]}」），學生不用讀圖就答得出來"
+        near = _re.compile(f"({N})(地|點|處)?[：:，,\\s]?(?:{_LINK}[^，。；？?]{{0,12}}?{pat}|的?海拔(為|是|約)?\\s*\\d+)")
     else:
-        near = _re.compile(f"({'|'.join(names)})(地|測站|站)?[^，。；？?]{{0,6}}?{pat}")
-    for text in [stem or ""] + [str(o) for o in options or []]:
+        # 寫出氣溫、雨量的數字（圖上要讀的）：「7 月均溫 28.6°C」「年雨量 2000 毫米」
+        m = _re.search(r"\d+(\.\d+)?\s*(°C|℃|度C|mm|毫米|公釐|公厘)", stem) or \
+            _re.search(r"(均溫|氣溫|溫度|雨量|降雨量|降水量|年溫差)[^，。；？?]{0,6}?\d+(\.\d+)?\s*度?", "".join(said))
+        if m:
+            return f"題目寫出了圖上的數字（「{m.group(0)}」），要讓學生自己從圖上讀"
+        vals = set()
+        for st in chart.get("stations") or []:
+            t, r = st.get("temps") or [], st.get("rains") or []
+            vals |= {round(v, 1) for v in t} | {round(v) for v in r if v >= 10}
+            if t:
+                vals |= {round(max(t) - min(t), 1), round(sum(t) / 12, 1)}
+            if r:
+                vals.add(round(sum(r)))
+        for v, _ in _numbers(stem):
+            if v >= 5 and (round(v, 1) in vals or round(v) in vals) and v not in (100.0,):
+                return f"題目寫出了圖上的數字（{v:g}），要讓學生自己從圖上讀"
+        for c in said:
+            # 「7 月最熱」「8 月雨量最多」
+            m = _re.search(r"\d{1,2}\s*月[^，。]{0,4}(最熱|最暖|最冷|氣溫最高|氣溫最低|雨量最多|雨量最少|最多雨|最少雨)", c)
+            if m:
+                return f"題目寫出了最熱（最多雨）的月份（「{m.group(0)}」），那就是答案"
+            # 「此地夏雨冬乾」「降水集中在夏季」
+            m = _re.search(r"夏雨|冬雨|夏乾|冬乾|(降水|降雨|雨量|雨)(主要|大多)?集中(在|於)[^，。]{0,3}?(夏|冬|春|秋)|"
+                           r"(夏|冬)(季|天)(多雨|少雨|比較多雨|比較乾)", c)
+            if m:
+                return f"題目寫出了降水集中的季節（「{m.group(0)}」），那就是答案"
+            # 「甲地位於北部」「乙地在山上」：等於告訴學生誰的緯度、海拔高
+            m = _re.search(f"({N})(地|測站|站)?{_LINK}?[^，。]{{0,6}}?(北部|南部|中部|東部|西部|北方|南方|高山|山區|山上|山地|平地|平原|"
+                           f"沿海|海邊|盆地|高緯|低緯|赤道|{_PLACES})", c)
+            if m:
+                return f"題目寫出了測站在哪裡（「{m.group(0)}」），學生不用讀圖就答得出來；測站只叫甲地、乙地"
+        near = _re.compile(f"({N})(地|測站|站)?[^，。；？?]{{0,6}}?{pat}")
+    for text in [stem] + [str(o) for o in options or []]:
         m = near.search(text)
         if m:
             return f"題目直接寫出圖上要讀的東西（「{m.group(0)[:24]}」），學生不用讀圖就答得出來"
     return None
 
 
-def uses_chart(kind: str, chart, stem: str, options) -> Optional[str]:
+def uses_chart(kind: str, chart, stem: str, options, answer=None) -> Optional[str]:
     """等高線題一定要用到圖上的地點（甲、乙…）；只問河水往哪個方位流的例外。
-    本機實測：「當等高線通過河谷時，彎曲方向有什麼特點」——附了圖，但不看圖也答得出來"""
+    本機實測：「當等高線通過河谷時，彎曲方向有什麼特點」——附了圖，但不看圖也答得出來。
+    answer（選擇題的答案字母）：正確的選項也要指到圖上的東西（地點、方位、數字、排序），
+    本機實測：「河水由海拔高處流向海拔低處」是對的，可是不看圖也選得出來"""
     if kind != "contour" or not isinstance(chart, dict):
         return None
     names = [str(p.get("name") or "") for p in chart.get("points") or [] if isinstance(p, dict)]
     text = " ".join([stem or ""] + [str(o) for o in options or []])
+    m = _re.search(r"[A-D]", str(answer or "").upper())
+    k = "ABCD".index(m.group(0)) if m else -1
+    if options and 0 <= k < len(options):
+        right = _opt(options[k])
+        if not (any(n and n[0] in right for n in names) or _re.search(r"東|西|南|北|\d|[＞>＜<]", right)):
+            return f"正確的選項（「{right[:20]}」）沒有指到圖上的地點、方位或數字，不看圖、只靠原理也選得出來"
     if any(n and n in text for n in names):
         return None
     opts = [_opt(o) for o in options or []]

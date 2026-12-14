@@ -22,7 +22,7 @@ from services.ai_service import AIService, friendly_ai_error
 from services.errors import user_message
 from services.prompt_service import PromptService
 from services import charts, concept_parts, syllabus_service as syl
-from services.validation_service import (ValidationPipelineService, ValidationResult, answer_in_context, copied_from,
+from services.validation_service import (ValidationPipelineService, ValidationResult, answer_in_context, answer_in_stem, copied_from,
                                          missing_context, needs_figure, similar_stem)
 from services.prompt_catalog import READING_GROUPS
 from services.range_service import select_range
@@ -238,14 +238,14 @@ class ExamService:
         線上實測：讓 AI 一次出題目和圖的資料，AI 看不到畫出來的圖，題目說「甲地位於山谷」，圖上甲地只是普通山坡"""
         kind = self.prompt.chart
         part = str(slot.get("focus") or "").split("：")[-1]
-        if kind == "contour":
-            # 等高線圖整張由程式出（山、山谷、山脊、地點都照子題擺好），不叫 AI：AI 擺不好地點，還花額度
-            data = charts.make_contour(part)
+        if kind in ("contour", "climate"):
+            # 等高線圖、氣候圖整張由程式出（地點、測站都照子題擺好），不叫 AI：AI 擺不好地點，還花額度
+            data = charts.make_contour(part) if kind == "contour" else charts.make_climate(part)
             drawn = charts.render(kind, data) if data else None
             if drawn:
                 slot["chart"], slot["facts"] = drawn["chart"], drawn["facts"]
             else:
-                logger.warning("「%s」的等高線圖程式畫不出來", part)
+                logger.warning("「%s」的%s程式畫不出來", part, charts.CHART_NAMES[kind])
             return
         system = charts.make_rule(kind, part, slot.get("form") or "")
         user = f"請寫這張{charts.CHART_NAMES[kind]}的資料。"
@@ -396,9 +396,14 @@ class ExamService:
                 return hit
         return ""
 
-    def _answer_given(self, exam: ExamEntity, q_type: str, context: Optional[str]) -> Optional[str]:
+    def _answer_given(self, exam: ExamEntity, q_type: str, context: Optional[str], group: bool = False) -> Optional[str]:
         if self._leak(q_type, exam.stem_text or "", exam.options_data, exam.answer_text, exam.answers_data, context):
             return self.LEAK_REASON
+        if not context and not group:
+            # 一般題目：題幹自己把答案寫出來（「冬季吹東北季風…請問冬季吹什麼季風？」）
+            hit = answer_in_stem(q_type, exam.stem_text or "", exam.options_data, exam.answer_text, exam.answers_data)
+            if hit:
+                return f"題幹自己把答案寫出來了（「{hit[:30]}」），學生不用想就答得出來"
         return None
 
     def _bad_context(self, ctx: str, earlier: Optional[List[str]] = None) -> Optional[str]:
@@ -567,7 +572,8 @@ class ExamService:
             opts = node.get("options") or []
             prog = charts.check_answer(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts, given) if drawn else None
             told = (charts.tells_chart(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts)
-                    or charts.uses_chart(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts) if drawn else None) \
+                    or charts.uses_chart(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts,
+                                         given if q_type == "single" else None) if drawn else None) \
                 or (self._many_points_statement(opts) if self.prompt.focus else None)
             if told:
                 prog = ("bad", told)
@@ -576,6 +582,9 @@ class ExamService:
                 if prog[0] != "ok":
                     program_bad[i] = prog[1]
                     logger.warning("第 %d 題%s（題目：%s）", i + 1, prog[1], stem[:40])
+                    # 程式已經確定要重出：不送 AI 驗算、也不送 Gemini 比對重複（省額度）
+                    self._vlog[raw].update(status="issue", note=prog[1], by="程式")
+                    continue
             unique = (q_type in ("single", "multiple")
                       or (q_type in ("fill", "calculation") and science)
                       or (q_type == "short" and "英" in subject and re.search(r"句型改寫|改正錯誤", stem)))
@@ -609,7 +618,8 @@ class ExamService:
 
     _REVIEW_RULE = ("另外請替每一題「審題」：題目本身真的有錯才在 issue 寫出問題（例如錯字、英文文法錯誤、條件不足或互相矛盾、"
                     "不只一個選項正確、某個選項明顯荒謬或和其他選項不同類、看完題目還是不知道要答什麼、"
-                    "作答需要的數據或情境沒寫在題目裡（只寫在解析不算）、要看圖或表才能作答但題目沒有附），"
+                    "作答需要的數據或情境沒寫在題目裡（只寫在解析不算）、要看圖或表才能作答但題目沒有附、"
+                    "題幹自己就把答案說出來了（換句話說也算，例如題幹寫「冬季吹東北季風」又問冬季吹什麼風）），"
                     "沒有問題就寫空字串。只挑真正的錯誤，不要挑寫作風格或難易度。")
 
     # 【System 2】題組洩題：換句話說也算（老師要求：「不可以換句話說洩題」）
@@ -1498,6 +1508,27 @@ class ExamService:
         idx = 0
         group_contexts: List[str] = []   # 前面幾組題組的題材：下一組要換別的內容，不要再寫同幾句課文
 
+        def cheap_bad(ai_response, q_type, points, o) -> bool:
+            """不用 AI 就看得出不合格（重複、格式、洩題、考錯子題…）：這種題目不送去 AI 驗算，省額度。
+            save() 會再檢查一次、照原本的方式重出"""
+            if not ai_response or self._is_mock(ai_response):
+                return False
+            try:
+                exam = self._build_exam(req, ai_response, self.validator.run_pipeline(ai_response, q_type),
+                                        q_type, points, o, total, batch_id)
+                exam.content = {**(exam.content or {}), **self._syl_extra(ai_response, o)}
+                return bool(self._dup(exam, results) or self._copied_example(exam) or self._copied_textbook(exam, req)
+                            or self._unanswerable(exam, None) or self._answer_given(exam, q_type, None)
+                            or self._bad_format(exam, q_type) or self._off_part(exam, o))
+            except Exception:
+                return False
+
+        def verify_batch(batch, q_type, points, orders):
+            pre = [cheap_bad(q, q_type, points, o) for q, o in zip(batch, orders)]
+            if any(pre):
+                logger.info("這批有 %d 題程式就看得出不合格，不送 AI 驗算", sum(pre))
+            return self._verify(req, q_type, [None if bad else q for q, bad in zip(batch, pre)])
+
         def save(ai_response, q_type, points, extra, sub_type=None, context=None, wrong=None, order=None, quiet=False,
                  leak_check=False):
             """存一題（不合格會重出）。order：題號（補題時用被擋下來那一題的位置）；quiet：補題時存不成就算了，不另外記一筆。
@@ -1512,7 +1543,7 @@ class ExamService:
             dup = self._dup(exam, results)
             alike = None if dup else self._overlap_of(exam, results)
             bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
-                   or self._answer_given(exam, q_type, leak_ctx) or self._bad_format(exam, q_type)
+                   or self._answer_given(exam, q_type, leak_ctx, group=bool(context)) or self._bad_format(exam, q_type)
                    or (None if context else self._off_part(exam, o)) or wrong)
             # 【System 2】重複題、格式不合格、不能作答（缺條件、要看圖）的題目都不存，改重出一題補上，讓題數符合老師的設定。
             # 重出時把已經出過的題幹告訴 AI；題組的小題用該組的共用題材重出，題目才會接得上題材。
@@ -1542,7 +1573,7 @@ class ExamService:
                 dup = self._dup(exam, results)
                 alike = None if dup else self._overlap_of(exam, results)
                 bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
-                       or self._answer_given(exam, q_type, leak_ctx) or self._bad_format(exam, q_type)
+                       or self._answer_given(exam, q_type, leak_ctx, group=bool(context)) or self._bad_format(exam, q_type)
                        or (None if context else self._off_part(exam, o))
                        or self._verify(req, q_type, [again], context, leak_check=leak_check)[0])
             self._attach_check(exam, raw_now)
@@ -1688,7 +1719,7 @@ class ExamService:
                         batch = self._batch_with_retry(req, q_type, batch_start, n, idx + 1, sec.subType,
                                                        [r.stem_text for r in results if r.stem_text])
                         self.prompt.assigned = []
-                        checks = self._verify(req, q_type, batch)   # 整批一起驗算，省額度
+                        checks = verify_batch(batch, q_type, sec.points, list(range(idx + 1, idx + 1 + len(batch))))   # 整批一起驗算，省額度
                         for q, wrong in zip(batch, checks):
                             idx += 1
                             if self._is_mock(q):
@@ -1721,7 +1752,8 @@ class ExamService:
                         self._assign([t["order"] for t in pending[:n]])
                         batch = self._batch_with_retry(req, q_type, batch_start, n, pending[0]["order"], sec.subType, avoid)
                         self.prompt.assigned = []
-                        checks = self._verify(req, q_type, batch)
+                        checks = verify_batch(batch, q_type, sec.points,
+                                              [pending[min(k, len(pending) - 1)]["order"] for k in range(len(batch))])
                         batch_start += n
                         for q, wrong in zip(batch, checks):
                             if not pending or self._is_mock(q):
