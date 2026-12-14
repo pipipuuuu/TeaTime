@@ -238,6 +238,15 @@ class ExamService:
         線上實測：讓 AI 一次出題目和圖的資料，AI 看不到畫出來的圖，題目說「甲地位於山谷」，圖上甲地只是普通山坡"""
         kind = self.prompt.chart
         part = str(slot.get("focus") or "").split("：")[-1]
+        if kind == "contour":
+            # 等高線圖整張由程式出（山、山谷、山脊、地點都照子題擺好），不叫 AI：AI 擺不好地點，還花額度
+            data = charts.make_contour(part)
+            drawn = charts.render(kind, data) if data else None
+            if drawn:
+                slot["chart"], slot["facts"] = drawn["chart"], drawn["facts"]
+            else:
+                logger.warning("「%s」的等高線圖程式畫不出來", part)
+            return
         system = charts.make_rule(kind, part, slot.get("form") or "")
         user = f"請寫這張{charts.CHART_NAMES[kind]}的資料。"
         feedback, best = "", None

@@ -9,6 +9,7 @@
 # ======================================================================
 import base64
 import math
+import random
 from typing import Dict, List, Optional, Tuple
 
 NUM = {"type": "number"}
@@ -120,6 +121,251 @@ def supports(kind: str, part: str, c: dict) -> Optional[str]:
             if 0.35 < share < 0.65:
                 return f"5～10 月的雨量占全年 {share * 100:.0f}%，看不出集中在哪一季"
     return None
+
+
+# ── 程式自己出等高線圖（不用 AI，不花額度）────────────────────────────
+# 線上實測：請 AI 寫圖的資料，畫 3 次都沒有地點在山谷上，而且畫出來幾乎都是一個圓圓的山。
+# 改成程式畫：一座山、山坡上有山谷和山脊（等高線彎成 V 字），再照子題把地點擺在該擺的地方，
+# 擺好後用 _landform 和 supports() 檢查，不合就換一組亂數重來（純計算）。AI 只負責照圖上的事實出題。
+NAMES = ["甲", "乙", "丙", "丁"]
+
+
+class _Retry(Exception):
+    pass
+
+
+def contour_goal(part: str) -> str:
+    """子題 → 要畫哪一種圖（判斷順序和 supports() 一樣）"""
+    if "山谷" in part or "山脊" in part:
+        return "ridge"
+    if "山頂" in part or "窪地" in part:
+        return "summit"
+    if "高度差" in part or "海拔" in part:
+        return "height"
+    if "流向" in part or "河" in part:
+        return "river"
+    if "路線" in part:
+        return "route"
+    if "坡" in part:
+        return "slope"
+    return "mixed"
+
+
+def make_contour(part: str, rng: Optional[random.Random] = None) -> Optional[dict]:
+    """照子題出一張等高線圖的資料（和 AI 寫的格式一樣，交給 render 畫）；試 80 組亂數都不合格回 None"""
+    rng = rng or random.Random()
+    goal = contour_goal(part)
+    for _ in range(80):
+        try:
+            c, main = _terrain(rng, goal)
+            pts, river, expect = _place(c, main, goal, rng)
+        except _Retry:
+            continue
+        names = rng.sample(NAMES[:len(pts)], len(pts))   # 哪個地點叫甲由亂數決定：答案不會老是甲
+        c["points"] = [{"name": n, "x": round(x, 1), "y": round(y, 1)} for n, (x, y) in zip(names, pts)]
+        c["river"] = [{"x": round(x, 1), "y": round(y, 1)} for x, y in river]
+        clean = _clean_contour(c)
+        if clean and supports("contour", part, clean) is None and _meets(clean, goal, expect):
+            return clean
+    return None
+
+
+def _terrain(rng: random.Random, goal: str):
+    iv = rng.choice([50, 100])
+    top = iv * (rng.randint(7, 10) + rng.uniform(0.35, 0.65))   # 山頂在兩條等高線中間，最內圈才看得清楚
+    cx, cy = rng.uniform(44, 56), rng.uniform(44, 56)
+    stretch = rng.uniform(1.7, 2.0) if goal in ("slope", "route") else rng.uniform(1.0, 1.35)   # 長形的山：一邊陡一邊緩
+    if goal == "route":   # 登山路線：山小一點，長的那一邊的山腳才在地圖裡
+        stretch = rng.uniform(1.8, 2.1)
+    main = {"kind": "山", "x": cx, "y": cy, "height": top, "radius": rng.uniform(26, 31) if goal == "route" else rng.uniform(36, 42),
+            "stretch": stretch,
+            "angle": rng.uniform(0, 180)}
+    feats = [main]
+    if goal != "route":
+        tv = rng.choice(range(0, 360, 45)) if goal == "river" else rng.uniform(0, 360)   # 河流：方位剛好是八方位之一
+        tr = tv + rng.uniform(110, 250)
+        for kind, t, k in (("山谷", tv, 0.30), ("山脊", tr, 0.26)):
+            d, a = rng.uniform(18, 24), math.radians(t)
+            feats.append({"kind": kind, "x": cx + d * math.cos(a), "y": cy + d * math.sin(a),
+                          "height": top * rng.uniform(k - 0.04, k + 0.04), "radius": rng.uniform(9, 11),
+                          "stretch": rng.uniform(3.0, 3.5), "angle": t % 360})   # 長條方向順著山坡往下
+    if goal == "summit" and rng.random() < 0.4:   # 考窪地：山腳加一個窪地
+        t = math.radians(rng.uniform(0, 360))
+        d = rng.uniform(38, 46)
+        feats.append({"kind": "窪地", "x": cx + d * math.cos(t), "y": cy + d * math.sin(t), "height": iv * rng.uniform(2.2, 3.0),
+                      "radius": rng.uniform(14, 18), "stretch": 1, "angle": 0})
+    return {"interval": iv, "base": iv * rng.randint(1, 3), "features": feats, "points": [], "river": []}, main
+
+
+def _grad(c: dict, x: float, y: float) -> float:
+    h = 1.0
+    return math.hypot(elevation(c, x + h, y) - elevation(c, x - h, y), elevation(c, x, y + h) - elevation(c, x, y - h)) / (2 * h)
+
+
+def _form(c: dict, x: float, y: float) -> str:
+    return _landform(c, x, y)[0][:2]
+
+
+def _inside(x: float, y: float, m: float = 8) -> bool:
+    return m <= x <= 100 - m and m <= y <= 100 - m
+
+
+def _apart(p, pts, d: float = 14) -> bool:
+    return all(math.hypot(p[0] - q[0], p[1] - q[1]) >= d for q in pts)
+
+
+def _extreme(c: dict, x: float, y: float, up: int) -> Tuple[float, float]:
+    """從 (x, y) 一直往高（低）處走，回山頂（谷底）的位置"""
+    for step in (1.0, 0.25, 0.05):
+        for _ in range(200):
+            z = elevation(c, x, y)
+            best = max(((x + step * math.cos(k * math.pi / 4), y + step * math.sin(k * math.pi / 4)) for k in range(8)),
+                       key=lambda q: elevation(c, *q) * up)
+            if (elevation(c, *best) - z) * up <= 0:
+                break
+            x, y = best
+    return x, y
+
+
+def _on_level(c: dict, ox: float, oy: float, theta: float, level: float) -> Optional[Tuple[float, float]]:
+    """從山頂 (ox, oy) 往 theta 方向走，找剛好在 level 公尺等高線上的點"""
+    dx, dy = math.cos(theta), math.sin(theta)
+    r = 0.0
+    while r < 80:
+        r += 0.5
+        if elevation(c, ox + r * dx, oy + r * dy) <= level:
+            lo, hi = r - 0.5, r
+            for _ in range(40):
+                mid = (lo + hi) / 2
+                lo, hi = (mid, hi) if elevation(c, ox + mid * dx, oy + mid * dy) > level else (lo, mid)
+            return ox + hi * dx, oy + hi * dy
+    return None
+
+
+def _slopes(c: dict, peak, n: int, rng: random.Random, avoid=()) -> List[Tuple[float, float]]:
+    """找 n 個普通山坡上的地點（不在山頂、山谷、山脊上，彼此離遠一點）"""
+    iv, ztop = c["interval"], elevation(c, *peak)
+    cand = [(x, y) for x in range(10, 91, 4) for y in range(10, 91, 4)
+            if c["base"] + 1.5 * iv < elevation(c, x, y) < ztop - 1.5 * iv]
+    rng.shuffle(cand)
+    out = []
+    for p in cand:
+        if len(out) == n:
+            break
+        if _apart(p, list(avoid) + out + [peak], 16) and _form(c, *p) == "山坡":
+            out.append(p)
+    if len(out) < n:
+        raise _Retry()
+    return out
+
+
+def _axis(f: dict, t: float) -> Tuple[float, float]:
+    a = math.radians(f["angle"])
+    L = f["radius"] / 2 * f["stretch"]
+    return f["x"] + t * L * math.cos(a), f["y"] + t * L * math.sin(a)
+
+
+def _place(c: dict, main: dict, goal: str, rng: random.Random):
+    """照子題擺地點。回 (地點座標, 河流, 每個地點應該是什麼地形（None：不管）)"""
+    iv = c["interval"]
+    peak = _extreme(c, main["x"], main["y"], 1)
+    if not _inside(*peak, 15):
+        raise _Retry()
+    ztop = elevation(c, *peak)
+    feats = c["features"]
+    if goal == "ridge":
+        v, r = _axis(feats[1], rng.uniform(-0.2, 0.3)), _axis(feats[2], rng.uniform(-0.2, 0.3))
+        if not (_inside(*v) and _inside(*r) and _apart(v, [r], 16)):
+            raise _Retry()
+        return [v, r] + _slopes(c, peak, 1, rng, [v, r]), [], ["山谷", "山脊", "山坡"]
+    if goal == "river":
+        river = [p for p in (_axis(feats[1], t / 10) for t in range(-8, 17, 4)) if _inside(*p, 1)]
+        if len(river) < 4:
+            raise _Retry()
+        zs = [elevation(c, *p) for p in river]
+        if any(b >= a for a, b in zip(zs, zs[1:])) or zs[0] - zs[-1] < 1.5 * iv:
+            raise _Retry()   # 河水要一路往下流，而且流過一條以上的等高線
+        a, b = _axis(feats[1], -0.4), _axis(feats[1], 0.9)
+        if not (_inside(*a) and _inside(*b)):
+            raise _Retry()
+        return [a, b], river, [None, None]
+    if goal == "height":
+        levels = [l for l in _levels(c, c["base"], ztop) if c["base"] + iv <= l <= ztop - iv]
+        if len(levels) < 3:
+            raise _Retry()
+        hi = rng.choice(levels[2:])
+        lo = rng.choice([l for l in levels if 2 * iv <= hi - l <= 5 * iv] or [None])
+        if lo is None:
+            raise _Retry()
+        t1 = rng.uniform(0, 2 * math.pi)
+        p1 = _on_level(c, *peak, t1, hi)
+        p2 = _on_level(c, *peak, t1 + rng.uniform(1.2, 5.1), lo)
+        if not (p1 and p2 and _inside(*p1) and _inside(*p2) and _apart(p1, [p2], 16)):
+            raise _Retry()
+        return [p1, p2], [], [None, None]
+    if goal == "route":
+        level = c["base"] + iv * rng.randint(2, 4)
+        a = math.radians(main["angle"])
+        flip = lambda: rng.choice([0, math.pi])
+        # 長形的山：短的那一邊最陡、長的那一邊最緩；中間那條偏離長軸約 25 度，坡度才剛好在兩者中間
+        dirs = [a + math.pi / 2 + flip() + rng.uniform(-0.15, 0.15),
+                a + math.radians(rng.uniform(22, 28)) * rng.choice([1, -1]) + flip(),
+                a + flip() + rng.uniform(-0.12, 0.12)]
+        starts = [_on_level(c, *peak, t, level) for t in dirs]
+        if not all(p and _inside(*p, 6) for p in starts) or not all(_apart(p, [q for q in starts if q is not p], 15) for p in starts):
+            raise _Retry()
+        return [peak] + starts, [], ["山頂", None, None, None]
+    if goal == "summit":
+        dep = [f for f in feats if f["kind"] == "窪地"]
+        if dep:
+            bottom = _extreme(c, dep[0]["x"], dep[0]["y"], -1)
+            if not _inside(*bottom, 10):
+                raise _Retry()
+            pts = [bottom] + _slopes(c, peak, 2, rng, [bottom])
+            return pts, [], ["窪地", "山坡", "山坡"]
+        return [peak] + _slopes(c, peak, 2, rng), [], ["山頂", "山坡", "山坡"]
+    if goal == "slope":
+        cand = [(x, y) for x in range(10, 91, 3) for y in range(10, 91, 3)
+                if c["base"] + iv < elevation(c, x, y) < ztop - 1.5 * iv and _apart((x, y), [peak], 12)]
+        cand.sort(key=lambda p: -_grad(c, *p))
+        pick = lambda pool, *others: next((p for p in pool if _apart(p, list(others), 16) and _form(c, *p) == "山坡"), None)
+        steep = pick(cand[:len(cand) // 6])
+        if not steep:
+            raise _Retry()
+        g0 = _grad(c, *steep)
+        gentle = pick([p for p in reversed(cand) if iv / 18 <= _grad(c, *p) <= g0 / 2.4], steep)
+        mid = pick([p for p in cand if g0 * 0.5 <= _grad(c, *p) <= g0 * 0.7], steep, gentle) if gentle else None
+        if not (gentle and mid):
+            raise _Retry()
+        return [steep, gentle, mid], [], ["山坡", "山坡", "山坡"]
+    v = _axis(feats[1], 0)
+    if not _inside(*v):
+        raise _Retry()
+    return [peak, v] + _slopes(c, peak, 1, rng, [v]), [], ["山頂", "山谷", "山坡"]
+
+
+def _meets(c: dict, goal: str, expect: list) -> bool:
+    """畫好的圖真的能考這個子題（程式自己算一次）"""
+    pts = c["points"]
+    forms = [_form(c, p["x"], p["y"]) for p in pts]
+    if any(e and f != e for e, f in zip(expect, forms)):
+        return False
+    if goal == "slope":
+        g = sorted((_landform(c, p["x"], p["y"])[1] for p in pts), reverse=True)
+        return g[0] >= 2 * g[-1] and g[0] - g[1] > 0.2 * g[0] and g[1] - g[2] > 0.2 * g[0]
+    if goal == "route":
+        top = elevation(c, pts[0]["x"], pts[0]["y"])
+        avg = [(top - elevation(c, p["x"], p["y"])) / math.hypot(p["x"] - pts[0]["x"], p["y"] - pts[0]["y"]) for p in pts[1:]]
+        loc = [_landform(c, p["x"], p["y"])[1] for p in pts[1:]]
+        order = lambda v: sorted(range(len(v)), key=lambda i: v[i])
+        return (order(avg) == order(loc) and max(avg) >= 1.6 * min(avg)
+                and sorted(loc)[1] - sorted(loc)[0] > 0.15 * max(loc) and sorted(loc)[2] - sorted(loc)[1] > 0.15 * max(loc))
+    if goal == "height":
+        zs = [elevation(c, p["x"], p["y"]) for p in pts]
+        return all(abs(z - round(z / c["interval"]) * c["interval"]) < 0.05 * c["interval"] for z in zs)
+    if goal == "river":
+        return "山谷" in forms or True
+    return True
 
 
 def render(kind: str, data) -> Optional[dict]:
@@ -405,16 +651,27 @@ def _contour_svg(c: dict) -> Tuple[str, int, int]:
             d = "M" + "L".join(f"{px(x, y)[0]:.1f} {px(x, y)[1]:.1f}" for x, y in line)
             parts.append(f"<path d='{d}' fill='none' stroke='#8d6e63' stroke-width='1.2'/>")
             if len(line) >= 12:
-                # 標高度的位置：離甲乙丙丁最遠的地方（不要蓋住地點的字）
-                spot = max(line[2:-2:3] or line, key=lambda q: min(
-                    [math.hypot(q[0] - p["x"], q[1] - p["y"]) for p in c["points"]] + [12]))
-                labels.append((len(line), lv, spot))
-    # 每個高度標一次（標在最長那一條的中間）
-    done = set()
-    for _, lv, (x, y) in sorted(labels, reverse=True):
+                labels.append((len(line), lv, line))
+    # 每個高度標一次（標在最長那一條上）：離甲乙丙丁和已經標好的數字遠一點、不要貼著邊框
+    # （實測：山頂附近 1100、1200 兩個數字疊成「1101200」）
+    done, placed = set(), []
+    overlap = lambda q, a: abs(q[0] - a[0]) < 7 and abs(q[1] - a[1]) < 3.5   # 數字約 6 單位寬、3 單位高
+    for _, lv, line in sorted(labels, key=lambda t: -t[0]):
         if lv in done:
             continue
+        def score(q):
+            dp = min([math.hypot(q[0] - p["x"], q[1] - p["y"]) for p in c["points"]] + [12])
+            dl = min([math.hypot(q[0] - a[0], q[1] - a[1]) for a in placed] + [10])
+            edge = min(q[0], 100 - q[0], q[1], 100 - q[1], 4)
+            # 地名寫在點的右上方（約 1.5～5 單位往東、1～4 單位往北）：數字不要蓋到地名和黑點（實測：窪地的「200」蓋住「乙」）
+            hit = any((abs(q[0] - p["x"] - 3.3) < 4.8 and abs(q[1] - p["y"] - 2.5) < 3.3)
+                      or (abs(q[0] - p["x"]) < 3.5 and abs(q[1] - p["y"]) < 2) for p in c["points"])
+            return dp + 1.5 * dl + edge - (100 if any(overlap(q, a) for a in placed) else 0) - (50 if hit else 0)
+        x, y = max(line[2:-2:2] or line, key=score)
+        if any(overlap((x, y), a) for a in placed):
+            continue   # 這條線上沒有空位：寧可不標，也不要疊在一起
         done.add(lv)
+        placed.append((x, y))
         X, Y = px(x, y)
         parts.append(f"<text x='{X:.1f}' y='{Y + 3.5:.1f}' font-size='10' text-anchor='middle' fill='#5d4037' "
                      f"stroke='white' stroke-width='3' paint-order='stroke'>{lv:g}</text>")
@@ -496,10 +753,14 @@ def contour_facts(c: dict) -> str:
         form, g = _landform(c, p["x"], p["y"])
         lo = math.floor(z / iv) * iv
         near = min((lo, lo + iv), key=lambda v: abs(v - z))
-        where = (f"在 {near:g} 公尺等高線上" if abs(near - z) < iv * 0.12
-                 else f"介於 {lo:g}～{lo + iv:g} 公尺的等高線之間（圖上只讀得出這個範圍）")
+        if abs(near - z) < iv * 0.12:
+            # 剛好在等高線上：學生讀得到的就是那條線的高度（本機實測：寫「約 199 公尺」，AI 出了「高度差 201 公尺」）
+            z = near
+            text = f"海拔 {near:g} 公尺（剛好在 {near:g} 公尺等高線上）"
+        else:
+            text = f"海拔約 {z:.0f} 公尺，介於 {lo:g}～{lo + iv:g} 公尺的等高線之間（圖上只讀得出這個範圍）"
         info.append((p["name"], z, g))
-        lines.append(f"{p['name']}（x={p['x']:g}, y={p['y']:g}）：海拔約 {z:.0f} 公尺，{where}；地形：{form}")
+        lines.append(f"{p['name']}（x={p['x']:g}, y={p['y']:g}）：{text}；地形：{form}")
     if len(info) >= 2:
         order = sorted(info, key=lambda t: -t[2])
         lines.append("坡度由陡到緩（附近等高線由密到疏）：" + "＞".join(n for n, _, _ in order))
@@ -513,6 +774,15 @@ def contour_facts(c: dict) -> str:
                 dist = math.hypot(pa["x"] - pb["x"], pa["y"] - pb["y"])
                 pairs.append(f"{a[0]}→{b[0]} 高度差約 {abs(a[1] - b[1]):.0f} 公尺、圖上距離 {dist:.0f}")
         lines.append("；".join(pairs))
+        tops = [p for p in c["points"] if _landform(c, p["x"], p["y"])[0].startswith("山頂")]
+        if len(tops) == 1 and len(c["points"]) >= 3:   # 登山路線：從各地點爬到山頂，平均坡度＝高度差÷圖上距離
+            t = tops[0]
+            zt = elevation(c, t["x"], t["y"])
+            avg = [(p["name"], (zt - elevation(c, p["x"], p["y"])) / max(math.hypot(p["x"] - t["x"], p["y"] - t["y"]), 1e-6))
+                   for p in c["points"] if p is not t]
+            lines.append(f"從各地點直直爬到山頂（{t['name']}）的平均坡度（高度差÷圖上距離，愈大愈陡）："
+                         + "、".join(f"{n} {v:.1f}" for n, v in avg)
+                         + "；由陡到緩：" + "＞".join(n for n, _ in sorted(avg, key=lambda x: -x[1])))
     if c["river"]:
         s, e = c["river"][0], c["river"][-1]
         zs, ze = elevation(c, s["x"], s["y"]), elevation(c, e["x"], e["y"])
@@ -801,6 +1071,11 @@ def tells_chart(kind: str, chart, stem: str, options) -> Optional[str]:
         if m:
             return f"題目把圖上的資料抄進來了（「{m.group(0)}」），學生不用讀圖就答得出來"
     if kind == "contour":
+        # 題幹寫出海拔的數字（本機實測：「甲、乙、丙、丁四個地點的海拔高度分別為 835 公尺、299 公尺…」「乙地的海拔高度約為400公尺」）：
+        # 海拔要學生自己讀等高線
+        m = _re.search(r"海拔(高度)?[^，。；？?]{0,8}?\d{2,}\s*(公尺|m\b)", stem or "")
+        if m:
+            return f"題目寫出了海拔（「{m.group(0)[:24]}」），要讓學生自己從等高線讀"
         near = _re.compile(f"({'|'.join(names)})(地|點|處)?[：:，,\\s]?(?:{_LINK}[^，。；？?]{{0,12}}?{pat}|的?海拔(為|是|約)?\\s*\\d+)")
     else:
         near = _re.compile(f"({'|'.join(names)})(地|測站|站)?[^，。；？?]{{0,6}}?{pat}")

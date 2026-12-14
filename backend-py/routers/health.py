@@ -265,6 +265,12 @@ td:first-child{{width:28px}}td:nth-child(2){{width:220px;font-weight:600}}tr.fai
 <table>{rows}</table></body></html>"""
 
 
+@router.get("/version")
+def version():
+    """只回程式版本（部署完確認新版上線用）。不像健康檢查頁會真的叫 Gemini 檢查每一把金鑰，不花 AI 額度"""
+    return {"commit": (_env("COMMIT_SHA") or "")[:7]}
+
+
 @router.get("")
 async def health(json: int = 0):
     data = await _run_all()

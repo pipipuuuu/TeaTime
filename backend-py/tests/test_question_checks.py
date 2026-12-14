@@ -755,28 +755,25 @@ class ProgramDrawnCharts(unittest.TestCase):
         self.assertIsNone(charts.render("contour", {**self.TERRAIN, "points": [{"name": "甲", "x": 140, "y": 5}]}))
 
     def test_chart_made_first_then_question_follows_it(self):
-        """先做圖（AI 出資料、程式畫圖算事實、檢查能不能考這個子題），出題時把圖上的事實給 AI，出好的題目接上這張圖"""
+        """先做圖再出題：等高線圖整張由程式出（不叫 AI），出題時把圖上的事實給 AI，出好的題目接上這張圖"""
         from services import charts
         from services.prompt_service import PromptService
         from services.syllabus_service import assign_block
         svc = self._svc()
-        flat = {**self.TERRAIN, "points": [{"name": "甲", "x": 85, "y": 85}, {"name": "乙", "x": 90, "y": 80}]}
-        replies = [json.dumps(flat, ensure_ascii=False), json.dumps(self.TERRAIN, ensure_ascii=False)]
-        asked = []
-        def fake(system, user, *a, **k):
-            asked.append(user)
-            return replies.pop(0)
-        svc.ai._complete = fake
+        def no_ai(*a, **k):
+            raise AssertionError("等高線圖不應該叫 AI")
+        svc.ai._complete = no_ai
         svc._slots = [{"code": "", "text": "x", "focus": "等高線判讀：由 V 字形尖端方向分辨山谷和山脊", "form": "山脊和山谷", "ask": "山谷|山脊"}]
         svc._assign([1])
         slot = svc.prompt.assigned[0]
-        self.assertEqual(len(asked), 2)                      # 第一張圖甲乙都在普通山坡：請 AI 重畫
-        self.assertIn("不在山谷或山脊上", asked[1])
-        self.assertIn("山脊", slot["facts"])
+        self.assertIn("山谷（", slot["facts"])
+        self.assertIn("山脊（", slot["facts"])
         self.assertIn("這題的圖（程式已經畫好", assign_block(svc.prompt.assigned))
         self.assertNotIn("chart", svc.prompt.get_response_schema("single")["properties"])   # AI 不用再寫圖的資料
-        raw = json.dumps({"stem": "下圖中乙地位在哪一種地形上？", "options": ["A. 山頂", "B. 山脊", "C. 山谷", "D. 台地"], "answer": "B"},
-                         ensure_ascii=False)
+        ridge = next(p["name"] for p in slot["chart"]["points"]
+                     if charts._landform(slot["chart"], p["x"], p["y"])[0].startswith("山脊"))
+        raw = json.dumps({"stem": f"下圖中{ridge}地位在哪一種地形上？", "options": ["A. 山頂", "B. 山脊", "C. 山谷", "D. 台地"],
+                          "answer": "B"}, ensure_ascii=False)
         got = json.loads(svc._inject_charts([raw])[0])
         self.assertEqual(got["chart"]["points"], slot["chart"]["points"])
         self.assertEqual(charts.check_answer("contour", got["chart"], got["stem"], got["options"], "B")[0], "ok")   # 「台地」是誘答
@@ -785,6 +782,23 @@ class ProgramDrawnCharts(unittest.TestCase):
         p = PromptService(); p.focus, p.chart = "等高線判讀", "contour"
         self.assertIn("程式已經畫好", p.focus_block())
         self.assertIn("文字表格", p.focus_block(chart_ok=False))
+
+    def test_climate_chart_redrawn_when_it_cannot_test_the_part(self):
+        """氣候圖還是 AI 出資料：圖不能考這個子題（最暖月和第二名差不到 1°C）就告訴 AI 原因重畫"""
+        svc = ExamService()
+        svc.prompt.focus, svc.prompt.chart = "氣候圖判讀", "climate"
+        flat = {"stations": [{"name": "甲地", "temps": [20, 21, 23, 25, 27, 28.6, 29, 28.8, 27, 25, 23, 21], "rains": [50] * 12}]}
+        good = {"stations": [{"name": "甲地", "temps": [15, 16, 18, 21, 24, 27, 30, 28, 26, 22, 19, 16], "rains": [50] * 12}]}
+        replies, asked = [json.dumps(flat), json.dumps(good)], []
+        def fake(system, user, *a, **k):
+            asked.append(user)
+            return replies.pop(0)
+        svc.ai._complete = fake
+        svc._slots = [{"code": "", "text": "x", "focus": "氣候圖判讀：由氣溫折線讀出最暖月、最冷月和年溫差", "form": "一個測站", "ask": "最暖"}]
+        svc._assign([1])
+        self.assertEqual(len(asked), 2)
+        self.assertIn("至少 1°C", asked[1])
+        self.assertIn("最暖 7 月", svc.prompt.assigned[0]["facts"])
 
     def _svc(self):
         from services import concept_parts
@@ -1000,6 +1014,105 @@ class WorkerQuota(unittest.TestCase):
         resp.json.return_value = {"error": "Workers AI 額度已用完，Gemini 備用也失敗：連線逾時"}   # Gemini 是別的錯：不算
         with mock.patch("services.ai_service.requests.post", return_value=resp):
             self.assertIsNone(ai._call_worker("s", "u"))
+
+
+
+class ProgramContourMaps(unittest.TestCase):
+    """等高線圖由程式出：每個子題都畫得出來、地點擺在該擺的地方、答案程式算得出來"""
+    PARTS = None
+
+    def setUp(self):
+        from services import concept_parts
+        self.parts = [p["focus"] for p in concept_parts.parts_for("等高線判讀")]
+
+    def _maps(self, part, n=8):
+        import random
+        from services import charts
+        out = [charts.make_contour(part, random.Random(seed)) for seed in range(n)]
+        self.assertTrue(all(out), f"{part} 有畫不出來的")
+        return out
+
+    def test_every_part_draws_and_supports(self):
+        from services import charts
+        for part in self.parts:
+            for c in self._maps(part):
+                self.assertIsNone(charts.supports("contour", part, c), part)
+                self.assertIsNotNone(charts.render("contour", c))
+
+    def test_ridge_valley_points_really_on_ridge_and_valley(self):
+        from services import charts
+        for c in self._maps("由 V 字形尖端方向分辨山谷和山脊"):
+            forms = sorted(charts._landform(c, p["x"], p["y"])[0][:2] for p in c["points"])
+            self.assertEqual(forms, ["山坡", "山脊", "山谷"])
+            valley = next(p["name"] for p in c["points"] if charts._landform(c, p["x"], p["y"])[0].startswith("山谷"))
+            r = charts.check_answer("contour", c, f"下圖中，{valley}地位在哪一種地形？", ["A. 山頂", "B. 山脊", "C. 山谷", "D. 平原"], "C")
+            self.assertEqual(r[0], "ok", r)
+
+    def test_answers_vary_and_program_can_check(self):
+        """答案不會老是甲；河流方位八方位都有可能；坡度、山頂、高度差程式都算得出答案"""
+        from services import charts
+        steepest, flows = set(), set()
+        for c in self._maps("由等高線疏密判斷坡度陡緩", 10):
+            names = [p["name"] for p in c["points"]]
+            g = {p["name"]: charts._landform(c, p["x"], p["y"])[1] for p in c["points"]}
+            best = max(g, key=g.get)
+            steepest.add(best)
+            opts = [f"{'ABC'[i]}. {n}地" for i, n in enumerate(names)]
+            r = charts.check_answer("contour", c, "下圖中甲、乙、丙三地，哪一地的坡度最陡？", opts, "ABC"[names.index(best)])
+            self.assertEqual(r[0], "ok", r)
+        self.assertGreater(len(steepest), 1)
+        for c in self._maps("由河谷等高線判斷河流流向", 16):
+            flows.add(charts.contour_facts(c).split("河水大致往")[1].split("流")[0])
+        self.assertGreaterEqual(len(flows), 4)
+        for c in self._maps("由封閉等高線的數值判斷山頂或窪地", 10):
+            hits = [p for p in c["points"] if charts._landform(c, p["x"], p["y"])[0][:2] in ("山頂", "窪地")]
+            self.assertEqual(len(hits), 1)
+        for c in self._maps("由等高距讀出兩地的海拔和高度差"):
+            a, b = c["points"]
+            za, zb = (round(charts.elevation(c, p["x"], p["y"]) / c["interval"]) * c["interval"] for p in (a, b))
+            diff = abs(za - zb)
+            opts = [f"A. {diff:g} 公尺", f"B. {diff + c['interval']:g} 公尺", f"C. {diff * 2:g} 公尺", f"D. {c['interval']:g} 公尺"]
+            r = charts.check_answer("contour", c, f"下圖中{a['name']}、{b['name']}兩地的高度差約為多少公尺？", opts, "A")
+            self.assertEqual(r[0], "ok", r)
+
+    def test_route_facts_give_average_slope(self):
+        from services import charts
+        for c in self._maps("比較幾條路線選最省力的登山路線"):
+            self.assertIn("平均坡度", charts.contour_facts(c))
+
+    def test_contour_labels_do_not_overlap(self):
+        import base64, re
+        from services import charts
+        for part in self.parts:
+            for c in self._maps(part, 5):
+                svg = base64.b64decode(charts.render("contour", c)["image"].split(",")[1]).decode()
+                xy = [(float(x), float(y)) for x, y in re.findall(r"<text x='([\d.]+)' y='([\d.]+)' font-size='10'", svg)]
+                for i in range(len(xy)):
+                    for j in range(i + 1, len(xy)):
+                        self.assertFalse(abs(xy[i][0] - xy[j][0]) < 26 and abs(xy[i][1] - xy[j][1]) < 12, (part, xy[i], xy[j]))
+                for p in c["points"]:   # 數字不蓋到地名（地名在點的右上方）
+                    X, Y = 20 + p["x"] * 4, 20 + (100 - p["y"]) * 4
+                    for x, y in xy:
+                        self.assertFalse(abs(x - (X + 13)) < 19 and abs(y - 3.5 - (Y - 10)) < 13, (part, p["name"], x, y))
+
+    def test_version_endpoint_does_not_call_ai(self):
+        from routers import health
+        self.assertIn("commit", health.version())
+
+
+    def test_stem_must_not_state_elevations_and_on_line_points_use_line_value(self):
+        import random
+        from services import charts
+        c = charts.make_contour("由等高距讀出兩地的海拔和高度差", random.Random(3))
+        a, b = (p["name"] for p in c["points"])
+        self.assertIsNotNone(charts.tells_chart("contour", c, f"下圖中{a}地的海拔高度約為400公尺，{b}地約為199公尺。兩地高度差是多少？", []))
+        self.assertIsNotNone(charts.tells_chart("contour", c, "甲、乙、丙、丁四個地點的海拔高度分別為 835 公尺、299 公尺。", []))
+        self.assertIsNone(charts.tells_chart("contour", c, f"下圖中{a}、{b}兩地的高度差約為多少公尺？", ["A. 200 公尺", "B. 300 公尺"]))
+        facts = charts.contour_facts(c)
+        self.assertIn("剛好在", facts)
+        self.assertNotRegex(facts, r"海拔約 \d+ 公尺（剛好")
+        for d in __import__("re").findall(r"高度差約 (\d+) 公尺", facts):
+            self.assertEqual(int(d) % int(c["interval"]), 0)   # 兩個都在線上：高度差是等高距的倍數
 
 
 if __name__ == "__main__":
