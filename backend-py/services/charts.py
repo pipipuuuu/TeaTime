@@ -882,6 +882,20 @@ def _check_contour(c: dict, stem: str, opts: List[str], answer):
                 if len(hits) != 1:
                     return "unclear", (f"圖上有 {len(hits)} 個地點是{want}，答案要剛好一個（把一個地點放在{want}最內圈）")
                 return _verdict(hits[0], opts, answer, f"{want}的地點")
+        tops = [k for k, p in enumerate(c["points"]) if _landform(c, p["x"], p["y"])[0].startswith("山頂")]
+        steep_w = _re.search(r"最陡|較陡|坡度最大|坡度較大|最費力|最難爬|最吃力", stem)
+        gentle_w = _re.search(r"最緩|較緩|最為平緩|最平緩|較平緩|坡度最小|坡度較小|最省力|較省力|最容易", stem)
+        climb = _re.search(r"山頂|登頂|攻頂", stem) and _re.search(r"爬|登山|登頂|攻頂|出發", stem)   # 「規畫平緩的步道」是比當地坡度，不算
+        if len(tops) == 1 and climb and bool(steep_w) != bool(gentle_w):
+            # 登山路線：比「從這個地點爬到山頂」的平均坡度（高度差÷圖上距離），山頂本身不算出發點
+            # （線上實測：題目同時有「海拔最高」和「最省力」，程式就沒有算，選項裡還有山頂）
+            t = c["points"][tops[0]]
+            zt = elevation(c, t["x"], t["y"])
+            avg = [None if (p is None or p is t) else
+                   (zt - elevation(c, p["x"], p["y"])) / max(math.hypot(p["x"] - t["x"], p["y"] - t["y"]), 1e-6) for p in pts]
+            if sum(v is not None for v in avg) >= 2:
+                close = max(v for v in avg if v is not None) * 0.1
+                return _best(avg, opts, answer, bool(steep_w), "爬到山頂平均坡度最陡的地點" if steep_w else "爬到山頂最省力（平均坡度最緩）的地點", close)
         asks = [(k, w) for k, w in (
             ("steep", _re.search(r"最陡|較陡|坡度最大|坡度較大|最費力|最難爬", stem)),
             ("gentle", _re.search(r"最緩|較緩|最平緩|較平緩|坡度最小|坡度較小|最省力|較省力|最平坦|最容易", stem)),
@@ -905,11 +919,11 @@ def _check_contour(c: dict, stem: str, opts: List[str], answer):
             return "unclear", f"程式判斷{named[0]}地是{form}，選項裡沒有（地點要放在明顯的山頂、山脊或山谷上）"
         return _verdict(mapped.index(form), opts, answer, f"{named[0]}地的地形")
     if c["river"] and _re.search(r"流向|往.{0,5}流|流去|流動", stem) and opts and all(
-            _re.fullmatch(r"(向|往|朝)?(東北|東南|西北|西南|東|西|南|北)(方|方向|邊)?(流)?", o) for o in opts):
+            _re.fullmatch(r"(向|往|朝)?正?(東北|東南|西北|西南|東|西|南|北)(方|方向|邊)?(流)?", o) for o in opts):
         s, e = c["river"][0], c["river"][-1]
         hi, lo = (s, e) if elevation(c, s["x"], s["y"]) > elevation(c, e["x"], e["y"]) else (e, s)
         d = _compass(lo["x"] - hi["x"], lo["y"] - hi["y"])
-        dirs = [_re.sub(r"^(向|往|朝)|(方|方向|邊|流)+$", "", o) for o in opts]
+        dirs = [_re.sub(r"^(向|往|朝)?正?|(方|方向|邊|流)+$", "", o) for o in opts]
         if d not in dirs:
             return "unclear", f"程式算出河水往{d}流，選項裡沒有"
         return _verdict(dirs.index(d), opts, answer, "河水流向")
@@ -1073,9 +1087,17 @@ def tells_chart(kind: str, chart, stem: str, options) -> Optional[str]:
     if kind == "contour":
         # 題幹寫出海拔的數字（本機實測：「甲、乙、丙、丁四個地點的海拔高度分別為 835 公尺、299 公尺…」「乙地的海拔高度約為400公尺」）：
         # 海拔要學生自己讀等高線
-        m = _re.search(r"海拔(高度)?[^，。；？?]{0,8}?\d{2,}\s*(公尺|m\b)", stem or "")
+        m = _re.search(r"(海拔|高度|高程)[^，。；？?]{0,8}?\d{2,}\s*(公尺|m\b)", stem or "")
         if m:
             return f"題目寫出了海拔（「{m.group(0)[:24]}」），要讓學生自己從等高線讀"
+        # 題幹寫出排序（本機實測：「三個地點的坡度由陡到緩的排序為甲＞丙＞乙，請判斷是否正確」）：排序就是答案；選項寫排序可以
+        m = _re.search(f"({'|'.join(names)})(地|點)?\\s*[＞>＜<]\\s*({'|'.join(names)})", stem or "")
+        if m:
+            return f"題目寫出了地點的排序（「{m.group(0)}」），那就是答案，要讓學生自己從圖上比"
+        # 「甲地剛好坐落在標示為 250 公尺的等高線上」（線上實測）：等於直接給海拔；「等高距為 50 公尺的等高線地形圖」不算
+        for m in _re.finditer(r"\d{2,}\s*公尺的?等高線(?!地形?圖)", stem or ""):
+            if "距" not in (stem or "")[max(0, m.start() - 5):m.start()]:
+                return f"題目寫出了地點在哪一條等高線上（「{m.group(0)}」），要讓學生自己從圖上讀"
         near = _re.compile(f"({'|'.join(names)})(地|點|處)?[：:，,\\s]?(?:{_LINK}[^，。；？?]{{0,12}}?{pat}|的?海拔(為|是|約)?\\s*\\d+)")
     else:
         near = _re.compile(f"({'|'.join(names)})(地|測站|站)?[^，。；？?]{{0,6}}?{pat}")
@@ -1096,6 +1118,6 @@ def uses_chart(kind: str, chart, stem: str, options) -> Optional[str]:
     if any(n and n in text for n in names):
         return None
     opts = [_opt(o) for o in options or []]
-    if chart.get("river") and opts and all(_re.fullmatch(r"(向|往|朝)?(東北|東南|西北|西南|東|西|南|北)(方|方向|邊)?(流)?", o) for o in opts):
+    if chart.get("river") and opts and all(_re.fullmatch(r"(向|往|朝)?正?(東北|東南|西北|西南|東|西|南|北)(方|方向|邊)?(流)?", o) for o in opts):
         return None
     return "題目沒有用到圖上的地點（" + "、".join(names) + "），不看圖、只靠原理也答得出來"

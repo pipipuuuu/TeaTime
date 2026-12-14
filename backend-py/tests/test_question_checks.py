@@ -1115,5 +1115,31 @@ class ProgramContourMaps(unittest.TestCase):
             self.assertEqual(int(d) % int(c["interval"]), 0)   # 兩個都在線上：高度差是等高距的倍數
 
 
+    def test_live_questions_2026_12_15(self):
+        """線上實測的三題：登山路線程式要算得出答案、「正南」選項要認得、寫出「250 公尺的等高線上」要擋"""
+        from services import charts
+        route = charts._clean_contour({"base": 50, "interval": 50, "features": [
+            {"x": 51.84, "y": 46.26, "kind": "山", "angle": 166.27, "height": 522.27, "radius": 28.3, "stretch": 1.88}],
+            "points": [{"x": 51.8, "y": 46.3, "name": "丁"}, {"x": 56.7, "y": 65.3, "name": "乙"},
+                       {"x": 22, "y": 40.1, "name": "甲"}, {"x": 85.8, "y": 33.7, "name": "丙"}]})
+        stem = ("下圖是某一地區的等高線地形圖，圖中有一座海拔最高的地點為丁，另有甲、乙、丙三處地點位於山腳。"
+                "若登山隊預計從山腳直直爬到山頂的丁，在哪一個地點出發的平均坡度最為平緩、爬起來最省力？")
+        opts = ["A. 甲地", "B. 乙地", "C. 丙地", "D. 丁地"]
+        self.assertEqual(charts.check_answer("contour", route, stem, opts, "C")[0], "ok")
+        self.assertEqual(charts.check_answer("contour", route, stem, opts, "D")[0], "wrong")   # 山頂不是出發點
+        river = charts._clean_contour({"base": 300, "interval": 100, "features": [
+            {"x": 45.7, "y": 52.04, "kind": "山", "angle": 152.06, "height": 956.16, "radius": 39.01, "stretch": 1.24},
+            {"x": 60, "y": 66.34, "kind": "窪地", "angle": 45, "height": 260.83, "radius": 10.99, "stretch": 3.06}],
+            "points": [{"x": 55.2, "y": 61.6, "name": "乙"}, {"x": 70.7, "y": 77, "name": "甲"}],
+            "river": [{"x": 50.5, "y": 56.8}, {"x": 64.7, "y": 71.1}, {"x": 79, "y": 85.3}]})
+        r = charts.check_answer("contour", river, "這條河流的河水大致會流向哪一個方位？", ["A. 東北", "B. 西南", "C. 正南", "D. 正西"], "A")
+        self.assertEqual(r[0], "ok", r)
+        leak = "在一張等高距為50公尺的等高線地形圖上，甲地剛好坐落在標示為250公尺的等高線上，而乙地則剛好坐落在標示為400公尺的等高線上。請問高度差？"
+        self.assertIsNotNone(charts.tells_chart("contour", route, leak, []))
+        self.assertIsNone(charts.tells_chart("contour", route, "在一張等高距為50公尺的等高線地形圖上，甲、乙兩地的高度差約為多少公尺？", []))
+        self.assertIsNotNone(charts.tells_chart("contour", route, "甲、乙、丙三個地點的坡度由陡到緩的排序為甲＞丙＞乙，請判斷是否正確。", []))
+        self.assertIsNone(charts.tells_chart("contour", route, "甲、乙、丙三地的坡度由陡到緩為何？", ["A. 甲＞丙＞乙", "B. 乙＞甲＞丙"]))
+
+
 if __name__ == "__main__":
     unittest.main()
