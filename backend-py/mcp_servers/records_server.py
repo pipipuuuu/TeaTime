@@ -38,7 +38,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from models import (AssignmentEntity, AttemptEntity, ExamScoreEntity, ClassEntity, ClassSessionEntity, EnrollmentEntity, InviteEntity, MaterialEntity, StudentEntity,
                     StudentQuestionEntity, SubmissionEntity, TeacherEntity)
 
-from .common import DUPLICATE_INVITE, FORBIDDEN, INVALID_PARAMS, NOT_FOUND, db_session, fail, iso, meta, utcnow
+from .common import DUPLICATE_INVITE, FORBIDDEN, INVALID_PARAMS, NOT_FOUND, db_session, fail, iso, meta, to_taipei, utcnow
 from .performance import attempts_of, summarize
 from .seed import DEMO_FIRST
 from .security import (PARENT, STUDENT, TEACHER, ToolGuard, my_student_ids, student_of, teacher_subjects,
@@ -47,6 +47,7 @@ from .security import (PARENT, STUDENT, TEACHER, ToolGuard, my_student_ids, stud
 mcp = MCPServer(
     "TeaTime Learning Records",
     instructions="學生資料和成績。想知道學生表現先用高階的 get_student_performance；需要每一次作業的細節才用 list_attempts。"
+                 "要看好幾位學生（誰最需要注意、今天上課的學生要注意什麼）用 get_students_attention，一次就好。"
                  "student_id 不知道時先用 list_students 查。",
 )
 guard = ToolGuard("records")
@@ -335,6 +336,84 @@ def get_student_performance(ctx: Context, student_id: Optional[str] = None, subj
     confidence, n = summary.pop("confidence"), summary.pop("sample_size")
     return {"student_id": student_id, "studentName": name, "subjects": subjects, **summary,
             **meta("records", confidence=confidence, sample_size=n, **PII)}
+
+
+TREND_TEXT = {"up": "進步", "down": "退步", "flat": "持平", "unknown": "還沒有成績紀錄"}
+
+
+def _attention(db, teacher_id: str, sid: str, now, today, classes: list) -> dict:
+    """一位學生要注意的地方：哪些點要注意、分數多少都由程式算好，AI 只負責說給老師聽。"""
+    s = db.get(StudentEntity, sid)
+    subjects = teacher_subjects(db, teacher_id, sid)
+    summary = summarize(attempts_of(db, sid, subjects))
+    weak = [w["topic"] for w in summary["weakTopics"][:3]]
+    last = summary["history"][-1] if summary["history"] else None
+    # 課前問題：已經傳給老師（上課前一天）、而且是今天或之後的課的
+    questions = []
+    for q in (db.query(StudentQuestionEntity)
+              .filter(StudentQuestionEntity.student_id == sid, StudentQuestionEntity.teacher_id == teacher_id)
+              .order_by(StudentQuestionEntity.created_at)):
+        c, at = _release(db, q)
+        if c and at <= now and to_taipei(c.start_at).date() >= today:
+            questions.append(q.text[:80])
+    avg, trend = summary["average"], summary["trend"]
+    points, score = [], 0
+    if avg is None:
+        points.append("還沒有成績紀錄")
+    elif avg < 70:
+        points.append(f"平均 {avg} 分" + ("，不到 60 分" if avg < 60 else ""))
+        score += 3 if avg < 60 else 2
+    if trend == "down":
+        points.append("最近分數往下")
+        score += 2
+    if weak:
+        points.append("最常錯：" + "、".join(weak))
+        score += 1
+    if questions:
+        points.append(f"有 {len(questions)} 則課前問題")
+        score += 1
+    return {"studentId": sid, "name": s.name if s else sid, "subjects": subjects,
+            "todayClasses": [{"time": f"{to_taipei(c.start_at):%H:%M}–{to_taipei(c.end_at):%H:%M}", "subject": c.subject,
+                              "title": c.title or ""} for c in classes],
+            "average": avg, "trend": trend, "trendText": TREND_TEXT.get(trend, trend), "weakTopics": weak,
+            "lastScore": {"subject": last["subject"], "unit": last["unit"], "score": last["score"]} if last else None,
+            "questions": questions[:3], "attention": points, "attentionScore": score}
+
+
+# 【第 6 週 P24 高階工具】「誰最需要注意」「今天上課的學生要注意什麼」：一次整理好幾位學生。
+#   以前 AI 要對每位學生各叫 2～3 個工具（十幾次呼叫、很慢，還會把名字當成 student_id），現在一次就好
+@guard.tool(mcp, roles=TEACHER)
+def get_students_attention(ctx: Context, today_only: bool = False) -> dict:
+    """高階工具：一次列出學生要注意的地方（最常錯的觀念、成績趨勢、平均、課前問題），程式已經整理好 attention。
+    問「誰最需要注意」「學生的狀況」用這個（已經照最需要注意排好）；
+    問「今天上課的學生要注意什麼」填 today_only=true：只列今天有課的學生，照上課時間排，附上今天幾點上什麼課。
+    不用再一位一位呼叫 get_student_performance。"""
+    with guard.check(ctx) as actor, db_session() as db:
+        now = utcnow()
+        today = to_taipei(now).date()
+        ids = my_student_ids(db, actor.id)
+        by_student: dict = {}
+        if today_only:
+            day_start = datetime(today.year, today.month, today.day) - timedelta(hours=8)  # 台灣時間 0 點（存的是 UTC）
+            for c in (db.query(ClassEntity)
+                      .filter(ClassEntity.teacher_id == actor.id, ClassEntity.start_at >= day_start,
+                              ClassEntity.start_at < day_start + timedelta(days=1))
+                      .order_by(ClassEntity.start_at)):
+                if c.student_id in ids:
+                    by_student.setdefault(c.student_id, []).append(c)
+            ids = list(by_student)  # 照上課時間
+        students = [_attention(db, actor.id, sid, now, today, by_student.get(sid, [])) for sid in ids]
+    if not today_only:
+        students.sort(key=lambda x: (-x["attentionScore"], x["average"] if x["average"] is not None else 101))
+    if today_only:
+        summary = (f"今天（{today.month}/{today.day}）有 {len(students)} 位學生上課：" +
+                   "、".join(f"{x['name']}（{x['todayClasses'][0]['time']} {x['todayClasses'][0]['subject']}）" for x in students)
+                   if students else f"今天（{today.month}/{today.day}）沒有課")
+    else:
+        top = [x["name"] for x in students if x["attentionScore"] >= 3][:3]
+        summary = f"共 {len(students)} 位學生" + (f"，最需要注意：{'、'.join(top)}" if top else "，目前沒有特別需要注意的")
+    return {"todayOnly": today_only, "summary": summary, "students": students,
+            **meta("records", total=len(students), **PII)}
 
 
 # 【第 6 週 P24 低階工具】原始紀錄，需要細節時才用

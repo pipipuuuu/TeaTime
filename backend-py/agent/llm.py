@@ -243,6 +243,11 @@ def _chat_worker(messages, tools) -> LlmReply:
             step = _repair_json(raw)
             if isinstance(step, dict) and step.get("action") in ("call_tools", "answer"):
                 break
+            # 模型直接回一段文字、沒有包成 JSON（查完資料後很常這樣）：那段文字就是給老師的回答，
+            # 不要當成失敗（以前重試 3 次都一樣，老師只看到「AI 暫時沒有回應」）
+            if raw.strip() and not raw.lstrip().startswith(("{", "[")):
+                step = {"action": "answer", "answer": raw.strip()}
+                break
         else:
             try:  # Worker 會附上中文原因（例如 429＝今天的免費額度用完）
                 why = resp.json().get("error") or ""

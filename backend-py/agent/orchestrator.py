@@ -68,7 +68,12 @@ AGENTS = [
           "你是出題 Agent：負責找教材、依教材出題、檢查題目、依學生弱點推薦練習。",
           r"出題|題目|考卷|小考|練習題|教材|課本|單元|章節|題庫"),
     Agent("report_agent", "報告 Agent", frozenset({"records", "notify"}),
-          "你是報告 Agent：負責學生的成績、學習紀錄、弱點、學習報告、邀請學生，以及傳給家長的 LINE 訊息和繳費提醒。",
+          "你是報告 Agent：負責學生的成績、學習紀錄、弱點、學習報告、邀請學生，以及傳給家長的 LINE 訊息和繳費提醒。\n"
+          "問好幾位學生的狀況（誰最需要注意、今天上課的學生要注意什麼）：只呼叫一次 records__get_students_attention"
+          "（問今天上課的就填 today_only=true），不要一位一位查。回答照 students 的順序，一位學生一行："
+          "「名字（今天幾點什麼課）：attention 裡的重點」，弱點要寫出是哪些觀念；問誰最需要注意就只講前 3 位。"
+          "今天沒有課就直接說今天沒有課。\n"
+          "student_id 是 s01 這種代號，不是學生名字。",
           r"成績|分數|表現|進步|退步|學習|報告|紀錄|弱點|錯題|注意|加強|狀況|家長|LINE|line|訊息|通知|繳費|學費|邀請"),
     Agent("schedule_agent", "排課 Agent", frozenset({"calendar"}),
           "你是排課 Agent：負責查課表、排新的課、上課提醒、這週的行程。\n"
@@ -86,6 +91,9 @@ AGENTS = [
           r"課表|排課|排.*課|上課時間|上課提醒|行事曆|行程|今天|今日|這週|下週|明天|幾點|有課|加.*課|約.*課|主題|上課地點|取消.*課|停課|請假"),
 ]
 BY_ID = {a.id: a for a in AGENTS}
+# 「今天上課的學生要注意什麼」：「今天／有課」只是在講範圍，報告 Agent 自己查得到今天有課的學生
+#   （get_students_attention today_only），不用再叫排課 Agent（以前兩個都叫，排課 Agent 只會把課表念一遍）
+SCOPE_WORDS = r"今天|今日|這週|本週|下週|明天|有課"
 # AI 助理呼叫時會被拿掉的參數（只給頁面上老師親自確認後用）
 AI_BLOCKED_ARGS = {"calendar__create_class": ("allow_same_day", "allow_google_busy")}
 # AI 助理呼叫時一定帶上的參數：查課表時一起看老師 Google 日曆的忙碌時段，才不會把有事的時間說成空檔
@@ -181,6 +189,10 @@ class Orchestrator:
             m = re.search(a.keywords, convo.question)
             if m:
                 hits.append((m.start(), a))
+        ids = {a.id for _, a in hits}
+        if ({"report_agent", "schedule_agent"} <= ids
+                and not re.search(BY_ID["schedule_agent"].keywords, re.sub(SCOPE_WORDS, "", convo.question))):
+            hits = [h for h in hits if h[1].id != "schedule_agent"]
         if hits:
             plan = [a for _, a in sorted(hits, key=lambda h: h[0])]  # 照老師提到的順序做
             convo.steps.append({"type": "route", "by": "關鍵字", "agents": [a.label for a in plan]})
@@ -318,6 +330,10 @@ class Orchestrator:
         # AI 不能自己略過「那天已經有課」的檢查：同一天再加一堂只能由老師在排課頁面確認
         args = {k: v for k, v in call.arguments.items() if k not in AI_BLOCKED_ARGS.get(tool.key, ())}
         args.update(AI_FORCED_ARGS.get(tool.key, {}))
+        self._fix_student_id(convo, args)
+        if tool.key == "records__get_students_attention":
+            # 只看今天有課的、還是全部學生：由老師「這次」的問題決定。AI 會沿用前一題（問完今天再問誰最需要注意，還是只查今天）
+            args["today_only"] = bool(re.search(r"今天|今日", convo.question))
         r = await self.host.call(tool, args, convo.actor, approved=approved, intent=convo.question)
         convo.steps.append({"type": "tool", "server": tool.server, "tool": tool.name, "args": args, "ok": r.ok,
                             "cacheHit": r.cache_hit, "ms": r.ms, "approved": approved, "error": r.error})
@@ -350,6 +366,19 @@ class Orchestrator:
         now = time.time()
         for cid in [c for c, v in self.conversations.items() if now - v.updated > CONVERSATION_TTL]:
             del self.conversations[cid]
+
+    @staticmethod
+    def _fix_student_id(convo: Conversation, args: dict) -> None:
+        """AI 常把學生名字當成 student_id（student_id=王大同）：是這位老師的學生就換成真的 ID，不用失敗一次再重查。"""
+        sid = args.get("student_id")
+        if not isinstance(sid, str) or not sid.strip() or re.fullmatch(r"[A-Za-z0-9_\-]+", sid.strip()):
+            return
+        with db_session() as db:
+            mine = [r.student_id for r in db.query(EnrollmentEntity.student_id)
+                    .filter(EnrollmentEntity.teacher_id == convo.actor.get("id")).distinct()]
+            hit = db.query(StudentEntity).filter(StudentEntity.id.in_(mine), StudentEntity.name == sid.strip()).first()
+            if hit:
+                args["student_id"] = hit.id
 
     @staticmethod
     def _student_names() -> set:

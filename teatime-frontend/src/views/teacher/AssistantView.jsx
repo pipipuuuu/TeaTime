@@ -2,7 +2,7 @@
 // 檔案：teatime-frontend/src/views/teacher/AssistantView.jsx
 // 這是什麼：「AI 助理」頁。三個分頁：
 //   1. 對話（Chat）：老師用中文問問題 → 後端 AI 助理用 MCP 工具查資料 → 回答。
-//      會顯示「執行過程」（呼叫了哪些工具、有沒有被擋、有沒有用快取）和「System 2 驗證」結果；
+//      回答下面一行「MCP 流程」（協調者 → Agent → 呼叫了哪些 MCP 工具 → System 2 驗證），點開才看每一步的簡短說明；
 //      AI 想做寫入動作（傳訊息、排課）時會跳出核准對話框。
 //   2. 工具清單（ToolCatalog）：即時用 tools/list、resources/list、prompts/list 問 5 個 server 有什麼能力
 //   3. 稽核紀錄（AuditLog）：server 端每一次工具呼叫的紀錄
@@ -12,7 +12,7 @@
 //   【第 7 週 P7、第 12 週 P14】能力探索；【第 9 週 P36】稽核；【期末 System 2】驗證結果要讓使用者看得到
 // ======================================================================
 import { Fragment, useRef, useState, useEffect, useCallback } from 'react';
-import { Send, Bot, Wrench, ScrollText, ListTree, CheckCircle2, XCircle, Zap, ShieldCheck, ShieldAlert, Brain, RefreshCw, GitBranch, UserCog, Pencil, Plus, X, Trash2 } from 'lucide-react';
+import { Send, Bot, ScrollText, ListTree, CheckCircle2, XCircle, Zap, ShieldCheck, ShieldAlert, RefreshCw, GitBranch, UserCog, Pencil, Plus, X, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
 import { getActor, listCapabilities } from '../../mcp/client.js';
 import { MCP_SERVERS, PLANNED_TOOLS } from '../../mcp/catalog.js';
 import { useAuditLog } from '../../mcp/useTool.js';
@@ -93,12 +93,20 @@ function QuickPrompts({ disabled, onPick, onClear }) {
     );
 }
 
-async function postJson(url, body) {
+// retry：連線斷掉（多半是後端剛好在換新版本）就等 3 秒自動再送一次。只給「問問題」用：核准會真的執行寫入，不能重送
+const ASK_TIMEOUT_MS = 180_000;
+async function postJson(url, body, { retry = false } = {}) {
     let res;
     try {
-        res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    } catch {
-        throw new Error('連不到伺服器，請稍後再試。');
+        res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+                                 signal: AbortSignal.timeout(ASK_TIMEOUT_MS) });
+    } catch (e) {
+        if (e?.name === 'TimeoutError') throw new Error('AI 想了 3 分鐘還沒有答案，請再問一次，或把問題問得更具體（例如指定哪位學生）。', { cause: e });
+        if (retry) {
+            await new Promise(r => setTimeout(r, 3000));
+            return postJson(url, body);
+        }
+        throw new Error('連不到伺服器（網路斷了，或後端正在更新版本），請過 30 秒再問一次。', { cause: e });
     }
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new Error(data?.detail || '系統發生問題，請稍後再試。');
@@ -209,7 +217,7 @@ function Chat({ onStartClass, onNavigate }) {
         const update = (patch) => setMessages(m => m.map(x => x.id === turnId ? { ...x, ...patch } : x));
 
         try {
-            let r = await postJson('/api/agent/chat', { message: q, actor: getActor(), history });
+            let r = await postJson('/api/agent/chat', { message: q, actor: getActor(), history }, { retry: true });
             while (r.status === 'needs_approval') {
                 update({ steps: r.steps });
                 const approved = [];
@@ -260,11 +268,10 @@ function Chat({ onStartClass, onNavigate }) {
         return (
                     <div key={key} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
                         <div className={`max-w-[85%] ${m.role === 'user' ? 'bg-[#8299A8] text-white' : 'bg-[#F4F4F1] text-[#5D5963]'} rounded-2xl px-4 py-2.5`}>
-                            {m.steps?.length > 0 && <Trace steps={m.steps} />}
                             {m.pending && !m.text ? <span className="text-sm font-sans text-[#B3B0A6]">思考中…</span> : (
                                 <div className={`text-sm font-sans whitespace-pre-wrap leading-relaxed ${m.error ? 'text-[#BA8781]' : ''}`}>{m.text}</div>
                             )}
-                            {m.verification && <Verification checks={m.verification} />}
+                            {m.steps?.length > 0 && <Trace steps={m.steps} checks={m.verification} />}
                         </div>
                         {m.scheduleOpen && (
                             <div className="w-full mt-2">
@@ -287,41 +294,88 @@ function Chat({ onStartClass, onNavigate }) {
     }
 }
 
-// 執行過程：後端 orchestrator 回傳的每一步
-// 執行過程：每一步是 LLM 思考、呼叫工具、被攔截器擋下、還是驗證沒過重寫
-function Trace({ steps }) {
-    const row = (icon, text, key) => (
-        <div key={key} className="flex items-start gap-1.5 text-[12.5px] font-mono text-[#8299A8]">{icon}<span className="break-all">{text}</span></div>
-    );
-    const ic = 'w-3 h-3 mt-0.5 flex-shrink-0';
-    return (
-        <div className="mb-2 space-y-1">
-            {steps.map((s, i) => {
-                if (s.type === 'route') return row(<GitBranch className={`${ic} text-[#8299A8]`} />, s.agents.length ? `協調者（${s.by}）分派給：${s.agents.join(' → ')}` : '協調者直接回答', i);
-                if (s.type === 'agent') return row(<UserCog className={`${ic} text-[#5D5963]`} />, `${s.agent} 開始（只能用 ${s.servers.join('、')} 的工具）`, i);
-                if (s.type === 'llm') return row(<Brain className={ic} />, `${s.agent ? s.agent + '：' : ''}` + (s.calls.length ? `LLM 決定呼叫：${s.calls.join('、')}` : 'LLM 整理回答'), i);
-                if (s.type === 'tool') return row(s.ok ? <CheckCircle2 className={`${ic} text-[#9CB39E]`} /> : <XCircle className={`${ic} text-[#BA8781]`} />,
-                    `tools/call ${s.server}/${s.tool} ${JSON.stringify(s.args)}` +
-                    (s.ok ? ` → ok ${s.cacheHit ? '(cache)' : `${s.ms}ms`}${s.approved ? ' ✔核准' : ''}` : ` → ${s.error?.code} ${s.error?.message}`), i);
-                if (s.type === 'blocked') return row(<ShieldAlert className={`${ic} text-[#BA8781]`} />, `攔截 ${s.tool}：${s.reason}`, i);
-                if (s.type === 'rejected') return row(<ShieldCheck className={ic} />, `老師沒有核准 ${s.server}/${s.tool} → 不執行`, i);
-                if (s.type === 'verify_retry') return row(<Zap className={`${ic} text-[#C9A96E]`} />, `System 2 驗證沒過，請 AI 重寫：${s.problems}`, i);
-                return row(<Wrench className={ic} />, JSON.stringify(s), i);
-            })}
-        </div>
-    );
+// 執行過程裡每個 MCP 工具的一句中文說明（沒列到的就只顯示工具名稱）
+const TOOL_ZH = {
+    list_students: '查學生名單', get_student_profile: '查學生資料', get_student_performance: '查成績和常錯觀念',
+    get_students_attention: '一次查學生要注意的地方', list_attempts: '查每次作業', list_student_questions: '查學生的課前問題',
+    list_class_history: '查上課紀錄', get_exam_progress: '查段考成績', invite_student: '邀請學生', update_student: '改學生資料',
+    list_assignments: '查作業', record_exam_score: '記段考成績',
+    list_classes: '查課表', create_class: '排課', cancel_class: '取消課程', update_class_info: '改課程主題、地點',
+    get_upcoming_reminders: '查快到的課', set_class_material: '設定教材', get_class_prep: '查備課',
+    list_parents: '查家長', list_messages: '查傳過的訊息', draft_parent_report: '寫給家長的報告草稿',
+    list_payment_status: '查繳費狀況', send_payment_reminder: '傳繳費提醒', send_line_message: '傳 LINE 給家長',
+    send_class_report: '傳課堂回報',
+    search_materials: '找教材', list_lessons: '查課次', get_material: '讀教材', list_curriculum: '查課綱', get_unit: '讀單元',
+    get_exam_examples: '找考古題',
+    validate_question: '檢查題目', generate_questions: '出題', generate_exam: '出考卷', recommend_practice: '推薦練習題',
+    review_questions: '審查題目',
+};
+const toolZh = (t) => TOOL_ZH[t] || t;
+const secs = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} 秒` : `${ms} ms`);
+
+// 同一批（中間沒有別種步驟）呼叫好幾次的同一個工具（例如每位學生各查一次）併成一行「×5」
+function groupTools(steps) {
+    const out = [];
+    let batch = new Map();
+    for (const s of steps) {
+        if (s.type !== 'tool') { out.push(s); batch = new Map(); continue; }
+        const key = `${s.server}/${s.tool}/${s.ok}`;
+        const g = batch.get(key);
+        if (g) { g.n += 1; g.ms = Math.max(g.ms, s.ms || 0); }
+        else { const ng = { ...s, n: 1, ms: s.ms || 0 }; batch.set(key, ng); out.push(ng); }
+    }
+    return out;
 }
 
-// 【System 2】三條驗證規則的結果
-function Verification({ checks }) {
-    const ok = checks.every(c => c.pass);
+// 執行過程：平常只顯示一行 MCP 流程（協調者 → Agent → 呼叫了哪些 MCP 工具 → System 2 驗證），
+// 想看再點「看過程」，展開每一步的簡短中文說明（不顯示 LLM 的中間思考和工具參數，太多看不懂）
+function Trace({ steps, checks }) {
+    const [open, setOpen] = useState(false);
+    const route = steps.find(s => s.type === 'route');
+    const tools = groupTools(steps.filter(s => s.type === 'tool'));
+    const blocked = steps.filter(s => s.type === 'blocked').length;
+    const verified = checks?.length ? checks.every(c => c.pass) : null;
+
+    const chips = [{ text: '協調者' }, ...(route?.agents || []).map(a => ({ text: a }))];
+    tools.slice(0, 4).forEach(t => chips.push({ text: `${t.server}・${toolZh(t.tool)}${t.n > 1 ? ` ×${t.n}` : ''}`, title: `${t.server}/${t.tool}`, bad: !t.ok }));
+    if (tools.length > 4) chips.push({ text: `…還有 ${tools.length - 4} 個工具` });
+    if (blocked) chips.push({ text: `攔截 ${blocked} 次`, bad: true });
+    if (verified !== null) chips.push({ text: verified ? 'System 2 驗證 ✓' : 'System 2 ⚠ 請確認', bad: !verified, good: verified });
+
+    const ic = 'w-3 h-3 mt-0.5 flex-shrink-0';
+    const lines = [];
+    groupTools(steps).forEach((s, i) => {
+        if (s.type === 'route') lines.push([<GitBranch className={ic} />, s.agents.length
+            ? `協調者看問題，交給${s.agents.join('、')}（${s.by === '關鍵字' ? '用關鍵字判斷，不花 AI' : '請 AI 判斷'}）` : '協調者直接回答', i]);
+        else if (s.type === 'agent') lines.push([<UserCog className={ic} />, `${s.agent}：只能用 ${s.servers.join('、')} 這幾個 MCP server 的工具`, i]);
+        else if (s.type === 'tool') lines.push([s.ok ? <CheckCircle2 className={`${ic} text-[#9CB39E]`} /> : <XCircle className={`${ic} text-[#BA8781]`} />,
+            `呼叫 MCP 工具 ${s.server}/${s.tool}${s.n > 1 ? ` ×${s.n}` : ''}：${toolZh(s.tool)}` +
+            (s.ok ? `（${s.cacheHit ? '用快取' : secs(s.ms)}${s.approved ? '，老師核准' : ''}）` : ` → 失敗：${s.error?.message || ''}`), i]);
+        else if (s.type === 'blocked') lines.push([<ShieldAlert className={`${ic} text-[#BA8781]`} />, `攔截器擋下 ${s.tool}：${s.reason}`, i]);
+        else if (s.type === 'rejected') lines.push([<ShieldCheck className={ic} />, `老師沒有核准 ${s.tool}，不執行`, i]);
+        else if (s.type === 'verify_retry') lines.push([<Zap className={`${ic} text-[#C9A96E]`} />, `System 2 檢查沒過，請 AI 重寫：${s.problems}`, i]);
+    });
+    if (verified !== null) lines.push([verified ? <ShieldCheck className={`${ic} text-[#9CB39E]`} /> : <ShieldAlert className={`${ic} text-[#BA8781]`} />,
+        verified ? 'System 2 驗證：回答裡的數字、學生、動作都對得上工具結果'
+            : 'System 2 驗證：' + checks.filter(c => !c.pass).map(c => `${c.rule}：${c.detail}`).join('；'), 'v']);
+
     return (
-        <div className={`mt-2 pt-2 border-t border-[#E8E6E1] text-[12.5px] font-sans ${ok ? 'text-[#9CB39E]' : 'text-[#BA8781]'}`}>
-            <div className="flex items-center gap-1 font-medium">
-                {ok ? <ShieldCheck className="w-3.5 h-3.5" /> : <ShieldAlert className="w-3.5 h-3.5" />}
-                System 2 驗證：{ok ? '回答裡的數字、學生、動作都對得上工具結果' : '有內容對不上工具結果，請自行確認'}
-            </div>
-            {!ok && checks.filter(c => !c.pass).map(c => <div key={c.rule} className="ml-4">・{c.rule}：{c.detail}</div>)}
+        <div className="mt-2 pt-2 border-t border-[#E8E6E1] text-[12px] font-sans">
+            <button type="button" onClick={() => setOpen(o => !o)} className="w-full flex flex-wrap items-center gap-x-1 gap-y-0.5 text-left text-[#8299A8]">
+                <span className="font-medium">MCP 流程：</span>
+                {chips.map((c, i) => (
+                    <Fragment key={i}>
+                        {i > 0 && <span className="text-[#B3B0A6]">→</span>}
+                        <span title={c.title} className={c.bad ? 'text-[#BA8781]' : c.good ? 'text-[#9CB39E]' : ''}>{c.text}</span>
+                    </Fragment>
+                ))}
+                <span className="ml-auto flex items-center gap-0.5 text-[#B3B0A6]">{open ? '收起' : '看過程'}{open ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}</span>
+            </button>
+            {open && (
+                <div className="mt-1.5 space-y-1 text-[#5D5963]/80">
+                    {lines.map(([icon, text, k]) => <div key={k} className="flex items-start gap-1.5">{icon}<span className="break-all">{text}</span></div>)}
+                </div>
+            )}
         </div>
     );
 }
