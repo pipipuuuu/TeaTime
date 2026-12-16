@@ -1322,10 +1322,19 @@ def uses_chart(kind: str, chart, stem: str, options, answer=None) -> Optional[st
     本機實測：「當等高線通過河谷時，彎曲方向有什麼特點」——附了圖，但不看圖也答得出來。
     answer（選擇題的答案字母）：正確的選項也要指到圖上的東西（地點、方位、數字、排序），
     本機實測：「河水由海拔高處流向海拔低處」是對的，可是不看圖也選得出來"""
-    if kind != "contour" or not isinstance(chart, dict):
+    if not isinstance(chart, dict):
+        return None
+    text = " ".join([stem or ""] + [str(o) for o in options or []])
+    # 題目提到的地點、測站圖上要有（線上實測 12/17：題目比較甲地、乙地，附的圖只有甲地一個測站，數字也全對不上；
+    # 一批出好幾題時 AI 調換了題目順序，圖就接到別題上了）
+    on_map = {str(x.get("name") or "")[:1] for x in (chart.get("points") or chart.get("stations") or []) if isinstance(x, dict)}
+    named = set(_re.findall(r"[甲乙丙丁戊]", text))
+    if on_map and named - on_map:
+        return (f"題目提到的{'地點' if kind == 'contour' else '測站'}（{'、'.join(sorted(named - on_map))}）圖上沒有，"
+                f"題目和附的圖對不起來（圖上只有{'、'.join(sorted(on_map))}）")
+    if kind != "contour":
         return None
     names = [str(p.get("name") or "") for p in chart.get("points") or [] if isinstance(p, dict)]
-    text = " ".join([stem or ""] + [str(o) for o in options or []])
     m = _re.search(r"[A-D]", str(answer or "").upper())
     k = "ABCD".index(m.group(0)) if m else -1
     if options and 0 <= k < len(options):

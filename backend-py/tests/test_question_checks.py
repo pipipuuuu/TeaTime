@@ -1304,6 +1304,21 @@ class LeakChecksEveryType(unittest.TestCase):
         self.assertEqual(svc._verify(req, "single", [raw]), [None])
         self.assertTrue(sent)
 
+    def test_question_must_match_its_chart(self):
+        """線上實測（12/17）：題目比較甲地、乙地，附的圖只有甲地（AI 調換題目順序，圖接到別題上）"""
+        import random
+        from services import charts
+        one = charts.make_climate("由雨量長條判斷降水集中的季節", random.Random(1))
+        two = charts.make_climate("比較兩測站雨量判斷冬雨或夏雨", random.Random(1))
+        stem, opts = "下圖是甲地和乙地的氣候圖，哪一地屬於冬雨型？", ["A. 甲地", "B. 乙地"]
+        self.assertIn("乙", charts.uses_chart("climate", one, stem, opts) or "")
+        self.assertIsNone(charts.uses_chart("climate", two, stem, opts))
+        self.assertIsNone(charts.uses_chart("climate", one, "下圖是甲地的氣候圖，雨最多的是哪一季？", ["A. 春季", "B. 夏季"]))
+        c = charts.make_contour("由等高線疏密判斷坡度陡緩", random.Random(3))
+        names = "".join(p["name"][:1] for p in c["points"])
+        extra = next(x for x in "甲乙丙丁戊" if x not in names)
+        self.assertIsNotNone(charts.uses_chart("contour", c, f"圖中{names[0]}、{extra}兩地哪一地較陡？", [f"A. {names[0]}地", f"B. {extra}地"], "A"))
+
     def test_teacher_edit_changes_stem_shown_in_bank(self):
         """編輯畫面改題幹：以前只改 content，題庫畫面讀的 stemText 還是舊的"""
         from sqlalchemy import create_engine
