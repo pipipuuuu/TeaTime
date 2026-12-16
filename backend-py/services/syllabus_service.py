@@ -161,6 +161,9 @@ def assign_block(assigned: List[dict]) -> str:
             s += f"；問法：{a['angle']}"
         if a.get("facts"):   # 針對弱點出題：這題的圖程式已經畫好，照圖上的事實出題
             s += "\n  這題的圖（程式已經畫好，學生看得到；以下是圖上的資料和程式算好的事實）：\n  " + a["facts"].replace("\n", "\n  ")
+            s += ("\n  問法：直接問一件要讀圖才知道的事（例如：最暖月是幾月？哪一季雨最多？哪一地緯度較高？哪一地最陡？），"
+                  "選項寫月份、季節、地名或數字；不要出「下列敘述何者正確」（程式沒辦法依圖驗答案，會被退回重出），"
+                  "題目也不能寫出上面的數字")
         lines.append(s)
     coded = next((a["code"] for a in assigned if a.get("code")), "")
     if any(a.get("form") for a in assigned):   # 針對弱點出題：子題是程式指定的，不可以換

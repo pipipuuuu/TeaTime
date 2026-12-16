@@ -116,6 +116,10 @@ class ExamService:
         part = str(slot.get("focus") or "").split("：")[-1]
         return f"這題考的不是指定的子題（第 {order} 題要考「{part}」）"
 
+    STATEMENT_ASK = re.compile(r"敘述|說法|何者(正確|錯誤|有誤|不正確|為真)|哪一(項|個)(正確|錯誤|有誤)")
+    STATEMENT_REASON = ("這題問「下列敘述何者正確」，程式沒辦法依圖算出答案（實測 AI 驗算會看錯）："
+                        "要直接問一件圖上讀得到的事（例如哪個月、哪一季、哪一地）")
+
     @staticmethod
     def _many_points_statement(opts) -> Optional[str]:
         """「下列敘述何者正確」把好幾個地點的特徵全列進選項（你一開始抓到的：等高線判讀三題，
@@ -506,6 +510,17 @@ class ExamService:
             exam.difficulty_level = req.difficultyLevel
         if req.content is not None:
             exam.content = req.content
+            # 編輯畫面送來的是 content.stem／options／answer／explanation，但題庫、考卷、匯出讀的是下面這幾欄：
+            # 以前只改 content，老師改了題幹畫面上還是舊的。這幾欄要一起改
+            c = req.content
+            if isinstance(c.get("stem"), str) and c["stem"].strip():
+                exam.stem_text = c["stem"].strip()
+            if isinstance(c.get("options"), list) and exam.options_data is not None:
+                exam.options_data = c["options"]
+            if isinstance(c.get("explanation"), str):
+                exam.explanation_text = c["explanation"]
+            if isinstance(c.get("answer"), str) and c["answer"].strip() and (exam.question_type or "single") == "single":
+                exam.answer_text = c["answer"].strip()
         exam.updated_at = datetime.now()
         db.commit()
         db.refresh(exam)
@@ -575,6 +590,10 @@ class ExamService:
                     or charts.uses_chart(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts,
                                          given if q_type == "single" else None) if drawn else None) \
                 or (self._many_points_statement(opts) if self.prompt.focus else None)
+            if drawn and not told and prog is None and q_type == "single" and self.STATEMENT_ASK.search(node.get("stem") or ""):
+                # 線上實測（12/17）：三題氣候圖都問「下列敘述何者正確」，程式算不出答案、只剩 AI 驗算：
+                # 一題把圖的數字整段寫進題幹、一題考錯子題。CLAUDE.md：讀圖題不可以只靠 AI 驗算
+                told = self.STATEMENT_REASON
             if told:
                 prog = ("bad", told)
             if prog:   # 程式自己算答案（哪一地最陡、哪個月最多雨、年溫差…）

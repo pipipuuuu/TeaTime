@@ -187,6 +187,11 @@ def make_climate(part: str, rng: Optional[random.Random] = None) -> Optional[dic
     return None
 
 
+def _season_rain(r: List[float]) -> dict:
+    """各季雨量：春 3～5 月、夏 6～8 月、秋 9～11 月、冬 12～2 月"""
+    return {"春": r[2] + r[3] + r[4], "夏": r[5] + r[6] + r[7], "秋": r[8] + r[9] + r[10], "冬": r[11] + r[0] + r[1]}
+
+
 def _share(r: List[float]) -> float:
     return sum(r[4:10]) / sum(r) if sum(r) else 0.5
 
@@ -522,7 +527,10 @@ def climate_facts(c: dict) -> str:
             f"月雨量 " + "、".join(f"{i + 1}月{r[i]:g}" for i in range(12)) + "（mm）。"
             f"程式算的：最暖 {hot + 1} 月 {t[hot]:g}°C、最冷 {cold + 1} 月 {t[cold]:g}°C、年溫差 {t[hot] - t[cold]:.1f}°C、"
             f"年均溫 {sum(t) / 12:.1f}°C；年雨量 {total:g} mm、最多雨 {wet + 1} 月 {r[wet]:g} mm、最少雨 {dry + 1} 月 {r[dry]:g} mm、"
-            f"5～10 月的雨量占全年 {summer / total * 100 if total else 0:.0f}%。")
+            f"5～10 月的雨量占全年 {summer / total * 100 if total else 0:.0f}%；"
+            # 本機實測（12/17）：圖上冬天雨多，AI 還是三次都答「夏季」（以為臺灣都是夏雨）：各季雨量直接算給它看
+            f"各季雨量 " + "、".join(f"{k} {v:g} mm" for k, v in _season_rain(r).items()) +
+            f"，最多雨的季節是{max(_season_rain(r), key=_season_rain(r).get)}季。")
     if len(c["stations"]) == 2:
         a, b = c["stations"]
         ra = max(a["temps"]) - min(a["temps"])
@@ -1106,7 +1114,7 @@ def _check_climate(c: dict, stem: str, opts: List[str], answer):
         if len(named) < 2 and sum(bool(m) for m in seasons) >= 2:
             # 選項只寫季節（本機實測：圖上冬天雨多，AI 出的答案卻是「夏季」，驗算的 AI 也說對）：
             # 程式算各季的雨量（春 3～5 月、夏 6～8 月、秋 9～11 月、冬 12～2 月）
-            sums = {"春": r[2] + r[3] + r[4], "夏": r[5] + r[6] + r[7], "秋": r[8] + r[9] + r[10], "冬": r[11] + r[0] + r[1]}
+            sums = _season_rain(r)
             dry = bool(_re.search(r"乾|少雨|最少|最低", stem))
             vals = [sums[m.group(1)] if m else None for m in seasons]
             return _best(vals, opts, answer, not dry, "雨量最少的季節" if dry else "雨量最多（降水最集中）的季節", 60)
@@ -1281,6 +1289,7 @@ def tells_chart(kind: str, chart, stem: str, options) -> Optional[str]:
                 vals |= {round(max(t) - min(t), 1), round(sum(t) / 12, 1)}
             if r:
                 vals.add(round(sum(r)))
+                vals |= {round(v) for v in _season_rain(r).values()}
         for v, _ in _numbers(stem):
             if v >= 5 and (round(v, 1) in vals or round(v) in vals) and v not in (100.0,):
                 return f"題目寫出了圖上的數字（{v:g}），要讓學生自己從圖上讀"
@@ -1291,6 +1300,7 @@ def tells_chart(kind: str, chart, stem: str, options) -> Optional[str]:
                 return f"題目寫出了最熱（最多雨）的月份（「{m.group(0)}」），那就是答案"
             # 「此地夏雨冬乾」「降水集中在夏季」
             m = _re.search(r"夏雨|冬雨|夏乾|冬乾|(降水|降雨|雨量|雨)(主要|大多)?集中(在|於)[^，。]{0,3}?(夏|冬|春|秋)|"
+                           r"(最多雨|雨量最多|降水最多|降雨最多)的?(季節|季)?(是|為|在)\s*(春|夏|秋|冬)|"
                            r"(夏|冬)(季|天)(多雨|少雨|比較多雨|比較乾)", c)
             if m:
                 return f"題目寫出了降水集中的季節（「{m.group(0)}」），那就是答案"

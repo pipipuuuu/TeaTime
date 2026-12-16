@@ -1239,20 +1239,21 @@ class LeakChecksEveryType(unittest.TestCase):
         eng = create_engine("sqlite://")
         Base.metadata.create_all(eng)
         db = sessionmaker(bind=eng)()
-        opts = ["A. 甲地的長條代表各月雨量", "B. 甲地的折線代表各月雨量", "C. 甲地的長條代表各月氣溫", "D. 甲地沒有雨量資料"]
-        ask = "下列關於甲地最暖月及緯度及冬季雨量及長條與折線及適合種植作物的敘述何者正確？"
-        leaky = json.dumps({"stem": "下圖是甲地的氣候圖，甲地年均溫 21.3°C，" + ask, "options": opts, "answer": "A",
-                            "explanation": "長條是雨量"}, ensure_ascii=False)
-        clean = json.dumps({"stem": "下圖是甲地的氣候圖，" + ask, "options": opts, "answer": "A",
-                            "explanation": "長條是雨量"}, ensure_ascii=False)
         svc = ExamService()
+        def question(prefix):   # 直接問最暖月（程式算得出答案）；答案照這一題分到的圖
+            t = svc.prompt.assigned[0]["chart"]["stations"][0]["temps"]
+            hot = max(range(12), key=lambda i: t[i]) + 1
+            others = [m for m in (1, 4, 10, 12) if m != hot][:3]
+            return [json.dumps({"stem": prefix + "甲地最暖的是哪一個月？", "answer": "A", "explanation": "看折線最高點",
+                                "options": [f"A. {hot}月"] + [f"{'BCD'[k]}. {m}月" for k, m in enumerate(others)]},
+                               ensure_ascii=False)]
         from unittest import mock   # 別的測試把「額度用完」記在共用的冷卻表裡：這個測試先當作還有額度
         cool = mock.patch.dict(svc.ai._cooldown, {}, clear=True)
         cool.start()
         self.addCleanup(cool.stop)
         svc.ai._complete = lambda *a, **k: (_ for _ in ()).throw(AssertionError("不應該叫出題的 AI"))
-        svc._batch_with_retry_raw = lambda *a, **k: [leaky]
-        svc._fallback_single_raw = lambda *a, **k: [clean]
+        svc._batch_with_retry_raw = lambda *a, **k: question("下圖是甲地的氣候圖，甲地年均溫 21.3°C，")
+        svc._fallback_single_raw = lambda *a, **k: question("下圖是甲地的氣候圖，")
         checked = []
         def checker(system, user, props, required, n):
             checked.append(user)
@@ -1276,6 +1277,52 @@ class LeakChecksEveryType(unittest.TestCase):
         check = saved[0].content["ai_check"]
         self.assertNotEqual(check.get("note"), "這題沒有經過 AI 驗算", check)
         self.assertTrue(checked)
+
+    def test_statement_chart_question_redone_without_ai(self):
+        """讀圖題問「下列敘述何者正確」：程式算不出答案，不可以只靠 AI 驗算（線上實測 AI 會看錯）→ 不送 AI、直接重出"""
+        import random
+        from services import charts
+        svc = ExamService()
+        svc.prompt.chart, svc.prompt.focus = "climate", "氣候圖判讀"
+        c = charts.make_climate("比較兩測站雨量判斷冬雨或夏雨", random.Random(4))
+        sent = []
+        def checker(system, user, props, required, n):
+            sent.append(user)
+            svc._checked_by = "cloudflare"
+            return [{"work": "", "answer": "B", "issue": "", "also_correct": ""}] * n
+        svc._ask_checker = checker
+        svc._overlap_check = lambda *a, **k: None
+        req = ExamGenerateReq(subject="社會", grade="國一")
+        raw = json.dumps({"stem": "根據兩地的氣候圖進行判讀與比較，下列敘述何者正確？", "answer": "B", "chart": c,
+                          "options": ["A. 甲地的年溫差大於乙地", "B. 兩地的年均溫相近", "C. 乙地冬季降水較多", "D. 兩地最暖月都在冬季"]},
+                         ensure_ascii=False)
+        self.assertEqual(svc._verify(req, "single", [raw]), [ExamService.STATEMENT_REASON])
+        self.assertEqual(sent, [])
+        # 程式算不出、但直接問的（長條代表什麼）還是交給 AI 驗算
+        raw = json.dumps({"stem": "下圖是甲地和乙地的氣候圖，圖中的長條代表什麼？", "answer": "B", "chart": c,
+                          "options": ["A. 各月氣溫", "B. 各月雨量", "C. 各月日照", "D. 各月風速"]}, ensure_ascii=False)
+        self.assertEqual(svc._verify(req, "single", [raw]), [None])
+        self.assertTrue(sent)
+
+    def test_teacher_edit_changes_stem_shown_in_bank(self):
+        """編輯畫面改題幹：以前只改 content，題庫畫面讀的 stemText 還是舊的"""
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        from database import Base
+        from schemas import ExamUpdateReq
+        import models  # noqa
+        eng = create_engine("sqlite://")
+        Base.metadata.create_all(eng)
+        db = sessionmaker(bind=eng)()
+        e = ExamEntity(teacher_id="t01", question_type="single", stem_text="舊題幹", options_data=["A. 1", "B. 2"],
+                       answer_text="A", explanation_text="舊詳解", content={"stem": "舊題幹"})
+        db.add(e)
+        db.commit()
+        svc = ExamService()
+        out = svc.update_exam(e.id, ExamUpdateReq(content={"stem": "新題幹", "options": ["A. 3", "B. 4"], "answer": "B",
+                                                            "explanation": "新詳解"}), db, "t01")
+        self.assertEqual((out.stem_text, out.options_data, out.answer_text, out.explanation_text),
+                         ("新題幹", ["A. 3", "B. 4"], "B", "新詳解"))
 
     def test_program_rejected_questions_skip_the_ai(self):
         """程式已經擋下來的題目（題幹寫出海拔）不送 AI 驗算，省額度"""
