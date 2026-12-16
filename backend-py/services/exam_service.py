@@ -1544,7 +1544,11 @@ class ExamService:
             alike = None if dup else self._overlap_of(exam, results)
             bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
                    or self._answer_given(exam, q_type, leak_ctx, group=bool(context)) or self._bad_format(exam, q_type)
-                   or (None if context else self._off_part(exam, o)) or wrong)
+                   or (None if context else self._off_part(exam, o))
+                   or (wrong if (wrong or dup or raw_now in self._vlog or self._is_mock(raw_now))
+                       # 整批驗算時先被程式判定不合格、沒送去驗算，這裡卻都通過了（線上實測 12/17：兩邊判斷不一樣，
+                       # 一題把圖的數字整段寫進題幹的題目就這樣沒驗算直接存了）：現在補驗，不可以沒驗就存
+                       else self._verify(req, q_type, [raw_now], context, leak_check=leak_check)[0]))
             # 【System 2】重複題、格式不合格、不能作答（缺條件、要看圖）的題目都不存，改重出一題補上，讓題數符合老師的設定。
             # 重出時把已經出過的題幹告訴 AI；題組的小題用該組的共用題材重出，題目才會接得上題材。
             # 選項內容太像（alike）也重出，但重出還是像就照存：教材很短時本來就會考到同幾句，題數比較重要。

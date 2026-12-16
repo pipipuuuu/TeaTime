@@ -1228,6 +1228,55 @@ class LeakChecksEveryType(unittest.TestCase):
         self.assertEqual(charts.check_answer("climate", c, stem, opts, "A")[0], "ok")
         self.assertEqual(charts.check_answer("climate", c, "甲地哪一個季節最乾燥？", opts, "C")[0], "ok")
 
+    def test_question_never_saved_without_verification(self):
+        """線上實測（12/17）：整批驗算前程式先判定不合格（沒送驗算），存題時卻又都通過，
+        一題把氣候圖數字整段寫進題幹的題目就沒驗算直接存了。現在存之前要補驗算，洩題的換一題"""
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        from database import Base
+        from schemas import ExamSectionEntry
+        import models  # noqa
+        eng = create_engine("sqlite://")
+        Base.metadata.create_all(eng)
+        db = sessionmaker(bind=eng)()
+        opts = ["A. 甲地的長條代表各月雨量", "B. 甲地的折線代表各月雨量", "C. 甲地的長條代表各月氣溫", "D. 甲地沒有雨量資料"]
+        ask = "下列關於甲地最暖月及緯度及冬季雨量及長條與折線及適合種植作物的敘述何者正確？"
+        leaky = json.dumps({"stem": "下圖是甲地的氣候圖，甲地年均溫 21.3°C，" + ask, "options": opts, "answer": "A",
+                            "explanation": "長條是雨量"}, ensure_ascii=False)
+        clean = json.dumps({"stem": "下圖是甲地的氣候圖，" + ask, "options": opts, "answer": "A",
+                            "explanation": "長條是雨量"}, ensure_ascii=False)
+        svc = ExamService()
+        from unittest import mock   # 別的測試把「額度用完」記在共用的冷卻表裡：這個測試先當作還有額度
+        cool = mock.patch.dict(svc.ai._cooldown, {}, clear=True)
+        cool.start()
+        self.addCleanup(cool.stop)
+        svc.ai._complete = lambda *a, **k: (_ for _ in ()).throw(AssertionError("不應該叫出題的 AI"))
+        svc._batch_with_retry_raw = lambda *a, **k: [leaky]
+        svc._fallback_single_raw = lambda *a, **k: [clean]
+        checked = []
+        def checker(system, user, props, required, n):
+            checked.append(user)
+            svc._checked_by = "cloudflare"
+            return [{"work": "", "answer": "A", "issue": "", "also_correct": "", "ok": True, "leak": False}] * n
+        svc._ask_checker = checker
+        svc._overlap_check = lambda *a, **k: None
+        real_off, calls = svc._off_part, []
+        def off_once(exam, order):   # 第一次（整批驗算前）判不合格，存題時判通過：兩邊不一樣
+            calls.append(order)
+            return "這題考的不是指定的子題" if len(calls) == 1 else real_off(exam, order)
+        svc._off_part = off_once
+        req = ExamGenerateReq(subject="社會", grade="國一", topic="氣候圖判讀", focusConcept="氣候圖判讀",
+                              sections=[ExamSectionEntry(kind="single", title="單選題", type="single", count=1)])
+        done = {}
+        svc.generate_with_progress(req, lambda ev, d: done.update(event=ev, **d) if ev in ("done", "error") else None, db)
+        saved = db.query(ExamEntity).all()
+        self.assertEqual(done.get("event"), "done", done)
+        self.assertEqual(len(saved), 1, done.get("skipped"))
+        self.assertNotIn("21.3", saved[0].stem_text)
+        check = saved[0].content["ai_check"]
+        self.assertNotEqual(check.get("note"), "這題沒有經過 AI 驗算", check)
+        self.assertTrue(checked)
+
     def test_program_rejected_questions_skip_the_ai(self):
         """程式已經擋下來的題目（題幹寫出海拔）不送 AI 驗算，省額度"""
         import random
