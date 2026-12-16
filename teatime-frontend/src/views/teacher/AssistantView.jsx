@@ -346,7 +346,7 @@ function Trace({ steps, checks }) {
     const lines = [];
     groupTools(steps).forEach((s, i) => {
         if (s.type === 'route') lines.push([<GitBranch className={ic} />, s.agents.length
-            ? `協調者看問題，交給${s.agents.join('、')}（${s.by === '關鍵字' ? '用關鍵字判斷，不花 AI' : '請 AI 判斷'}）` : '協調者直接回答', i]);
+            ? `協調者看問題，交給${s.agents.join('、')}（${s.by === 'LLM' ? '請 AI 判斷' : `用${s.by}判斷，不花 AI`}）` : '協調者直接回答', i]);
         else if (s.type === 'agent') lines.push([<UserCog className={ic} />, `${s.agent}：只能用 ${s.servers.join('、')} 這幾個 MCP server 的工具`, i]);
         else if (s.type === 'tool') lines.push([s.ok ? <CheckCircle2 className={`${ic} text-[#9CB39E]`} /> : <XCircle className={`${ic} text-[#BA8781]`} />,
             `呼叫 MCP 工具 ${s.server}/${s.tool}${s.n > 1 ? ` ×${s.n}` : ''}：${toolZh(s.tool)}` +

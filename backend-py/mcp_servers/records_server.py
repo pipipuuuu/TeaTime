@@ -335,6 +335,7 @@ def get_student_performance(ctx: Context, student_id: Optional[str] = None, subj
         name = s.name
     confidence, n = summary.pop("confidence"), summary.pop("sample_size")
     return {"student_id": student_id, "studentName": name, "subjects": subjects, **summary,
+            "trendText": TREND_TEXT.get(summary["trend"], summary["trend"]),  # 給 AI 直接念（不然會說「趨勢是 flat」）
             **meta("records", confidence=confidence, sample_size=n, **PII)}
 
 

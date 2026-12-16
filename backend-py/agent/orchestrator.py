@@ -73,8 +73,11 @@ AGENTS = [
           "（問今天上課的就填 today_only=true），不要一位一位查。回答照 students 的順序，一位學生一行："
           "「名字（今天幾點什麼課）：attention 裡的重點」，弱點要寫出是哪些觀念；問誰最需要注意就只講前 3 位。"
           "今天沒有課就直接說今天沒有課。\n"
+          "問某一位學生不會什麼、弱點在哪：用 records__get_student_performance，回答 weakTopics 前 2～3 個最常錯的觀念（寫出錯幾次），"
+          "再說平均和趨勢（趨勢照 trendText 說，不要說 up、down、flat）。\n"
           "student_id 是 s01 這種代號，不是學生名字。",
-          r"成績|分數|表現|進步|退步|學習|報告|紀錄|弱點|錯題|注意|加強|狀況|家長|LINE|line|訊息|通知|繳費|學費|邀請"),
+          r"成績|分數|表現|進步|退步|學習|報告|紀錄|弱點|錯題|注意|加強|狀況|家長|LINE|line|訊息|通知|繳費|學費|邀請"
+          r"|比較不會|不太會|哪裡不會|不懂|不熟|常錯|錯在|錯哪|搞不懂|卡在|程度|擅長"),
     Agent("schedule_agent", "排課 Agent", frozenset({"calendar"}),
           "你是排課 Agent：負責查課表、排新的課、上課提醒、這週的行程。\n"
           "排新的課之前，老師一定要講清楚：哪位學生、哪一天幾點開始、上多久、哪一科（學生只上你一科就不用問）。"
@@ -197,6 +200,11 @@ class Orchestrator:
             plan = [a for _, a in sorted(hits, key=lambda h: h[0])]  # 照老師提到的順序做
             convo.steps.append({"type": "route", "by": "關鍵字", "agents": [a.label for a in plan]})
             return plan, ""
+        # 沒有對到關鍵字、但提到學生名字（「王大同比較不會哪裡」）：問的就是這位學生的狀況，交給報告 Agent。
+        # 以前這種問題丟給 LLM 判斷，常常一個 Agent 都沒選，老師只拿到「我可以幫你…」的介紹
+        if any(n and n in convo.question for n in self._student_names()):
+            convo.steps.append({"type": "route", "by": "學生名字", "agents": [BY_ID["report_agent"].label]})
+            return [BY_ID["report_agent"]], ""
         agents_text = "\n".join(f"- {a.id}：{a.duty}" for a in AGENTS)
         tools = [{"type": "function", "function": {"name": a.id, "description": a.duty,
                                                    "parameters": {"type": "object", "properties": {}}}} for a in AGENTS]
@@ -218,6 +226,9 @@ class Orchestrator:
             done = "\n".join(f"【{p['agent']}】{p['answer']}" for p in convo.parts)
             question += (f"\n\n（協調者：前面的 Agent 已經處理好這些，你接著做你負責的部分；"
                          f"如果前面已經找出是哪幾位學生（例如今天有課的），就只處理那幾位）\n{done}")
+        named = {n: sid for n, sid in self._my_students(convo).items() if n in convo.question}
+        if named:  # 老師提到的學生直接給 ID：AI 不用再查 list_students，也不會猜錯 ID 查到別人
+            question += "\n\n（協調者：問題裡的學生 " + "、".join(f"{n}＝student_id {sid}" for n, sid in named.items()) + "）"
         convo.messages = [{"role": "system", "content": system}, *convo.history, {"role": "user", "content": question}]
         convo.retried = False
         convo.steps.append({"type": "agent", "agent": agent.label, "servers": sorted(agent.servers)})
@@ -368,17 +379,22 @@ class Orchestrator:
             del self.conversations[cid]
 
     @staticmethod
-    def _fix_student_id(convo: Conversation, args: dict) -> None:
+    def _my_students(convo: Conversation) -> dict:
+        """這位老師的學生：{名字: student_id}"""
+        with db_session() as db:
+            mine = [r.student_id for r in db.query(EnrollmentEntity.student_id)
+                    .filter(EnrollmentEntity.teacher_id == convo.actor.get("id")).distinct()]
+            return {s.name: s.id for s in db.query(StudentEntity).filter(StudentEntity.id.in_(mine)) if s.name}
+
+    def _fix_student_id(self, convo: Conversation, args: dict) -> None:
         """AI 常把學生名字當成 student_id（student_id=王大同）：是這位老師的學生就換成真的 ID，不用失敗一次再重查。"""
         sid = args.get("student_id")
         if not isinstance(sid, str) or not sid.strip() or re.fullmatch(r"[A-Za-z0-9_\-]+", sid.strip()):
             return
-        with db_session() as db:
-            mine = [r.student_id for r in db.query(EnrollmentEntity.student_id)
-                    .filter(EnrollmentEntity.teacher_id == convo.actor.get("id")).distinct()]
-            hit = db.query(StudentEntity).filter(StudentEntity.id.in_(mine), StudentEntity.name == sid.strip()).first()
-            if hit:
-                args["student_id"] = hit.id
+        mine = self._my_students(convo)
+        hit = mine.get(sid.strip()) or next((i for n, i in mine.items() if n in sid), None)  # 「林小明的student_id」也算
+        if hit:
+            args["student_id"] = hit
 
     @staticmethod
     def _student_names() -> set:
