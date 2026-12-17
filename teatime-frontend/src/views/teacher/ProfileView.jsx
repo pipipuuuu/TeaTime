@@ -1,9 +1,11 @@
 // ======================================================================
 // 檔案：teatime-frontend/src/views/teacher/ProfileView.jsx
-// 這是什麼：老師的個人檔案：登入狀態、Google 日曆連接、上課提醒設定、登出。
+// 這是什麼：老師的個人檔案：登入狀態、Google 日曆連接、排課交通設定（住家地址、怎麼移動）、上課提醒設定、登出。
 // ======================================================================
-import { useState } from 'react';
-import { Mail, Bell, LogOut, CheckCircle2, BellRing, RotateCcw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Mail, Bell, LogOut, CheckCircle2, BellRing, RotateCcw, MapPin } from 'lucide-react';
+import { callTool } from '../../mcp/client.js';
+import { friendlyError } from '../../errors.js';
 import GoogleSignInButton from '../../auth/GoogleSignInButton.jsx';
 import { isDemoTeacher, resetDemo } from '../../demoReset.js';
 import { FIXED_LEAD, EXTRA_CHOICES } from '../../reminders.js';
@@ -60,6 +62,9 @@ export default function ProfileView({ user, reminder, onReminderChange, onLogin,
                 </div>
             </div>
 
+            {/* 排課交通設定：AI 助理排新學生時算交通時間用 */}
+            <TravelSettingsCard card={card} row={row} />
+
             {/* 上課提醒 */}
             <div className={card}>
                 <div className={row}>
@@ -109,6 +114,69 @@ export default function ProfileView({ user, reminder, onReminderChange, onLogin,
                         <p className="text-sm font-sans text-[#8299A8] mt-1">登出後要重新用 Google 登入；已連接的 Google 日曆會保留。</p>
                     </div>
                     <Btn variant="ghost" onClick={onLogout}><LogOut className="w-4 h-4" />登出</Btn>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+// 排課交通設定（calendar/get_travel_settings、save_travel_settings）：
+//   住家地址：線上課在家上、那天前面沒有行程時從家裡出發；怎麼移動：Google 地圖用哪一種方式算時間
+function TravelSettingsCard({ card, row }) {
+    const [s, setS] = useState(null);
+    const [home, setHome] = useState('');
+    const [mode, setMode] = useState('transit');
+    const [msg, setMsg] = useState(null);
+    const [busy, setBusy] = useState(false);
+    useEffect(() => {
+        callTool('calendar', 'get_travel_settings', {})
+            .then(r => { setS(r); setHome(r.homeAddress || ''); setMode(r.travelMode); })
+            .catch(e => setMsg({ ok: false, text: friendlyError(e) }));
+    }, []);
+    const save = async () => {
+        setBusy(true); setMsg(null);
+        try {
+            const r = await callTool('calendar', 'save_travel_settings', { home_address: home.trim(), travel_mode: mode });
+            setS(x => ({ ...x, ...r }));
+            setMsg({ ok: true, text: `已儲存。AI 助理排新學生時會用「${r.travelModeLabel}」算交通時間${r.homeAddress ? '，線上課當作在家上' : ''}。` });
+        } catch (e) { setMsg({ ok: false, text: friendlyError(e) }); }
+        finally { setBusy(false); }
+    };
+    const input = 'border border-[#B3B0A6] rounded-lg px-2.5 py-1.5 text-sm font-sans focus:outline-none focus:border-[#8299A8] bg-white';
+    const changed = s && (home.trim() !== (s.homeAddress || '') || mode !== s.travelMode);
+    return (
+        <div className={card}>
+            <div className={row}>
+                <span className="w-10 h-10 rounded-full bg-[#9CB39E]/15 text-[#5E8A62] flex items-center justify-center flex-shrink-0"><MapPin className="w-5 h-5" /></span>
+                <div className="flex-1 min-w-0">
+                    <div className="font-bold text-[#5D5963]">排課交通設定</div>
+                    <p className="text-sm font-sans text-[#8299A8] mt-1">
+                        在 AI 助理問「我要接新學生，在○○上課，哪幾天可以？」時，會看你前後的行程在哪，用 Google 地圖算過去要多久。
+                    </p>
+                    {!s && !msg && <p className="text-xs font-sans text-[#B3B0A6] mt-2">讀取中…</p>}
+                    {s && (
+                        <div className="mt-3 space-y-2">
+                            <label className="block text-sm font-sans text-[#5D5963]">
+                                <span className="block text-xs text-[#8299A8] mb-1">住家地址（線上課在家上、那天前面沒有行程時從家裡出發）</span>
+                                <input className={`${input} w-full`} value={home} maxLength={200} onChange={e => setHome(e.target.value)} placeholder="例如：新北市新莊區中正路 510 號（寫到路名或附近地標也可以）" />
+                            </label>
+                            <label className="flex flex-wrap items-center gap-2 text-sm font-sans text-[#5D5963]">
+                                平常怎麼過去：
+                                <select className={input} value={mode} onChange={e => setMode(e.target.value)}>
+                                    {s.modes.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+                                </select>
+                                <span className="flex-1" />
+                                <Btn className="!py-1.5 text-xs" disabled={busy || !changed} onClick={save}>{busy ? '儲存中…' : '儲存'}</Btn>
+                            </label>
+                            <p className="text-xs font-sans text-[#B3B0A6]">
+                                Google 日曆：{!s.googleCalendar.connected ? '還沒連接（到「行事曆」連接，學校課表等行程才會算進來）'
+                                    : s.googleCalendar.events ? '已連接，讀得到行程地點' : '已連接，但只看得到忙碌時段（到「行事曆」按「讓 TeaTime 讀行程地點」，交通時間才會準）'}
+                                {!s.mapsReady && '。Google 地圖還沒設定好，交通時間會先抓 30 分鐘（請組員看系統健康檢查頁）'}
+                            </p>
+                            <p className="text-xs font-sans text-[#B3B0A6]">住家地址只有你自己看得到，只用來問 Google 地圖交通時間。</p>
+                        </div>
+                    )}
+                    {msg && <p className={`text-xs font-sans mt-2 ${msg.ok ? 'text-[#5E8A62]' : 'text-[#BA8781]'}`}>{msg.text}</p>}
                 </div>
             </div>
         </div>

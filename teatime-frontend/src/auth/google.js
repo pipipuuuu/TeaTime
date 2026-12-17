@@ -2,11 +2,11 @@
 // 檔案：teatime-frontend/src/auth/google.js
 // 這是什麼：所有和 Google 有關的瀏覽器端程式：
 //   1. 用 Google 登入（Sign in with Google）→ 交給後端 /api/auth/google 換 TeaTime 的登入憑證
-//   2. 連接 Google 日曆（只要「忙碌時段」權限）→ 排課時避開老師有事的時間
+//   2. 連接 Google 日曆（一定要「忙碌時段」；老師同意的話也讀行程地點）→ 排課時避開老師有事的時間、排新學生算交通時間
 //   3. Google 雲端硬碟：用 Google Picker 選教材、下載教材內容
 // 對應課程（PPT）：
 //   【第 9 週 P10】身分驗證；【第 11 週 P58–P59】OAuth 授權與信任
-//   【第 9 週 P33】最小權限：日曆只要 freebusy、雲端只要 drive.file（只看得到老師自己選的檔案）
+//   【第 9 週 P33】最小權限：日曆平常只用 freebusy（行程地點老師可以不勾）、雲端只要 drive.file（只看得到老師自己選的檔案）
 // ======================================================================
 // 用 Google 登入（Sign in with Google）。
 // 按鈕由 Google 的 GIS 畫，按下去選 Gmail 帳號，Google 回傳一張 ID token（credential），
@@ -70,7 +70,7 @@ const tokenValid = (scope) => {
 
 /** 登出時呼叫：把這個分頁記住的 Google 授權全部撤銷 */
 export function forgetGoogleTokens() {
-    calendar = { connected: false, email: null, owner: '' };
+    calendar = { connected: false, email: null, owner: '', events: false };
     for (const k of Object.keys(tokens)) {
         try { window.google?.accounts?.oauth2?.revoke(tokens[k].value); } catch { /* 撤銷失敗也沒關係，一小時後自己會失效 */ }
         delete tokens[k];
@@ -116,12 +116,15 @@ async function requestToken(scope, what) {
     return r.access_token;
 }
 
-// ---- Google 日曆：只要「有空／忙碌」的權限（calendar.freebusy）----
-// 看得到某段時間老師忙不忙，看不到行程的標題、地點、內容，也不能改老師的日曆。
-// 連接一次就好：Google 給的一次性授權碼交給後端，後端換成長期授權、加密保存，之後登入就不用再連。
+// ---- Google 日曆 ----
+// 一定要的：「有空／忙碌」（calendar.freebusy）——看得到某段時間老師忙不忙，排課時避開。
+// 老師可以不勾的：「讀行程」（calendar.events.readonly＋calendar.calendarlist.readonly）——AI 助理排新學生時，
+//   才知道老師前一個行程在哪（例如學校上課到 17:00），用 Google 地圖算交通時間；只在那次計算用，後端不存。
+// 兩種都不能改老師的日曆。連接一次就好：Google 給的一次性授權碼交給後端，後端換成長期授權、加密保存，之後登入就不用再連。
 // 只能連接登入 TeaTime 的那個 Google 帳號（後端會比對 email）。
 const FREEBUSY_SCOPE = 'https://www.googleapis.com/auth/calendar.freebusy';
-let calendar = { connected: false, email: null, owner: '' };
+const EVENTS_SCOPES = 'https://www.googleapis.com/auth/calendar.events.readonly https://www.googleapis.com/auth/calendar.calendarlist.readonly';
+let calendar = { connected: false, email: null, owner: '', events: false };
 
 function sessionHeader() {
     try { return { 'X-TeaTime-Session': JSON.parse(sessionStorage.getItem('teatime_user'))?.session || '' }; } catch { return {}; }
@@ -135,23 +138,26 @@ async function calendarApi(path, body) {
     }).catch(() => null);
     if (!res) throw new Error('連不到伺服器，請稍後再試。');
     const data = await res.json().catch(() => null);
-    if (res.status === 409) calendar = { connected: false, email: null, owner: signedInEmail() }; // 授權被取消或失效
+    if (res.status === 409 && path !== 'connect') calendar = { connected: false, email: null, owner: signedInEmail(), events: false }; // 授權被取消或失效
     if (!res.ok) throw new Error(data?.detail || 'Google 日曆暫時不能用，請稍後再試。');
     return data;
 }
 
 export const freeBusyConnected = () => calendar.connected && calendar.owner === signedInEmail();
+/** 老師有沒有讓 TeaTime 讀行程的時間和地點（排新學生算交通時間用） */
+export const calendarEventsAllowed = () => freeBusyConnected() && calendar.events;
 
 /** 問後端這位老師之前有沒有連接過 Google 日曆（登入後、打開行事曆時呼叫） */
 export async function loadCalendarStatus() {
     const owner = signedInEmail();
-    if (!owner) { calendar = { connected: false, email: null, owner }; return false; }
+    if (!owner) { calendar = { connected: false, email: null, owner, events: false }; return false; }
     const s = await calendarApi('status').catch(() => ({ connected: false }));
-    calendar = { connected: !!s.connected, email: s.email || null, owner };
+    calendar = { connected: !!s.connected, email: s.email || null, owner, events: !!s.events };
     return calendar.connected;
 }
 
-/** 跳出 Google 授權視窗，請老師同意讀取「有空／忙碌」；同意後交給後端保存 */
+/** 跳出 Google 授權視窗，請老師同意讀取「有空／忙碌」（和「讀行程地點」，老師可以不勾）；同意後交給後端保存。
+ *  回傳 { events }：老師有沒有同意讀行程地點 */
 // ---- 2. Google 日曆：老師按「連接」時跳授權視窗，授權碼交給後端保存 ----
 export async function connectFreeBusy() {
     const email = signedInEmail();
@@ -162,8 +168,10 @@ export async function connectFreeBusy() {
     const code = await new Promise((resolve, reject) => {
         window.google.accounts.oauth2.initCodeClient({
             client_id: clientId,
-            scope: `${FREEBUSY_SCOPE} email`, // email 只用來確認授權的是哪個帳號
+            scope: `${FREEBUSY_SCOPE} ${EVENTS_SCOPES} email`, // email 只用來確認授權的是哪個帳號
             ux_mode: 'popup',
+            // 每次都請 Google 重新給長期授權：之前只給過忙碌時段的老師，加勾「讀行程」後後端才拿得到新的權限
+            prompt: 'consent',
             login_hint: email,
             callback: (r) => r.error
                 ? reject(new Error(r.error === 'access_denied' ? '你沒有同意讀取 Google 日曆的忙碌時段' : `Google 授權失敗：${r.error}`))
@@ -172,13 +180,14 @@ export async function connectFreeBusy() {
         }).requestCode();
     });
     const r = await calendarApi('connect', { code });
-    calendar = { connected: true, email: r.email, owner: email };
+    calendar = { connected: true, email: r.email, owner: email, events: !!r.events };
+    return { events: !!r.events };
 }
 
 /** 取消連接：後端向 Google 撤銷授權並刪除 */
 export async function disconnectFreeBusy() {
     await calendarApi('disconnect', {});
-    calendar = { connected: false, email: null, owner: signedInEmail() };
+    calendar = { connected: false, email: null, owner: signedInEmail(), events: false };
 }
 
 // 把 Google API 的錯誤翻成看得懂的話：最常見的是專案沒開那支 API，或授權時沒勾到權限

@@ -109,6 +109,10 @@ gcloud iam service-accounts add-iam-policy-binding github-deploy@<專案>.iam.gs
 - OAuth 2.0 用戶端（網頁應用程式）→ **已授權的 JavaScript 來源** 加上 `https://teatime.<子網域>.workers.dev`（結尾不要 `/`）。
 - 「從 Google 雲端匯入」用的 **API 金鑰** → 網站限制加上 `https://teatime.<子網域>.workers.dev/*`。
 - OAuth 同意畫面還在「測試中」的話，要用的人的 Gmail 要加到**測試使用者**。
+- **OAuth 同意畫面 → 資料存取** 要有 `calendar.freebusy`、`calendar.events.readonly`、`calendar.calendarlist.readonly`
+  （後兩個是 AI 助理「接新學生」讀行程地點用，老師連接時可以不勾）。
+- AI 助理「接新學生」算交通時間：**程式庫** 開 **Routes API**、**Places API (New)**，另外建一把 API 金鑰（API 限制只勾這兩個），
+  填到 `cloudrun.env` 的 `GOOGLE_MAPS_API_KEY`。不要沿用上面雲端匯入那把（那把會傳到瀏覽器）。沒填也能用，交通時間會先抓 30 分鐘。
 
 ### 7. LINE（有用 LINE 再做）
 

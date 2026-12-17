@@ -4,6 +4,7 @@
 //   1. 對話（Chat）：老師用中文問問題 → 後端 AI 助理用 MCP 工具查資料 → 回答。
 //      回答下面一行「MCP 流程」（協調者 → Agent → 呼叫了哪些 MCP 工具 → System 2 驗證），點開才看每一步的簡短說明；
 //      AI 想做寫入動作（傳訊息、排課）時會跳出核准對話框。
+//      問「接新學生，哪幾天哪些時段可以」時，回答下面會畫時段圖（SlotFinderCard，資料是 MCP 工具算好的）。
 //   2. 工具清單（ToolCatalog）：即時用 tools/list、resources/list、prompts/list 問 5 個 server 有什麼能力
 //   3. 稽核紀錄（AuditLog）：server 端每一次工具呼叫的紀錄
 // 對應課程（PPT）：
@@ -20,6 +21,7 @@ import { PageHeader, Btn, ApprovalDialog, ErrorBox } from './ui.jsx';
 import TodayBrief from './TodayPanel.jsx';
 import { friendlyError } from '../../errors.js';
 import ScheduleCard, { isScheduleRequest, isWeeklyRequest, ScheduleFollowup } from './ScheduleCard.jsx';
+import SlotFinderCard from './SlotFinderCard.jsx';
 import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
 
 // 老師的 AI 助理：MCP 整合的核心。真正的工作在後端（backend-py/agent/）：
@@ -34,6 +36,7 @@ const DEFAULT_PROMPTS = [
     '尚未繳費的學生？',
     '這週有哪些課程？',
     '幫我排這週六的課',
+    '我要接新學生，哪幾天哪些時段可以？',
 ];
 const MAX_PROMPTS = 10;
 const promptKey = () => `teatime_quick_prompts_${getActor()?.id || 'guest'}`;
@@ -225,7 +228,7 @@ function Chat({ onStartClass, onNavigate }) {
                 r = await postJson('/api/agent/approve', { conversation_id: r.conversation_id, approved });
             }
             if (r.status === 'error') update({ text: r.error, error: true, steps: r.steps, pending: false });
-            else update({ text: r.answer, steps: r.steps, verification: r.verification, pending: false });
+            else update({ text: r.answer, steps: r.steps, verification: r.verification, cards: r.cards, pending: false });
         } catch (e) {
             update({ text: `抱歉，執行時發生錯誤：${friendlyError(e)}`, error: true, pending: false });
         } finally {
@@ -273,6 +276,9 @@ function Chat({ onStartClass, onNavigate }) {
                             )}
                             {m.steps?.length > 0 && <Trace steps={m.steps} checks={m.verification} />}
                         </div>
+                        {m.cards?.filter(c => c.tool === 'find_new_student_slots').map((c, i) => (
+                            <div key={i} className="w-full max-w-3xl mt-2"><SlotFinderCard data={c.data} /></div>
+                        ))}
                         {m.scheduleOpen && (
                             <div className="w-full mt-2">
                                 <ScheduleCard question={m.scheduleQ} onDone={(result, followup) => setMessages(ms => [
@@ -302,6 +308,7 @@ const TOOL_ZH = {
     list_assignments: '查作業', record_exam_score: '記段考成績',
     list_classes: '查課表', create_class: '排課', cancel_class: '取消課程', update_class_info: '改課程主題、地點',
     get_upcoming_reminders: '查快到的課', set_class_material: '設定教材', get_class_prep: '查備課',
+    find_new_student_slots: '算新學生的上課時段（含交通）', get_travel_settings: '查交通設定', save_travel_settings: '存交通設定',
     list_parents: '查家長', list_messages: '查傳過的訊息', draft_parent_report: '寫給家長的報告草稿',
     list_payment_status: '查繳費狀況', send_payment_reminder: '傳繳費提醒', send_line_message: '傳 LINE 給家長',
     send_class_report: '傳課堂回報',

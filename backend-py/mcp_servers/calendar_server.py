@@ -27,7 +27,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from sqlalchemy import false
 
 from models import (AttemptEntity, ClassEntity, ClassPrepEntity, ClassSessionEntity, MaterialEntity, StudentEntity,
-                    TeacherEntity)
+                    TeacherEntity, TeacherTravelEntity)
 
 from .common import (INVALID_PARAMS, NOT_FOUND, SAME_DAY_CLASS, TAIPEI, TIME_CONFLICT, db_session, fail, iso, load_material, meta, parse_time, to_taipei, utcnow)
 from .security import PARENT, STUDENT, TEACHER, ToolGuard, student_of, visible_subjects
@@ -203,6 +203,236 @@ def _google_busy(teacher_id: str, start: datetime, end: datetime):
         out.append({"start": iso(s), "end": iso(e),
                     "timeTaipei": f"{to_taipei(s):%m/%d %H:%M}–{to_taipei(e):%H:%M}"})
     return out
+
+
+# ---- 接新學生：哪幾天、哪些時段排得進一堂課（算交通時間）----
+# 資料：TeaTime 的課（實體課有地點、線上課當成在家）＋ Google 日曆（老師同意讀行程時有標題和地點，不然只有忙碌時段）
+# 交通：services/travel.py 問 Google 地圖；時段：services/slot_finder.py 用程式算（不讓 AI 自己比時間）
+# 回傳的 chart 是畫時段圖用的，AI 助理會拿掉 chart 再給 AI 看（太長），整份交給前端畫圖
+HOME = "@home"
+
+
+def _travel_settings(db, teacher_id: str) -> tuple[str, str]:
+    from services import travel
+    s = db.get(TeacherTravelEntity, teacher_id)
+    return ((s.home_address or "").strip() if s else ""), (s.travel_mode if s and s.travel_mode in travel.MODES else travel.DEFAULT_MODE)
+
+
+@guard.tool(mcp, roles=TEACHER)
+def get_travel_settings(ctx: Context) -> dict:
+    """老師排課算交通時間用的設定：住家地址（線上課在家上、那天前面沒有行程時從家裡出發）、平常怎麼移動，
+    以及 Google 日曆有沒有讓 TeaTime 讀行程地點、Google 地圖能不能用。"""
+    from routers import google_calendar as gc
+    from services import travel
+    with guard.check(ctx) as actor, db_session() as db:
+        home, mode = _travel_settings(db, actor.id)
+        linked = gc.is_linked(actor.id)
+        return {"homeAddress": home, "travelMode": mode, "travelModeLabel": travel.mode_label(mode),
+                "modes": [{"id": k, "label": v[1]} for k, v in travel.MODES.items()],
+                "googleCalendar": {"connected": linked, "events": linked and gc.can_read_events(actor.id)},
+                "mapsReady": bool(travel.api_key()), **meta("calendar", privacy_level="private")}
+
+
+@guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=True)
+def save_travel_settings(ctx: Context, home_address: Optional[str] = None, travel_mode: Optional[str] = None) -> dict:
+    """存老師自己的交通設定（只影響老師自己，不用核准）。home_address：住家地址（空字串＝清掉）；
+    travel_mode：transit（大眾運輸）、scooter（機車）、drive（開車）、walk（走路）、bicycle（腳踏車）。"""
+    from services import travel
+    with guard.check(ctx) as actor, db_session() as db:
+        s = db.get(TeacherTravelEntity, actor.id) or TeacherTravelEntity(teacher_id=actor.id)
+        if home_address is not None:
+            s.home_address = home_address.strip()[:200] or None
+        if travel_mode is not None:
+            s.travel_mode = travel.normalize_mode(travel_mode)
+        db.add(s)
+        db.commit()
+        home, mode = _travel_settings(db, actor.id)
+        return {"homeAddress": home, "travelMode": mode, "travelModeLabel": travel.mode_label(mode), **meta("calendar")}
+
+
+@guard.tool(mcp, roles=TEACHER)
+def find_new_student_slots(ctx: Context, location: str = "", mode: Literal["offline", "online"] = "offline",
+                           minutes: int = 90, weeks: int = 2, travel_mode: str = "", weekdays: Optional[list[int]] = None,
+                           weekday_earliest: str = "17:00", weekend_earliest: str = "09:00", latest: str = "22:00",
+                           start_date: Optional[str] = None) -> dict:
+    """接新學生（或換上課地點）時用：算接下來幾週，每週哪幾天、哪些時段排得進一堂新的課。
+    會看老師已經排的課和 Google 日曆的行程，用 Google 地圖算「前一個行程的地點 → 上課地點 → 下一個行程」的交通時間。
+    location：上課地點（地址或店名，例如「新莊 路易莎 中正門市」「學生家 新北市新莊區中正路 510 號」）。
+    mode：offline（老師去那個地點）；online（線上課，老師在家用電腦上，location 不用填，用老師設定的住家地址）。
+    minutes：一堂上多久（沒講就 90）。weeks：看接下來幾週（沒講就 2，最多 8）。
+    travel_mode：老師怎麼過去（機車、大眾運輸、開車、走路；沒講就用老師的設定）。
+    weekdays：只看星期幾（1＝週一…7＝週日；沒講就全部）。weekday_earliest：平日最早幾點（國中生放學後，預設 17:00）；
+    weekend_earliest：週末最早幾點（預設 09:00）；latest：最晚幾點要下課（預設 22:00）。
+    回答照 summary、suggestions[].text 說（時間、交通都是程式算好的，不要自己改），notes 有的話也要說；
+    畫面會自動畫出時段圖，不用把每一天念出來。"""
+    with guard.check(ctx) as actor:
+        return _new_student_slots(actor.id, location, mode, minutes, weeks, travel_mode, weekdays,
+                                  weekday_earliest, weekend_earliest, latest, start_date)
+
+
+def _new_student_slots(teacher_id, location, mode, minutes, weeks, travel_mode, weekdays,
+                       weekday_earliest, weekend_earliest, latest, start_date) -> dict:
+    from routers import google_calendar as gc
+    from services import slot_finder as sf, travel
+    with db_session() as db:
+        if mode == "offline" and not location.strip():
+            raise fail(INVALID_PARAMS, "沒有上課地點", "問老師要在哪裡上（地址或店名）；線上課在家上就用 mode=online")
+        minutes = max(30, min(int(minutes or 90), 240))
+        weeks = max(1, min(int(weeks or 2), 8))
+        home, saved_mode = _travel_settings(db, teacher_id)
+        how = travel.normalize_mode(travel_mode) if travel_mode else saved_mode
+        how_label = travel.mode_label(how)
+        today = to_taipei(utcnow()).date()
+        first = today + timedelta(days=1)
+        if start_date:
+            first = max(first, to_taipei(parse_time(start_date, "start_date")).date() if "T" in start_date
+                        else datetime.fromisoformat(start_date[:10]).date())
+        wds = {int(w) - 1 for w in (weekdays or []) if 1 <= int(w) <= 7} or set(range(7))
+        days = [first + timedelta(days=i) for i in range(weeks * 7) if (first + timedelta(days=i)).weekday() in wds]
+        if not days:
+            raise fail(INVALID_PARAMS, "這段期間沒有要看的日子", "weekdays 用 1（週一）到 7（週日）")
+        t0 = parse_time(f"{days[0]}T00:00:00+08:00", "start")
+        t1 = parse_time(f"{days[-1] + timedelta(days=1)}T00:00:00+08:00", "end")
+        names = _names(db)
+        notes, busy = [], []
+
+        # 1. TeaTime 已經排的課：實體課在 location，線上課當成在家（沒設定住家就是不知道在哪）
+        rows = db.query(ClassEntity).filter(ClassEntity.teacher_id == teacher_id, ClassEntity.start_at < t1, ClassEntity.end_at > t0).all()
+        for c, until in _busy_until(db, rows, t0):
+            place = (c.location or None) if c.mode == "offline" else (HOME if home else None)
+            busy.append(sf.Busy(to_taipei(c.start_at), to_taipei(until), f"{names.get(c.student_id) or '學生'}的{c.subject}課", place, "class"))
+
+    # 2. Google 日曆：有同意讀行程就用行程（有地點），不然只有忙碌時段（不知道在哪）
+    google = "none"
+    events_without_place = []
+    if gc.is_linked(teacher_id):
+        try:
+            events = gc.fetch_events(teacher_id, t0, t1)
+            if events is not None:
+                google = "events"
+                for e in events:
+                    busy.append(sf.Busy(to_taipei(e["start"]), to_taipei(e["end"]), e["title"], e["location"], "event"))
+                    if not e["location"] and not e["allDay"]:
+                        events_without_place.append(e["title"])
+            else:
+                google = "busy"
+                for b in gc.fetch_busy(teacher_id, t0, t1):
+                    busy.append(sf.Busy(to_taipei(parse_time(b["start"], "start")), to_taipei(parse_time(b["end"], "end")),
+                                        "Google 日曆有事", None, "busy"))
+        except Exception as e:  # 讀不到 Google 日曆：照樣算 TeaTime 的課，但一定要告訴老師
+            google = "error"
+            notes.append(f"讀不到 Google 日曆（{getattr(e, 'detail', None) or e}），只看了 TeaTime 的課，請自己再確認")
+    if google == "none":
+        notes.append("還沒連接 Google 日曆，只看了 TeaTime 的課。到「行事曆」按「連接 Google 日曆」，學校課表等行程才會算進來")
+    elif google == "busy":
+        notes.append("Google 日曆只給了忙碌時段、看不到行程在哪，前後的交通先各抓 30 分鐘。"
+                     "到「行事曆」按「讓 TeaTime 讀行程地點」，就能用 Google 地圖算真的交通時間")
+    if events_without_place:
+        sample = "、".join(dict.fromkeys(events_without_place))
+        notes.append(f"有 {len(events_without_place)} 個行程沒有寫地點（{sample[:60]}），交通先抓 30 分鐘；在 Google 日曆的行程填上地點會更準")
+
+    # 3. 上課地點：線上課在家；實體課用 Google 地圖找是哪一家
+    dest, dest_info = None, {}
+    if mode == "online":
+        if home:
+            dest = {"name": "家裡", "address": home}
+            dest_info = {"query": "線上課（在家）", "name": "家裡", "address": home, "how": "home"}
+        else:
+            notes.append("還沒設定住家地址，線上課在家上的交通時間算不到（先抓 30 分鐘）。到「個人檔案 → 排課交通設定」填住家地址")
+            dest_info = {"query": "線上課（在家）", "name": "家裡", "address": "", "how": "unknown"}
+    else:
+        place, why = travel.find_place(location)
+        if place:
+            dest = place
+            dest_info = {"query": location, "name": place["name"], "address": place["address"], "how": "maps"}
+            if place["others"]:
+                notes.append(f"「{location}」我用的是 {place['name']}（{place['address']}）；不是這家的話，請給更完整的地址"
+                             f"（Google 地圖也找到：{'、'.join(place['others'][:2])}）")
+        else:
+            dest = location.strip()   # 找不到是哪一家：直接用老師講的字問路線
+            dest_info = {"query": location, "name": location.strip(), "address": "", "how": "text"}
+            if why != "沒有設定 GOOGLE_MAPS_API_KEY":
+                notes.append(f"Google 地圖找不到「{location}」是哪裡（{why}），交通時間可能不準，請給更完整的地址")
+    if not home:
+        notes.append("還沒設定住家地址：那天前面沒有行程時，當作從家裡出發、時間不限")
+
+    # 4. 交通時間：每個行程的地點 ↔ 上課地點，一次問 Google 地圖（同樣的路 6 小時內用快取）
+    # 家裡也一起算：那天前面沒有行程時從家裡出發（排推薦順序、寫說明用）
+    places = sorted({b.place for b in busy if b.place} | ({HOME} if home else set()))
+    norm = lambda s: "".join(str(s or "").split()).lower()
+    dest_names = {norm(x) for x in ([dest] if isinstance(dest, str) else [dest.get("name"), dest.get("address")] if dest else []) if x}
+    same = lambda p: (p == HOME and mode == "online") or norm(home if p == HOME else p) in dest_names
+    need = [p for p in places if not same(p)]   # 就在上課地點的不用問 Google 地圖
+    to_dest, from_dest, maps_error = {}, {}, ""
+    if dest is not None and need:
+        # 大概幾點出發：明天下午 5 點半（台灣時間），交通尖峰、大眾運輸班次都比較接近家教的時間
+        depart = parse_time(f"{first}T17:30:00+08:00", "depart")
+        depart = depart if depart > utcnow() else utcnow() + timedelta(hours=1)
+        real = [home if p == HOME else p for p in need]
+        m_in, err1 = travel.travel_minutes(real, [dest], how, depart)
+        m_out, err2 = travel.travel_minutes([dest], real, how, depart)
+        maps_error = err1 or err2
+        for i, p in enumerate(need):
+            to_dest[p] = m_in.get((i, 0), "?")
+            from_dest[p] = m_out.get((0, i), "?")
+    elif dest is None:
+        maps_error = "不知道上課地點在哪"
+
+    def lookup(table):
+        def f(place):
+            if not place:
+                return sf.GUESS_MINUTES, "guess"
+            if same(place):
+                return 0, "same"
+            v = table.get(place, "?")
+            if v == "?":
+                return sf.GUESS_MINUTES, "nomaps"
+            if v is None:
+                return sf.GUESS_MINUTES, "noroute"
+            return int(v), "maps"
+        return f
+
+    if maps_error and need:
+        notes.append(f"沒有算到交通時間（{maps_error}），每段交通先抓 {sf.GUESS_MINUTES} 分鐘"
+                     + ("。請組員到 Google Cloud 開 Routes API、Places API (New)，把金鑰填到 GOOGLE_MAPS_API_KEY"
+                        if "GOOGLE_MAPS_API_KEY" in maps_error else ""))
+    noroute = [("家裡" if p == HOME else p) for p in need if to_dest.get(p, 0) is None or from_dest.get(p, 0) is None]
+    if noroute and not maps_error:
+        notes.append(f"Google 地圖查不到{how_label}的路線：{'、'.join(noroute[:3])}，這幾段先抓 {sf.GUESS_MINUTES} 分鐘")
+
+    result = sf.plan(days, busy, minutes=minutes, latest=sf.parse_hm(latest, 22 * 60),
+                     earliest_weekday=sf.parse_hm(weekday_earliest, 17 * 60), earliest_weekend=sf.parse_hm(weekend_earliest, 9 * 60),
+                     travel_in=lookup(to_dest), travel_out=lookup(from_dest), mode_label=how_label,
+                     from_home=lookup(to_dest)(HOME) if home else None)
+    for d in result["days"]:   # 畫圖時地點寫「家裡」，不要把 @home 給老師看
+        for b in d["busy"]:
+            if b["place"] == HOME:
+                b["place"] = "家裡"
+    checked = {"events": "TeaTime 的課＋Google 日曆（含行程地點）", "busy": "TeaTime 的課＋Google 日曆（只有忙碌時段）",
+               "error": "只有 TeaTime 的課（讀不到 Google 日曆）", "none": "只有 TeaTime 的課（沒連接 Google 日曆）"}[google]
+    link_from = next((b.place for b in busy if b.place and b.place != HOME), None) or home
+    return {
+        "summary": result["summary"],
+        "destination": dest_info,
+        "mode": "線上（在家）" if mode == "online" else "實體",
+        "travelMode": how_label,
+        "lessonMinutes": minutes,
+        "period": f"{md_(days[0])}–{md_(days[-1])}（{weeks} 週）",
+        "checked": checked,
+        "notes": notes,
+        "suggestions": [{k: s[k] for k in ("weekday", "status", "start", "end", "latestStart", "text") if k in s}
+                        | ({"rank": s["rank"]} if s.get("rank") else {}) for s in result["suggestions"]],
+        # 畫時段圖用（AI 助理不會把這段給 AI 看）
+        "chart": {"days": result["days"], "suggestions": result["suggestions"], "destination": dest_info,
+                  "travelMode": how_label, "lessonMinutes": minutes, "checked": checked, "notes": notes,
+                  "mapsLink": travel.maps_link(link_from, dest, how) if link_from and dest else None},
+        **meta("calendar", privacy_level="private",
+               travel_source="不用算（前後沒有要移動的行程）" if not need else "估計（沒算到）" if maps_error else "Google 地圖"),
+    }
+
+
+def md_(d) -> str:
+    return f"{d.month}/{d.day}（{'一二三四五六日'[d.weekday()]}）"
 
 
 # 【第 9 週 P24、第 6 週 P9】寫入型 Tool：approval=True，老師沒按核准就會被 security.py 擋下（-32003）

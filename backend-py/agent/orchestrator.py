@@ -90,13 +90,24 @@ AGENTS = [
           "- 老師這次只講日期、沒講幾點：不要說不能排。把 summary 告訴老師（要避開哪些時段），再問要排幾點。\n"
           "老師要幫已經排好的課補上或修改主題、教材、上課地點（例如「剛剛那些課的主題是…」「12/8、12/15 的主題是…」）：先用 list_classes 找出是哪幾堂"
           "（老師講的日期，或對話裡剛排的日期），再用 update_class_info 一次改（不用核准，也不會改時間）。\n"
-          "老師要取消課：先用 list_classes 找出是哪一堂，再用 cancel_class（一次一堂，要老師核准）；已經上過的課不能取消。",
-          r"課表|排課|排.*課|上課時間|上課提醒|行事曆|行程|今天|今日|這週|下週|明天|幾點|有課|加.*課|約.*課|主題|上課地點|取消.*課|停課|請假"),
+          "老師要取消課：先用 list_classes 找出是哪一堂，再用 cancel_class（一次一堂，要老師核准）；已經上過的課不能取消。\n"
+          "老師要接新學生、或問在某個地點上課哪幾天哪些時段可以（要算過去的交通時間）：呼叫一次 find_new_student_slots，"
+          "location 填老師說的地點（店名或地址原封不動，例如「新莊露易莎」）；線上課、在家用電腦上就填 mode=online、location 不用填。"
+          "老師有講的才填：上多久（minutes）、看幾週（weeks）、怎麼過去（travel_mode：機車／大眾運輸／開車／走路）、"
+          "只看星期幾（weekdays：1＝週一…7＝週日）、學生平日幾點以後有空（weekday_earliest）。"
+          "老師沒講地點就先問在哪裡上（實體的話地址或店名，還是線上在家上），不要自己猜。"
+          "回答：先說 summary，再把 suggestions 裡 status=all 的（最多 4 個，rank 小的先）各用一行說（照 text，不要改時間和交通分鐘數），"
+          "status=some、none 的一句帶過；notes 有的話最後一定要說（例如 Google 日曆沒給地點、交通時間是估的）。"
+          "畫面上會自動畫出時段圖，不用把每一天念出來。這個工具只是查空檔，不會排課；老師要排的話，等學生加入後再排。",
+          r"課表|排課|排.*課|上課時間|上課提醒|行事曆|行程|今天|今日|這週|下週|明天|幾點|有課|加.*課|約.*課|主題|上課地點|取消.*課|停課|請假"
+          r"|新學生|接.{0,4}學生|新的學生|哪幾天|哪些時段|什麼時段|時段|空檔|交通|車程|通勤|過去要多久|露易莎|路易莎|咖啡廳|星巴克"),
 ]
 BY_ID = {a.id: a for a in AGENTS}
 # 「今天上課的學生要注意什麼」：「今天／有課」只是在講範圍，報告 Agent 自己查得到今天有課的學生
 #   （get_students_attention today_only），不用再叫排課 Agent（以前兩個都叫，排課 Agent 只會把課表念一遍）
 SCOPE_WORDS = r"今天|今日|這週|本週|下週|明天|有課"
+# 接新學生（算哪幾天哪些時段可以、要多少交通時間）：排課 Agent 用 find_new_student_slots
+NEW_STUDENT = r"新學生|接.{0,4}學生|新的學生|交通|車程|通勤"
 # AI 助理呼叫時會被拿掉的參數（只給頁面上老師親自確認後用）
 AI_BLOCKED_ARGS = {"calendar__create_class": ("allow_same_day", "allow_google_busy")}
 # AI 助理呼叫時一定帶上的參數：查課表時一起看老師 Google 日曆的忙碌時段，才不會把有事的時間說成空檔
@@ -137,6 +148,7 @@ class Conversation:
     steps: list = field(default_factory=list)
     tool_log: list = field(default_factory=list)
     pending: list = field(default_factory=list)
+    cards: list = field(default_factory=list)      # 要在回答下面畫的圖（例如接新學生的時段圖），不給 AI 看
     updated: float = field(default_factory=time.time)
 
 
@@ -266,13 +278,15 @@ class Orchestrator:
                                 "calls": [c.name for c in reply.tool_calls]})
 
             if (not reply.tool_calls and agent.id == "schedule_agent" and not getattr(convo, "nudged", False)
-                    and not any(t["tool"] == "list_classes" and t["ok"] for t in convo.tool_log)):
+                    and not any(t["tool"] in ("list_classes", "find_new_student_slots") and t["ok"] for t in convo.tool_log)):
                 # 排課 Agent 沒查課表就想回答（會自己編出「那時候有事」）→ 要它先查一次 list_classes
                 convo.nudged = True
                 convo.steps.append({"type": "verify_retry", "agent": agent.label, "problems": "還沒查課表就回答"})
-                convo.messages += [{"role": "assistant", "content": reply.content or ""},
-                                   {"role": "user", "content": "（系統檢查）你還沒查課表。請先呼叫 calendar__list_classes 查老師問的那幾天"
-                                                               "（整天，例如 00:00 到 23:59），根據 classes 和 googleBusy 再回答。"}]
+                nudge = ("（系統檢查）你還沒查。老師有說上課地點（或線上在家上）就呼叫 calendar__find_new_student_slots；"
+                         "老師沒說在哪裡上，才直接問老師要在哪裡上。") if re.search(NEW_STUDENT, convo.question) else (
+                         "（系統檢查）你還沒查課表。請先呼叫 calendar__list_classes 查老師問的那幾天"
+                         "（整天，例如 00:00 到 23:59），根據 classes 和 googleBusy 再回答。")
+                convo.messages += [{"role": "assistant", "content": reply.content or ""}, {"role": "user", "content": nudge}]
                 continue
 
             if not reply.tool_calls:
@@ -349,7 +363,12 @@ class Orchestrator:
         convo.steps.append({"type": "tool", "server": tool.server, "tool": tool.name, "args": args, "ok": r.ok,
                             "cacheHit": r.cache_hit, "ms": r.ms, "approved": approved, "error": r.error})
         convo.tool_log.append({"tool": tool.name, "ok": r.ok, "data": r.data})
-        return json.dumps(r.data if r.ok else {"error": r.error}, ensure_ascii=False)
+        data = r.data if r.ok else {"error": r.error}
+        if r.ok and isinstance(data, dict) and "chart" in data:
+            # 畫圖用的資料（每一天的行程、交通、空檔）很長：交給前端畫圖，不給 AI 看（AI 照 summary、suggestions 回答就好）
+            convo.cards = [c for c in convo.cards if c["tool"] != tool.name] + [{"tool": tool.name, "data": data["chart"]}]
+            data = {k: v for k, v in data.items() if k != "chart"}
+        return json.dumps(data, ensure_ascii=False)
 
     # ---------- 協調者：合併 ----------
 
@@ -368,6 +387,8 @@ class Orchestrator:
         convo.updated = time.time()
         out = {"conversation_id": convo.id, "status": status, "steps": convo.steps,
                "agents": [a.label for a in convo.plan], **extra}
+        if status == "done" and convo.cards:
+            out["cards"] = convo.cards
         if status == "needs_approval":
             out["pending"] = [{"id": p["id"], "server": p["tool"].server, "tool": p["tool"].name,
                                "args": p["call"].arguments, "reason": p["reason"]} for p in convo.pending]

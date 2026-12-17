@@ -270,14 +270,27 @@ class AuditLogEntity(Base):
 
 
 class GoogleCalendarLinkEntity(Base):
-    """老師連接 Google 日曆後，後端保存的長期授權（只有 calendar.freebusy：只看得到忙碌時段）。
+    """老師連接 Google 日曆後，後端保存的長期授權（一定有 calendar.freebusy：看得到忙碌時段；
+    老師有同意的話還有 calendar.events.readonly：讀得到行程的時間、標題、地點，排新學生時算交通時間用）。
     refresh token 用 TEATIME_SESSION_SECRET 衍生的金鑰加密後才存；老師按「取消連接」會向 Google 撤銷並刪除。"""
     __tablename__ = "google_calendar_links"
 
     teacher_id = Column(String(20), primary_key=True)
     email = Column(String(200), nullable=False)
     refresh_token_enc = Column(Text, nullable=False)
+    scopes = Column(Text, nullable=True)  # 老師同意了哪些權限（空白隔開）；舊的連接沒有記，當成只有 freebusy
     created_at = Column(DateTime, default=datetime.now)
+
+
+class TeacherTravelEntity(Base):
+    """老師排課算交通時間用的設定（AI 助理「接新學生」用）。
+    home_address：線上課在家上、那天前面沒有行程時從家裡出發；travel_mode：平常怎麼移動（transit／scooter／drive／walk）。"""
+    __tablename__ = "teacher_travel"
+
+    teacher_id = Column(String(20), primary_key=True)
+    home_address = Column(String(200), nullable=True)
+    travel_mode = Column(String(20), nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 class AssignmentEntity(Base):

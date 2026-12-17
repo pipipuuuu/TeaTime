@@ -1,20 +1,24 @@
 # ======================================================================
 # 檔案：backend-py/routers/google_calendar.py
-# 這是什麼：連接老師的 Google 日曆，只讀「忙碌時段」（不看行程內容）。排課時可以避開老師已經有事的時間。
+# 這是什麼：連接老師的 Google 日曆。一定要的是「忙碌時段」（calendar.freebusy）：排課時避開老師已經有事的時間。
+#          老師也同意的話，多讀「行程的時間、標題、地點」（calendar.events.readonly）：AI 助理排新學生時，
+#          才知道老師前一個行程在哪（例如在學校上課到 17:00），算得出交通時間。
 # 對應課程（PPT）：
-#   【第 9 週 P30–P31、P33】隱私與資料最小化：只要 calendar.freebusy 權限，後端看不到行程標題、地點
+#   【第 9 週 P30–P31、P33】隱私與資料最小化：平常只用 freebusy；行程內容只有算交通時間時才讀，讀完不存
 #   【第 11 週 P58–P59】OAuth 授權：用授權碼換 refresh token，只能連「登入 TeaTime 的那個」Google 帳號
 #   【第 9 週 P27】加密：refresh token 加密後才存進資料庫
 # ======================================================================
-"""Google 日曆（只看忙碌時段）：連接一次就好，之後登入不用再連。
+"""Google 日曆：連接一次就好，之後登入不用再連。
 
 流程：
-    1. 老師在行事曆按「連接 Google 日曆」，瀏覽器跳出 Google 授權視窗（只要 calendar.freebusy 和 email）
+    1. 老師在行事曆按「連接 Google 日曆」，瀏覽器跳出 Google 授權視窗
+       （calendar.freebusy＋email 一定要；calendar.events.readonly、calendar.calendarlist.readonly 老師可以不勾）
     2. Google 給瀏覽器一個一次性的授權碼（code），瀏覽器交給 POST /connect
     3. 後端用 GOOGLE_CLIENT_SECRET 把授權碼換成 refresh token，確認是同一個 Google 帳號後加密存起來
     4. 之後 POST /busy：後端用 refresh token 換短期的 access token，向 Google 查忙碌時段
 
-權限只有 calendar.freebusy：後端也只看得到「這段時間忙不忙」，看不到行程標題、地點、內容，也不能改老師的日曆。
+只有 freebusy 時，後端只看得到「這段時間忙不忙」。老師有同意讀行程時，AI 助理排新學生（calendar_server 的
+find_new_student_slots）才會讀行程的時間、標題、地點：只在那次計算用，不存進資料庫。兩種都不能改老師的日曆。
 refresh token 用 TEATIME_SESSION_SECRET 衍生的金鑰加密後才存進資料庫；按「取消連接」會向 Google 撤銷並刪除。
 """
 import base64
@@ -37,6 +41,10 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 FREEBUSY_SCOPE = "https://www.googleapis.com/auth/calendar.freebusy"
+# 選填：讀行程的時間、標題、地點（算交通時間）；列出老師勾選顯示的日曆（例如另外建的「學校課表」日曆）
+EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly"
+CALLIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
+KNOWN_SCOPES = {FREEBUSY_SCOPE, EVENTS_SCOPE, CALLIST_SCOPE}
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 TIMEOUT = 15
 
@@ -98,10 +106,14 @@ def status(x_teatime_session: str | None = Header(default=None)):
     if not who or who.get("role") != "teacher":
         return {"connected": False}
     link = _link(who["id"])
-    return {"connected": bool(link), "email": link.email if link else None}
+    return {"connected": bool(link), "email": link.email if link else None, "events": bool(link) and _has(link, EVENTS_SCOPE)}
 
 
-# OAuth 授權碼 → token；確認是同一個帳號、而且真的只給了 freebusy 權限
+def _has(link, scope: str) -> bool:
+    return scope in (link.scopes or "").split()
+
+
+# OAuth 授權碼 → token；確認是同一個帳號、一定有 freebusy 權限，並記下老師還同意了哪些（讀行程地點）
 @router.post("/connect")
 def connect(req: ConnectReq, x_teatime_session: str | None = Header(default=None)):
     who = _teacher(x_teatime_session)
@@ -123,21 +135,24 @@ def connect(req: ConnectReq, x_teatime_session: str | None = Header(default=None
         raise HTTPException(403, "授權時沒有勾選讀取 Google 日曆忙碌時段的權限，請再按一次並勾選")
 
     refresh = tok.get("refresh_token")
+    granted = " ".join(sorted(scopes & KNOWN_SCOPES))
     with db_session() as db:
         link = db.get(GoogleCalendarLinkEntity, who["id"])
         if not refresh and not link:
             # Google 只在第一次同意時給 refresh token；之前同意過又被刪掉時，要先到 Google 帳戶移除再連一次
             raise HTTPException(409, "Google 這次沒有給長期授權。請到 Google 帳戶 → 安全性 → 第三方存取權，"
                                      "移除 TeaTime 後再連接一次")
+        # Google 這次沒給新的 refresh token：舊的授權還在用，權限照舊（不能說已經可以讀行程）
+        events = EVENTS_SCOPE in granted.split() if refresh else _has(link, EVENTS_SCOPE)
         if refresh:
             enc = _fernet().encrypt(refresh.encode()).decode()
             if link:
-                link.refresh_token_enc, link.email = enc, email
+                link.refresh_token_enc, link.email, link.scopes = enc, email, granted
             else:
-                db.add(GoogleCalendarLinkEntity(teacher_id=who["id"], email=email, refresh_token_enc=enc))
+                db.add(GoogleCalendarLinkEntity(teacher_id=who["id"], email=email, refresh_token_enc=enc, scopes=granted))
             db.commit()
     _access[who["id"]] = (tok["access_token"], time.time() + int(tok.get("expires_in", 3600)) - 60)
-    return {"connected": True, "email": email}
+    return {"connected": True, "email": email, "events": events}
 
 
 def _access_token(teacher_id: str) -> str:
@@ -212,6 +227,80 @@ def fetch_busy(teacher_id: str, time_min: datetime, time_max: datetime) -> list:
             raise HTTPException(502, "Google Cloud 專案還沒啟用 Google Calendar API，請到「API 和服務 → 程式庫」啟用")
         raise HTTPException(502, f"讀取 Google 日曆失敗（{r.status_code}）")
     return r.json().get("calendars", {}).get("primary", {}).get("busy", [])
+
+
+def can_read_events(teacher_id: str) -> bool:
+    link = _link(teacher_id)
+    return bool(link) and _has(link, EVENTS_SCOPE)
+
+
+# 不算老師行程的日曆：國定假日、生日、週數（老師沒有要去那裡）
+SKIP_CALENDARS = ("#holiday@group.v.calendar.google.com", "#contacts@group.v.calendar.google.com", "#weeknum@group.v.calendar.google.com")
+CAL = "https://www.googleapis.com/calendar/v3"
+
+
+def _google_get(teacher_id: str, url: str, params: dict) -> dict:
+    r = requests.get(url, headers={"Authorization": f"Bearer {_access_token(teacher_id)}"}, params=params, timeout=TIMEOUT)
+    if r.status_code == 401:
+        _access.pop(teacher_id, None)
+        raise HTTPException(409, "Google 日曆的授權過期了，請重新整理頁面")
+    if r.status_code == 403:
+        err = (r.json() if r.headers.get("content-type", "").startswith("application/json") else {}).get("error", {})
+        reasons = " ".join([str(err.get("status", ""))] + [d.get("reason", "") for d in err.get("details", [])]
+                           + [e.get("reason", "") for e in err.get("errors", [])])
+        if "SERVICE_DISABLED" in reasons or "accessNotConfigured" in reasons:
+            raise HTTPException(502, "Google Cloud 專案還沒啟用 Google Calendar API，請到「API 和服務 → 程式庫」啟用")
+        raise HTTPException(409, "Google 日曆沒有給讀行程的權限，請到 TeaTime 的「行事曆」按「讓 TeaTime 讀行程地點」重新連接")
+    if not r.ok:
+        raise HTTPException(502, f"讀取 Google 日曆行程失敗（{r.status_code}），請稍後再試")
+    return r.json()
+
+
+def fetch_events(teacher_id: str, time_min: datetime, time_max: datetime) -> list | None:
+    """老師這段時間的行程：[{start, end, title, location, allDay}]（start／end 是 UTC、不帶時區）。
+    只算「忙碌」的行程（Google 日曆設成「有空」的不算），看老師勾選顯示的日曆（國定假日、生日不算）。
+    老師沒有同意讀行程時回 None（呼叫的人改用 fetch_busy）。讀到的內容只在這次計算用，不存起來。"""
+    link = _link(teacher_id)
+    if not link or not _has(link, EVENTS_SCOPE):
+        return None
+    cal_ids = ["primary"]
+    if _has(link, CALLIST_SCOPE):
+        items = _google_get(teacher_id, f"{CAL}/users/me/calendarList",
+                            {"minAccessRole": "reader", "fields": "items(id,selected,primary)", "maxResults": 250}).get("items", [])
+        cal_ids = [c["id"] for c in items if (c.get("primary") or c.get("selected")) and not c["id"].endswith(SKIP_CALENDARS)] or ["primary"]
+    out = []
+    for cid in cal_ids[:20]:
+        token = None
+        for _ in range(5):  # 一頁最多 2500 筆，幾個月的行程一頁就夠
+            data = _google_get(teacher_id, f"{CAL}/calendars/{requests.utils.quote(cid, safe='')}/events", {
+                "timeMin": _rfc3339(time_min), "timeMax": _rfc3339(time_max), "singleEvents": "true", "orderBy": "startTime",
+                "maxResults": 2500, "fields": "nextPageToken,items(summary,location,start,end,transparency,status,eventType)",
+                **({"pageToken": token} if token else {})})
+            for e in data.get("items", []):
+                if e.get("status") == "cancelled" or e.get("transparency") == "transparent":
+                    continue
+                if e.get("eventType") in ("workingLocation", "birthday", "fromGmail"):
+                    continue
+                s, t = e.get("start", {}), e.get("end", {})
+                all_day = "date" in s and "dateTime" not in s
+                try:
+                    if all_day:  # 整天的行程：台灣時間 00:00 到隔天 00:00
+                        start = datetime.fromisoformat(s["date"] + "T00:00:00+08:00")
+                        end = datetime.fromisoformat(t["date"] + "T00:00:00+08:00")
+                    else:
+                        start = datetime.fromisoformat(s["dateTime"].replace("Z", "+00:00"))
+                        end = datetime.fromisoformat(t["dateTime"].replace("Z", "+00:00"))
+                except (KeyError, ValueError):
+                    continue
+                out.append({"start": start.astimezone(timezone.utc).replace(tzinfo=None),
+                            "end": end.astimezone(timezone.utc).replace(tzinfo=None),
+                            "title": (e.get("summary") or "").strip()[:60] or "（沒有標題的行程）",
+                            "location": (e.get("location") or "").strip()[:200] or None, "allDay": all_day})
+            token = data.get("nextPageToken")
+            if not token:
+                break
+    out.sort(key=lambda x: x["start"])
+    return out
 
 
 # 取消連接：向 Google 撤銷授權＋刪掉資料庫裡的 token

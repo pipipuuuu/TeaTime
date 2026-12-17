@@ -4,7 +4,7 @@
 #   /api/health        → 給人看的表格（瀏覽器直接開）
 #   /api/health?json=1 → 給程式看的 JSON（deploy/check_online.py、部署腳本用）
 #   檢查：目前跑的是哪一版、資料庫、教材檔案儲存（Supabase）、每把 Gemini 金鑰、Cloudflare AI Worker、
-#   5 個 MCP server 的工具清單、AI 助理連 MCP 的方式、最近一次出題的驗算結果、Google 登入、LINE、登入金鑰、Typst。
+#   5 個 MCP server 的工具清單、AI 助理連 MCP 的方式、最近一次出題的驗算結果、Google 登入、Google 地圖、LINE、登入金鑰、Typst。
 # 不會露出任何金鑰（Gemini 只顯示最後 4 碼）。Gemini 每次會問一句很短的話（花一點點額度），
 #   所以結果會快取 60 秒，有人一直重新整理也不會把額度用掉。
 # ======================================================================
@@ -158,6 +158,24 @@ def _google() -> dict:
                  f"已設定。Google Cloud 的「已授權的 JavaScript 來源」要包含：{origins or '（前端網址）'}")
 
 
+def _maps() -> dict:
+    """Google 地圖（AI 助理排新學生時算交通時間）。不另外花額度測：看金鑰有沒有設、最近一次呼叫的結果"""
+    from services import travel
+    name = "Google 地圖（排新學生算交通）"
+    if not travel.api_key():
+        return _item(name, WARN, "沒有設定 GOOGLE_MAPS_API_KEY：AI 助理排新學生時段時，交通時間只能每段先抓 30 分鐘（會跟老師說是估的）",
+                     "Google Cloud「API 和服務 → 程式庫」開 Routes API 和 Places API (New)（專案要有帳單，每月有免費額度）；"
+                     "「憑證 → 建立 API 金鑰」，API 限制只勾這兩個，填到部署設定（cloudrun.env）和本機 .env 的 GOOGLE_MAPS_API_KEY。"
+                     "不要用 GOOGLE_API_KEY：那把會傳到瀏覽器")
+    last = dict(travel.LAST)
+    if not last:
+        return _item(name, OK, "已設定 GOOGLE_MAPS_API_KEY（後端重開後還沒有人算過交通時間）")
+    if last.get("ok"):
+        return _item(name, OK, f"最近一次（{last['at']}）：{last['what']} 成功")
+    return _item(name, FAIL, f"最近一次（{last['at']}）失敗：{last['what']}",
+                 "照上面的說明到 Google Cloud 修好（開 API、金鑰的 API 限制、帳單），修好後老師再問一次就會更新")
+
+
 def _line() -> dict:
     token = _env("LINE_CHANNEL_ACCESS_TOKEN")
     if not token:
@@ -231,7 +249,7 @@ async def _mcp() -> list:
     return out
 
 
-SYNC_CHECKS = [_platform, _database, _storage, _gemini, _worker, _ai_quota, _last_exam_check, _session_secret, _google, _line, _typst, _settings]
+SYNC_CHECKS = [_platform, _database, _storage, _gemini, _worker, _ai_quota, _last_exam_check, _session_secret, _google, _maps, _line, _typst, _settings]
 
 
 async def _run_all() -> dict:

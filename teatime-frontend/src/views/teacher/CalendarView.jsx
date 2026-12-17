@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Video, CalendarCheck, MapPin, X, Clock, BookOpen, Lock, ExternalLink, Sun, CalendarX } from 'lucide-react';
 import { cancelClass, canCancel } from './cancelClass.js';
-import { connectFreeBusy, disconnectFreeBusy, fetchBusy, freeBusyConnected, loadCalendarStatus } from '../../auth/google.js';
+import { calendarEventsAllowed, connectFreeBusy, disconnectFreeBusy, fetchBusy, freeBusyConnected, loadCalendarStatus } from '../../auth/google.js';
 import { useTool } from '../../mcp/useTool.js';
 import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, fmtTime, JoinButton, useNow } from './ui.jsx';
 import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
@@ -77,9 +77,10 @@ export default function CalendarView({ onStartClass }) {
 
     // Google 日曆只讀「忙碌時段」：看不到老師私人行程的內容，只知道那段時間有事
     const [connected, setConnected] = useState(freeBusyConnected);
+    const [eventsOk, setEventsOk] = useState(calendarEventsAllowed);  // 有沒有讓 TeaTime 讀行程地點（排新學生算交通）
     const [busy, setBusy] = useState([]);
     // 之前連接過就不用再連：後端保存了授權，打開行事曆時問一下
-    useEffect(() => { loadCalendarStatus().then(setConnected); }, []);
+    useEffect(() => { loadCalendarStatus().then(c => { setConnected(c); setEventsOk(calendarEventsAllowed()); }); }, []);
     useEffect(() => {
         if (!connected) return;
         let alive = true;
@@ -133,9 +134,12 @@ export default function CalendarView({ onStartClass }) {
 
     const connectGoogle = async () => {
         try {
-            await connectFreeBusy();
+            const { events } = await connectFreeBusy();
             setConnected(true);
-            setNotice({ type: 'ok', text: '已連接 Google 日曆：灰色的「忙碌」是你 Google 日曆裡有事的時段，只看得到忙不忙，看不到行程內容。排課時撞到也會提醒你。下次登入不用再連接。' });
+            setEventsOk(events);
+            setNotice({ type: 'ok', text: '已連接 Google 日曆：灰色的「忙碌」是你 Google 日曆裡有事的時段，排課時撞到也會提醒你。下次登入不用再連接。' +
+                (events ? '\n也可以讀行程的時間和地點了：在 AI 助理問「我要接新學生，在○○上課，哪幾天可以？」，會用 Google 地圖算你從前一個行程過去要多久（行程內容只在那次計算用，不會存起來）。'
+                    : '\n你沒有勾「查看日曆中的活動」，所以只看得到忙不忙；AI 助理排新學生時，交通時間會先抓 30 分鐘。') });
         } catch (e) {
             setNotice({ type: 'error', error: e });
         }
@@ -146,13 +150,15 @@ export default function CalendarView({ onStartClass }) {
             {/* 排課在「管理學生」的學生資料裡做，這裡只看課表 */}
             <PageHeader title="行事曆" desc="所有學生的課表；要排課請到「管理學生」，點學生後按「新增課程」">
                 {connected ? (
-                    <span className="flex items-center gap-2">
-                        <span className="flex items-center gap-1 text-sm font-sans text-[#5E8A62]"><CalendarCheck className="w-4 h-4" />已連接 Google 日曆</span>
+                    <span className="flex flex-wrap items-center gap-2">
+                        <span className="flex items-center gap-1 text-sm font-sans text-[#5E8A62]"><CalendarCheck className="w-4 h-4" />已連接 Google 日曆{eventsOk ? '（含行程地點）' : '（只看忙碌時段）'}</span>
+                        {!eventsOk && <button onClick={connectGoogle} title="AI 助理排新學生時，才知道你前一個行程在哪、算得出交通時間"
+                                              className="text-xs font-sans text-[#8299A8] hover:underline">讓 TeaTime 讀行程地點</button>}
                         <button onClick={disconnectGoogle} className="text-xs font-sans text-[#B3B0A6] hover:text-[#BA8781] underline">取消連接</button>
                     </span>
                 ) : (
-                    <Btn variant="ghost" onClick={connectGoogle} title="只讀取有空／忙碌，看不到行程內容">
-                        <CalendarCheck className="w-4 h-4" />連接 Google 日曆（只看忙碌時段）
+                    <Btn variant="ghost" onClick={connectGoogle} title="一定要：有空／忙碌。可以不勾：行程的時間和地點（排新學生算交通時間用）">
+                        <CalendarCheck className="w-4 h-4" />連接 Google 日曆
                     </Btn>
                 )}
             </PageHeader>
@@ -160,7 +166,7 @@ export default function CalendarView({ onStartClass }) {
             {notice && (
                 <div className="mb-4 flex items-start justify-between gap-2">
                     {notice.type === 'error' ? <ErrorBox error={notice.error} /> : (
-                        <div className={`text-sm font-sans rounded-lg px-3 py-2 border ${notice.type === 'ok' ? 'bg-[#9CB39E]/10 border-[#9CB39E]/40 text-[#5D5963]' : 'bg-[#8299A8]/10 border-[#8299A8]/30 text-[#5D5963]'}`}>{notice.text}</div>
+                        <div className={`text-sm font-sans whitespace-pre-line rounded-lg px-3 py-2 border ${notice.type === 'ok' ? 'bg-[#9CB39E]/10 border-[#9CB39E]/40 text-[#5D5963]' : 'bg-[#8299A8]/10 border-[#8299A8]/30 text-[#5D5963]'}`}>{notice.text}</div>
                     )}
                     <button onClick={() => setNotice(null)} className="text-[#B3B0A6]"><X className="w-4 h-4" /></button>
                 </div>

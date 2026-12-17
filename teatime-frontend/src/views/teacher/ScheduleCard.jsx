@@ -29,7 +29,8 @@ const num = (s) => (/^\d+$/.test(s) ? Number(s) : CN[s] ?? NaN);
 
 // 「幫我排…課」：要開排課單（只是問空檔、查課表的話照常交給 AI）
 // 「課」常打成同音的「客」「刻」（幫我安排一月的客），一樣當成排課
-export const isScheduleRequest = (q) => (/(排|安排|加|約).{0,20}[課客刻]/.test(q) || /(排|安排).{0,15}(每|週|周|星期|禮拜)/.test(q)) && !/(有哪些|課表|可以嗎|能不能|有空|空檔|查|主題|教材|地點|改)/.test(q);
+// 「接新學生」（還不是 TeaTime 的學生，要先算哪幾天可以、交通多久）交給 AI 助理的 find_new_student_slots，不開排課單
+export const isScheduleRequest = (q) => (/(排|安排|加|約).{0,20}[課客刻]/.test(q) || /(排|安排).{0,15}(每|週|周|星期|禮拜)/.test(q)) && !/(有哪些|課表|可以嗎|能不能|有空|空檔|查|主題|教材|地點|改|新學生|接.{0,4}學生|新的學生|交通|哪幾天|時段)/.test(q);
 
 // 會走「每週固定排課」（先查行事曆）的說法：「12月的課」「每週二」「接下來半年」…
 export const isWeeklyRequest = (q) => parseScheduleText(q, []).repeat === 'weekly';
