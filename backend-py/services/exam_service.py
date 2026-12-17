@@ -22,7 +22,7 @@ from schemas import ExamGenerateReq, ExamUpdateReq, QuestionTypeEntry
 from services.ai_service import AIService, friendly_ai_error
 from services.errors import user_message
 from services.prompt_service import PromptService
-from services import charts, concept_parts, math_check, moe_dict, zh_bank, syllabus_service as syl
+from services import charts, concept_parts, math_check, moe_dict, sci_figures, zh_bank, syllabus_service as syl
 from services.validation_service import (ValidationPipelineService, ValidationResult, answer_in_context, answer_in_stem, copied_from,
                                          missing_context, needs_figure, similar_stem)
 from services.prompt_catalog import READING_GROUPS
@@ -30,7 +30,7 @@ from services.range_service import select_range
 from services.parts_service import select_parts, lesson_names
 from services.answer_balance import AnswerBalancer
 from services.scan_service import ScanService
-from services.prompt_service import CONTEXT_LIMIT, example_parts, example_stem
+from services.prompt_service import CONTEXT_LIMIT, example_parts, example_stem, is_science
 
 logger = logging.getLogger(__name__)
 
@@ -256,7 +256,10 @@ class ExamService:
         """接下來這次叫 AI 的題目各考哪一條（放進提示詞）。
         draw：針對弱點出題的氣候圖、等高線，先把每一題的圖做好（AI 出資料、程式畫圖算事實），出題時照圖上的事實出。
         題組不附圖（draw=False）"""
-        self.prompt.assigned = [x for x in (self._slot(o) for o in orders) if x]
+        if self.prompt.chart == "sci":   # 自然科看圖題：每題各自一張圖（複製一份，不要改到共用的課綱考點）
+            self.prompt.assigned = [dict(self._slot(o) or {}) for o in orders]
+        else:
+            self.prompt.assigned = [x for x in (self._slot(o) for o in orders) if x]
         if draw and self.prompt.chart:
             for slot in self.prompt.assigned:
                 if "chart" not in slot:
@@ -268,6 +271,16 @@ class ExamService:
         """先做這一題的圖：請 AI 出資料 → 程式畫圖、算事實 → 檢查這張圖能不能考這個子題（不能就請 AI 重畫，最多 3 次）。
         線上實測：讓 AI 一次出題目和圖的資料，AI 看不到畫出來的圖，題目說「甲地位於山谷」，圖上甲地只是普通山坡"""
         kind = self.prompt.chart
+        if kind == "sci":   # 自然科看圖題：程式隨機出圖（構造標甲乙丙丁、視野、酵素曲線），不叫 AI
+            pool = getattr(self, "_sci_pool", None) or []
+            if pool:
+                key = pool[self._sci_next % len(pool)]
+                self._sci_next += 1
+                data = sci_figures.make(key)
+                drawn = charts.render("sci", data) if data else None
+                if drawn:
+                    slot.update(chart=data, facts=drawn["facts"], sci_rule=sci_figures.ask_rule(data))
+            return
         part = str(slot.get("focus") or "").split("：")[-1]
         if kind in ("contour", "climate"):
             # 等高線圖、氣候圖整張由程式出（地點、測站都照子題擺好），不叫 AI：AI 擺不好地點，還花額度
@@ -708,7 +721,10 @@ class ExamService:
             if not given:
                 continue
             opts = node.get("options") or []
-            prog = charts.check_answer(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts, given) if drawn else None
+            chart_data = node.get("chart")
+            if self.prompt.chart == "sci" and isinstance(chart_data, dict):   # 看圖題：AI 填的「答案指的構造」給程式對答案
+                chart_data = {**chart_data, "_ask": str(node.get("ask_part") or "")}
+            prog = charts.check_answer(self.prompt.chart, chart_data, node.get("stem") or "", opts, given) if drawn else None
             told = (charts.tells_chart(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts)
                     or charts.uses_chart(self.prompt.chart, node.get("chart"), node.get("stem") or "", opts,
                                          given if q_type == "single" else None) if drawn else None) \
@@ -757,7 +773,9 @@ class ExamService:
             self._leak_second_opinion(req, q_type, solve_items + judge_items, context, out)
         if "國文" in subject and q_type == "single" and solve_items:
             self._zh_review(req, solve_items, context, out)
-        if self.prompt.focus and (solve_items or judge_items):
+        # 自然科的整份考卷也要查：一題的題目或選項寫出另一題的答案（例如選擇題選項寫「高溫使酵素失去活性」，
+        # 題組又問溫度過高時酵素會怎樣），一題一題驗算看不出來。和針對弱點出題同一個檢查，每批多叫一次 Gemini
+        if (self.prompt.focus or is_science(subject)) and (solve_items or judge_items):
             self._overlap_check(req, q_type, solve_items + judge_items, context, out)
         for i, why in program_bad.items():   # 程式算的比 AI 準：換一題（不是標「請確認答案」）
             out[i] = why
@@ -780,6 +798,14 @@ class ExamService:
                     "作答需要的數據或情境沒寫在題目裡（只寫在解析不算）、要看圖或表才能作答但題目沒有附、"
                     "題幹自己就把答案說出來了（換句話說也算，例如題幹寫「冬季吹東北季風」又問冬季吹什麼風）），"
                     "沒有問題就寫空字串。只挑真正的錯誤，不要挑寫作風格或難易度。")
+
+    # 【System 2】自然科另外審科學內容（不多叫 AI，和審題同一次）。線上實測 12/17：實驗題組正確選項寫「澱粉酶把澱粉分解成葡萄糖」、
+    # 「過高或過低的溫度都會使酵素失去活性」，驗算都說通過；只問「答案對不對」時，驗算的 AI 會順著出題者的說法選同一個選項
+    _SCI_RULE = ("這是自然科：審題時也要檢查科學內容，正確選項和解析的科學事實、名詞要和國中課本一致"
+                 "（例如唾液澱粉酶把澱粉分解成麥芽糖、不是葡萄糖；低溫使酵素活性降低、高溫才使酵素失去活性），"
+                 "結論不可以超過數據和課本能支持的範圍（把「降低」說成「失去」、把「有些」說成「全部」都算錯），"
+                 "實驗題的設計要合理（有對照組、只改變一個變因、步驟順序正確），題材的數據要前後一致。"
+                 "這些有錯就寫在 issue；就算答案選得出來，正確選項的科學內容寫錯也要寫。")
 
     # 英文：要讀過課文才答得出來的題目（考課文情節、把課文句子挖空），驗算的 AI 也要挑出來
     _EN_LESSON_CHECK = ("英文題目另外檢查：學生沒讀過課本課文，只看題目本身也要能作答且只有一個答案；"
@@ -1037,7 +1063,8 @@ class ExamService:
         def saved_line(k, e):
             opts = "\n" + "\n".join(map(str, e.options_data)) if e.options_data else ""
             return f"已存第 {k} 題：{e.stem_text[:300]}{opts}\n答案：{self._answer_value(e)[:80]}"
-        system = (f"你是台灣{req.grade or ''}{req.subject or ''}的資深命題老師，負責檢查一份針對「{self.prompt.focus}」的練習卷。"
+        paper = f"一份針對「{self.prompt.focus}」的練習卷" if self.prompt.focus else f"一份{req.topic or ''}的段考卷"
+        system = (f"你是台灣{req.grade or ''}{req.subject or ''}的資深命題老師，負責檢查{paper}。"
                   + self._OVERLAP_RULE
                   + ("\n同一個題組的小題本來就共用題材，不算情境重複；但還是不可以考同一件事、或一題寫出另一題的答案。" if context else ""))
         shown = [(i, stem, opts, self._shown_answer(q_type, opts, given)) for i, stem, opts, given in items]
@@ -1317,6 +1344,7 @@ class ExamService:
         system = (f"你是台灣{req.grade or ''}{subject}的老師，負責驗算和審查考卷。請只根據題目本身，獨立、仔細地解出每一題，"
                   f"先在 work 寫出簡短的過程，再在 answer {how}。題目沒有附答案，不要猜出題者的意思。" + self._REVIEW_RULE
                   + (self._NONE_RULE if none_ok else "")
+                  + (self._SCI_RULE if is_science(subject) else "")
                   + (self._TWO_RULE if two else "") + (self._LEAK_RULE if leak else "") + self._focus_rule()
                   + self._subject_check(req, context))
         user = ((f"【題組共用題材】\n{context}\n\n" if context else "")
@@ -1358,7 +1386,7 @@ class ExamService:
                   "請判斷：(1) 出題者的答案是否正確——這類題目的正確答案可能不只一種寫法，只要是可以接受的正確答案就算對，"
                   "不要因為和你想的寫法不同就判錯；(2) 題目本身有沒有問題。"
                   "答案錯誤或題目有問題時 ok 填 false，並在 issue 寫出原因；兩者都沒問題 ok 填 true、issue 寫空字串。"
-                  + self._REVIEW_RULE + (self._LEAK_RULE if leak else "") + self._focus_rule()
+                  + self._REVIEW_RULE + (self._SCI_RULE if is_science(subject) else "") + (self._LEAK_RULE if leak else "") + self._focus_rule()
                   + self._subject_check(req, context))
         user = ((f"【題組共用題材】\n{context}\n\n" if context else "")
                 + f"請審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n"
@@ -1740,6 +1768,12 @@ class ExamService:
         self.prompt.chart = concept_parts.chart_kind(self.prompt.focus)   # 氣候圖、等高線：AI 出資料、程式畫圖
         self._results_ref = results   # 這次已經存的題目（針對弱點出題時，新題目要和它們比有沒有重複、互相洩題）
         self._earlier = self._earlier_on_focus(req, db) if self.prompt.focus else []
+        # 自然科看圖題（程式出資料、畫圖、算答案）：這個單元可以出哪幾種（顯微鏡視野、酵素活性曲線），
+        # 選擇題大題裡每 4 題約 1 題。構造圖用課本原圖（讀圖出題，self.prompt.figures），不在這裡
+        self._sci_pool = (sci_figures.for_topic(req.topic or "")
+                          if is_science(req.subject) and not self.prompt.focus else [])
+        random.shuffle(self._sci_pool)
+        self._sci_next = 0
         self._plan_syllabus(req)
         self._plan_zh(req)
         self.prompt.style_examples = [e for e in (req.styleExamples or []) if e and e.strip()][:8]
@@ -2074,6 +2108,11 @@ class ExamService:
                                   if gr else [None] * size)
                         group_id = str(uuid.uuid4())
                         group_skip, first = len(skipped), idx + 1
+                        # 自然科：題材的數據表由程式畫成圖（不叫 AI），附在這組第一個存進題庫的小題（考卷上印在題材後面）
+                        fig = [charts.science_chart(gr[0]) if (gr and is_science(req.subject)) else None]
+
+                        def with_fig(extra):
+                            return {**extra, "figure": fig[0]} if fig[0] else extra
                         for i in range(size):
                             idx += 1
                             q = gr[1][i] if gr and i < len(gr[1]) else None
@@ -2084,10 +2123,11 @@ class ExamService:
                                                 "reason": self._group_fail or "AI 沒有產生這一題，沒有存"})
                                 callback(idx, total)
                                 continue
-                            save(q, q_type, sec.points, {**base, **group_syl, "group_id": group_id, "group_label": label,
-                                                         **cloze(i + 1), "group_index": g + 1, "group_order": i + 1,
-                                                         "group_size": size, "group_context": gr[0]},
-                                 context=gr[0], wrong=checks[i] if i < len(checks) else None, leak_check=leak_check)
+                            if save(q, q_type, sec.points, with_fig({**base, **group_syl, "group_id": group_id, "group_label": label,
+                                                                     **cloze(i + 1), "group_index": g + 1, "group_order": i + 1,
+                                                                     "group_size": size, "group_context": gr[0]}),
+                                    context=gr[0], wrong=checks[i] if i < len(checks) else None, leak_check=leak_check):
+                                fig[0] = None
                             callback(idx, total)
                         # 【補題】這組有小題被擋下來或答案沒把握：用同一段題材再出，接手那一題的題號
                         targets = sorted(list(skipped[group_skip:]) + [{"order": o, "stem": doubt[o][0].stem_text, "doubt": True}
@@ -2112,20 +2152,51 @@ class ExamService:
                                 if self._is_mock(again):
                                     break
                                 if save(again, q_type, sec.points,
-                                        {**base, **group_syl, "group_id": group_id, "group_label": label, **cloze(pos),
-                                         "group_index": g + 1,
-                                         "group_order": pos, "group_size": size, "group_context": gr[0]},
+                                        with_fig({**base, **group_syl, "group_id": group_id, "group_label": label, **cloze(pos),
+                                                  "group_index": g + 1,
+                                                  "group_order": pos, "group_size": size, "group_context": gr[0]}),
                                         context=gr[0], wrong=self._verify(req, q_type, [again], gr[0], leak_check=leak_check)[0],
                                         order=sk["order"], quiet=True, leak_check=leak_check):
                                     doubt.pop(sk["order"]) if sk.get("doubt") else skipped.remove(sk)
                                     callback(min(len(results), total), total)
                                     filled = True
+                                    fig[0] = None
                                     break
                             if not filled:
                                 keep_doubt(sk["order"]) if sk.get("doubt") else give_up(sk)
                 else:
                     sec_start, skip_start, first = len(results), len(skipped), idx + 1
                     remaining, batch_start = sec.count, 1
+                    # 【自然科看圖題】選擇題大題先出幾題附程式畫的圖（顯微鏡視野、酵素活性曲線，每 4 題約 1 題）。
+                    # 圖和答案都是程式出的：題目的答案程式會依圖再對一次（_verify 的 check_answer），不只靠 AI 驗算
+                    n_fig = (min(len(self._sci_pool), max(1, sec.count // 4), MAX_QUESTIONS - idx)
+                             if (getattr(self, "_sci_pool", None) and q_type == "single" and sec.count >= 2
+                                 and (sec.subType or "single") == "single") else 0)
+                    if n_fig > 0:
+                        stop_if_exhausted()
+                        self.prompt.chart = "sci"
+                        figs, self.prompt.figures = self.prompt.figures, []   # 這幾題用程式畫的圖，不用課本的圖
+                        try:
+                            self._assign(list(range(idx + 1, idx + n_fig + 1)))
+                            batch = self._batch_with_retry(req, q_type, batch_start, n_fig, idx + 1, sec.subType,
+                                                           [r.stem_text for r in results if r.stem_text])
+                            self.prompt.assigned = []
+                            checks = verify_batch(batch, q_type, sec.points, list(range(idx + 1, idx + 1 + len(batch))))
+                            for q, wrong in zip(batch, checks):
+                                idx += 1
+                                if self._is_mock(q):
+                                    skipped.append({"order": idx, "stem": f"{sec_title}第 {idx} 題（看圖題）",
+                                                    "reason": "AI 沒有產生這一題，沒有存"})
+                                    callback(idx, total)
+                                    continue
+                                save(q, q_type, sec.points, {**base, **self._syl_extra(q, idx)}, sub_type=sec.subType, wrong=wrong)
+                                callback(idx, total)
+                        finally:
+                            self.prompt.chart = ""
+                            self.prompt.assigned = []
+                            self.prompt.figures = figs
+                        remaining -= n_fig
+                        batch_start += n_fig
                     while remaining > 0 and idx < MAX_QUESTIONS:
                         stop_if_exhausted()
                         n = min(remaining, self.ai.batch_size, MAX_QUESTIONS - idx)

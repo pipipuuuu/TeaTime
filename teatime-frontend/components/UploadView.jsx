@@ -143,6 +143,7 @@ function SourcePreview({ src }) {
         let alive = true, url = null;
         (src.kind === 'file'
             ? Promise.resolve({ blob: src.file, mimeType: src.file.type, filename: src.file.name })
+            : src.kind === 'unit' ? MaterialService.getCurriculumFile(src.id)
             : MaterialService.getMaterialFile(src.id, src.meta))
             .then(f => {
                 if (!alive) return;
@@ -212,7 +213,10 @@ export default function UploadView({ setCurrentView }) {
         if (!src) return null;
         let blob, mime, name;
         if (src.kind === 'file') { blob = src.file; mime = src.file.type; name = src.file.name; }
-        else {
+        else if (src.kind === 'unit') {   // 課本單元：讀課本原檔裡的圖（自然科）
+            const f = await MaterialService.getCurriculumFile(src.id);
+            blob = f.blob; mime = f.mimeType; name = f.filename;
+        } else {
             const f = await MaterialService.getMaterialFile(src.id, src.meta);
             if (!f) throw new Error('這份教材沒有原始檔，沒辦法讀圖');
             blob = f.blob; mime = f.mimeType; name = f.filename;
@@ -555,7 +559,11 @@ export default function UploadView({ setCurrentView }) {
         setUnitChars(0);
         setSelectedMaterial(null);
         setScanResult('');
-        setFigSource(null);
+        // 自然科：看圖題用課本原檔裡的圖（顯微鏡、細胞、消化系統…都是課本的圖，不是程式畫的示意圖）。
+        // 選好幾個單元時讀第一個單元的課本
+        const sciFig = subject === '自然科學' && head.unit_id;
+        setFigSource(sciFig ? { kind: 'unit', id: head.unit_id, label: head.label } : null);
+        if (sciFig) setFigOn(true);
         setError('');
         setFormData(prev => ({ ...prev, subject, grade: head.grade, materialRange: '',
                                topic: picked.map(u => u.label).join('、') }));
@@ -638,7 +646,7 @@ export default function UploadView({ setCurrentView }) {
 
             // 讀圖出題第一步：AI 看教材裡的圖，寫成文字說明（看不了就照一般方式出題，不擋）
             setFigNote('');
-            if (figOn && !unitMode && figSrcRef.current) {
+            if (figOn && figSrcRef.current && (!unitMode || figSrcRef.current.kind === 'unit')) {
                 setProgress({ current: 0, total: totalCount, message: '正在找教材裡的圖…' });
                 try {
                     const { figs, note } = await readFigures(signal, formData.materialRange.trim());
@@ -1184,7 +1192,7 @@ export default function UploadView({ setCurrentView }) {
                     <AiFirstPicker />
 
                     {/* 讀圖出題：教材是 PDF／圖片才有 */}
-                    {figAvail && !unitMode && (
+                    {figAvail && (!unitMode || figSrc?.kind === 'unit') && (
                         <div className="border border-[#D9D6CC] rounded-lg px-3 py-2.5 bg-[#FAF9F6]">
                             <label className="flex items-center gap-2 cursor-pointer select-none">
                                 <input type="checkbox" checked={figOn} onChange={e => setFigOn(e.target.checked)} />
@@ -1193,7 +1201,9 @@ export default function UploadView({ setCurrentView }) {
                             </label>
                             {figOn && (
                                 <p className="mt-1.5 pl-6 text-xs font-sans text-[#8A8790] leading-relaxed">
-                                    AI 會自己找教材裡有圖的頁（有填教材範圍就只找那一段），同一份教材看過一次就記住了。
+                                    {figSrc?.kind === 'unit'
+                                        ? `AI 會看「${figSrc.label || '課本'}」課本裡有圖的頁，題目附的是課本原圖；同一份課本看過一次就記住了。`
+                                        : 'AI 會自己找教材裡有圖的頁（有填教材範圍就只找那一段），同一份教材看過一次就記住了。'}
                                 </p>
                             )}
                         </div>

@@ -13,6 +13,26 @@ from services.parts_service import lesson_names
 
 CONTEXT_LIMIT = 8000  # 給 AI 的教材上限（字）；exam_service 會先依「出題範圍」或濃縮縮到這以內
 
+# 自然科的科目名稱（數學不算）：出題和驗算都多一段「科學內容要正確」的規則
+SCIENCE_WORDS = ("自然", "理化", "物理", "化學", "生物", "地科", "地球科學")
+
+
+def is_science(subject: Optional[str]) -> bool:
+    return any(w in (subject or "") for w in SCIENCE_WORDS)
+
+
+# 【System 2】自然科的題目科學內容要正確（線上實測 12/17 第2章養分的實驗題組，驗算都說通過，卻有兩個錯：
+# 正確選項寫唾液澱粉酶把澱粉分解成「葡萄糖」（課本是麥芽糖）；「過高或過低的溫度都會使酵素失去活性」（低溫只是活性降低）
+SCIENCE_RULE = ("【自然科：科學內容要正確】題目、選項、解析的科學事實和名詞都要和國中課本一致，不可以超出課本或寫錯"
+                "（例如唾液中的澱粉酶把澱粉分解成麥芽糖，不是葡萄糖；低溫只會讓酵素活性降低、回到適溫還能恢復，高溫才會讓酵素失去活性）。"
+                "結論要嚴謹：正確選項只能寫數據和課本真的支持的內容，不要把「降低」說成「失去」、把「有些」說成「全部」、"
+                "把一次實驗的結果說成普遍的定律。錯誤選項要錯在科學觀念上（學生常見的迷思），不要錯在用字遊戲。\n"
+                "【自然科：照段考老師的想法出題】先想清楚每一題要考學生會不會什麼，再決定怎麼問："
+                "考課本強調的核心觀念（構造和功能、因果關係、比較異同、實驗的變因和結論），也考把觀念用在生活情境和新的實驗上；"
+                "不要考課本角落的冷門細節或背數字。問法要多變化：直接問「哪一個」「會發生什麼」「為什麼」「哪一組」，"
+                "「下列敘述何者正確」最多三題出一題——四個敘述的選項很容易把別題的答案寫出來。"
+                "每一題只考一個重點，同一份考卷的題目不要考同一件事，一題的題目或選項也不可以寫出另一題的答案。\n")
+
 
 GROUP_MARK, ITEM_MARK = "【題組題材】", "【小題】"   # 命題範例是題組的小題時，題材和小題用這兩個標記隔開
 
@@ -152,6 +172,7 @@ class PromptService:
         return (self._intro(subject, grade)
                 + "題組由一段共用題材（context）與數個小題（questions）組成，所有小題都必須依據題材作答，彼此考點不重複。\n"
                 + "context 是情境、實驗、資料或短文的描述，本身不是題目：不要在 context 裡發問，也不要照抄命題範例的情境和數字。\n"
+                + (SCIENCE_RULE if is_science(subject) else "")
                 + self.answerable_rule()
                 + "只輸出符合指定 JSON 格式的內容，不要附加任何說明文字。"
                 + figure_rule(self.figures))
@@ -349,7 +370,8 @@ class PromptService:
     def build_system_prompt(self, subject: str, grade: str, q_type: str = "single") -> str:
         intro = self._intro(subject, grade)
         rules = self.TYPE_RULES.get(q_type, self.TYPE_RULES["single"])
-        return (intro + rules + "\n" + self.answerable_rule() + "只輸出符合指定 JSON 格式的「題目內容」，不要輸出格式定義（schema）本身，也不要附加任何說明文字。"
+        return (intro + rules + "\n" + (SCIENCE_RULE if is_science(subject) else "") + self.answerable_rule()
+                + "只輸出符合指定 JSON 格式的「題目內容」，不要輸出格式定義（schema）本身，也不要附加任何說明文字。"
                 + figure_rule(self.figures))
 
     def build_user_prompt(
@@ -471,6 +493,9 @@ class PromptService:
             out = {**out, "properties": {**out["properties"], "figure": FIGURE_SCHEMA}}
         if self.syllabus_on:   # 課綱考點：這題考的代碼
             out = {**out, "properties": {**out["properties"], "syllabus": {"type": "string"}}}
+        if self.chart == "sci":   # 自然科看圖題：正確答案指的構造（程式依圖對答案用）
+            out = {**out, "properties": {**out["properties"], "ask_part": {"type": "string"}},
+                   "required": [*out["required"], "ask_part"]}
         return out
 
     def get_batch_schema(self, q_type: str) -> Dict[str, Any]:

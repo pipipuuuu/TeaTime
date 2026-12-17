@@ -183,6 +183,33 @@ def get_material_file(material_id: UUID, db: Session = Depends(get_db), teacher:
     return Response(data, media_type=VIEW_EXTS[Path(name).suffix.lower()], headers={"Cache-Control": "no-cache"})
 
 
+# 【讀圖出題】課本單元的原始 PDF（出版社公開雲端）：智能出題選課本單元時，前端要畫出課本頁面、請 AI 看課本裡的圖，
+# 考卷附的是課本原圖（裁下來）。瀏覽器不能直接下載 Google 雲端的檔案（跨網域），由後端下載後轉給前端；
+# 下載過的存在檔案儲存（Supabase），下次不用再下載
+@router.get("/curriculum/{unit_id}/file")
+def get_curriculum_file(unit_id: str, teacher: str = Depends(current_teacher)):
+    from curriculum import store as curriculum
+    from curriculum.drive import DriveError, download
+    unit = curriculum.find_unit(unit_id)
+    if not unit or not (unit.get("textbook") or {}).get("id"):
+        raise HTTPException(status_code=404, detail="找不到這個課本單元的原始檔")
+    drive_id = unit["textbook"]["id"]
+    name = f"curriculum/{re.sub(r'[^A-Za-z0-9_-]', '', drive_id)}.pdf"
+    data = file_store.load(name)
+    if data is None:
+        try:
+            data = download(drive_id)
+        except DriveError as e:
+            raise HTTPException(status_code=502, detail=f"課本原檔下載失敗（{e}），請稍後再試；這次會照一般方式出題")
+        if not data.startswith(b"%PDF"):
+            raise HTTPException(status_code=404, detail="這個課本單元的原始檔不是 PDF，沒辦法讀圖")
+        try:
+            file_store.save(name, data, "application/pdf")
+        except Exception as e:   # 存不了就算了，這次照樣回傳
+            logger.warning("課本原檔存不起來：%s", e)
+    return Response(data, media_type="application/pdf", headers={"Cache-Control": "private, max-age=86400"})
+
+
 class DriveMaterialReq(BaseModel):
     fileId: str
     name: str

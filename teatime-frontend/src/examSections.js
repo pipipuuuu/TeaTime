@@ -42,7 +42,7 @@ export const SUBJECT_SECTIONS = {
     '自然科學': [
         R('sci_single', 'single', 'single', '選擇題',         '四選一，唯一正解',       { count: 10, points: 3, groupType: 'sci_experiment_group' }),
         R('sci_group',  'single', 'single', '實驗／數據題組', '實驗或數據表＋數題選擇', { mode: 'group', count: 3, sizes: [3, 3], points: 3, groupType: 'sci_experiment_group' }),
-        R('sci_short',  'short',  'short',  '非選擇題',       '文字說明作答',           { count: 0, points: 4, groupType: 'sci_experiment_group' }),
+        R('sci_short',  'short',  'short',  '非選擇題',       '文字說明作答',           { count: 2, points: 4, groupType: 'sci_experiment_group' }),   // 段考通常有幾題要寫文字說明
     ],
     '社會': [
         R('soc_single', 'single', 'single', '單選題', '四選一，唯一正解',                 { count: 15, groupType: 'soc_source_group' }),
