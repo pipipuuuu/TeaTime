@@ -26,6 +26,7 @@ from services.validation_service import (ValidationPipelineService, ValidationRe
                                          missing_context, needs_figure, similar_stem)
 from services.prompt_catalog import READING_GROUPS
 from services.range_service import select_range
+from services.parts_service import select_parts
 from services.scan_service import ScanService
 from services.prompt_service import CONTEXT_LIMIT, example_parts, example_stem
 
@@ -301,12 +302,25 @@ class ExamService:
         doc = req.documentContext or ""
         if not doc.strip():
             return req
-        if req.materialRange and req.materialRange.strip():
+        ranged = bool(req.materialRange and req.materialRange.strip())
+        if ranged:
             r = select_range(doc, req.materialRange)
             if not r.text:
                 raise ValueError(f"教材裡找不到「{'、'.join(r.missing) or req.materialRange}」，請確認課次或課名")
-            ctx = r.text if len(r.text) <= CONTEXT_LIMIT else self.scan._smart_extract(r.text, CONTEXT_LIMIT)
-            logger.info("出題範圍：%s → %d 字（找不到：%s）", r.found, len(ctx), r.missing)
+            logger.info("出題範圍：%s → %d 字（找不到：%s）", r.found, len(r.text), r.missing)
+            doc = r.text
+        # 英文課本只用老師勾的段落（課文／單字／文法，不要課本習題）；分不出段落就照原本整份用，並記下來
+        if req.materialParts is not None:
+            if not req.materialParts:
+                raise ValueError("「出題用的內容」至少要勾一項（課文、單字、文法、習題）")
+            p = select_parts(doc, req.materialParts)
+            if p.ok and p.text.strip():
+                logger.info("只用 %s 出題：%d → %d 字", "、".join(req.materialParts), len(doc), len(p.text))
+                doc, ranged = p.text, True
+            else:
+                logger.warning("這份教材分不出課文／單字／文法／習題，整份交給 AI（%d 字）", len(doc))
+        if ranged:
+            ctx = doc if len(doc) <= CONTEXT_LIMIT else self.scan._smart_extract(doc, CONTEXT_LIMIT)
         else:
             ctx = self.scan._smart_extract(doc, req.contextLimit) if req.contextLimit else self.scan._smart_extract(doc)
         return req.model_copy(update={"documentContext": ctx})

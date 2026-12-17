@@ -168,12 +168,12 @@ export const ExamService = {
         return res.text();
     },
 
-    // 出題範圍：即時檢查找到哪幾課（不呼叫 AI）
-    previewRange: async (text, range) => {
+    // 出題範圍：即時檢查找到哪幾課；parts（英文課本只用課文／單字／文法…）有給時也回傳每段幾字（不呼叫 AI）
+    previewRange: async (text, range, parts) => {
         const res = await fetch(`${API_BASE_URL}/documents/range-preview`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text, range }),
+            body: JSON.stringify({ text, range, ...(parts ? { parts } : {}) }),
         });
         await handleResponse(res);
         return res.json();

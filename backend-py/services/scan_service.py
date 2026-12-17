@@ -37,7 +37,57 @@ class ScanService:
         # detect_vertical：國文課本是直排，沒開的話每個字會變成一行、欄位順序也會亂掉（「子曰：學而時習之」被拆散）
         extract_text_to_fp(BytesIO(data), buf, laparams=LAParams(detect_vertical=True), output_type="text", codec="utf-8")
         text = buf.getvalue().decode("utf-8", errors="replace")
+        if self._mostly_english(text):
+            # 英文課本：照頁面上下位置一列一列讀，文法表格才不會散掉（預設讀法會把「I／am／a student」拆到不同地方，
+            # 連「Say and Write」習題都排到文法表格中間）。中文課本有直排，維持原本的讀法。
+            try:
+                text = self._extract_pdf_rows(data)
+            except Exception:
+                logger.exception("英文 PDF 照位置讀失敗，改用一般讀法")
         return self._clean(text, pdf=True)
+
+    @staticmethod
+    def _mostly_english(text: str) -> bool:
+        """英文字母比中文字多很多：英文課本（中文只有單字解釋）。數學的 x、y 不會到這個比例。"""
+        latin = len(re.findall(r"[A-Za-z]", text))
+        cjk = len(re.findall(r"[\u4e00-\u9fff]", text))
+        return latin > 500 and latin > 3 * cjk
+
+    def _extract_pdf_rows(self, data: bytes) -> str:
+        """每一頁的文字行照「由上到下、同一列由左到右」排好，同一列的接成一行（表格的一列就是一行）。
+        粗體字被畫兩次讀成「amam」「YouYou」的還原；同一列重複出現的字只留一個。"""
+        from pdfminer.high_level import extract_pages
+        from pdfminer.layout import LAParams, LTTextLine
+        from services.parts_service import dedouble_words
+        pages = []
+        for page in extract_pages(BytesIO(data), laparams=LAParams()):
+            items = []
+
+            def walk(o):
+                if isinstance(o, LTTextLine):
+                    t = o.get_text().strip()
+                    if t:
+                        items.append((o.y1, o.x0, dedouble_words(t)))
+                elif hasattr(o, "__iter__"):
+                    for c in o:
+                        walk(c)
+            walk(page)
+            items.sort(key=lambda r: (-r[0], r[1]))
+            rows = []
+            for y, x, t in items:
+                if rows and abs(rows[-1][0] - y) <= 5:   # 高度差 5 點以內算同一列
+                    rows[-1][1].append((x, t))
+                else:
+                    rows.append([y, [(x, t)]])
+            lines = []
+            for _, cells in rows:
+                seen = []
+                for _, t in sorted(cells):
+                    if t not in seen:
+                        seen.append(t)
+                lines.append("  ".join(seen))
+            pages.append("\n\n".join(lines))
+        return "\n\n".join(pages)
 
     def _extract_docx(self, data: bytes) -> str:
         from docx import Document

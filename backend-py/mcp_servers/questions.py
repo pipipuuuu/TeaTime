@@ -573,6 +573,7 @@ def example_prompt_text(q: dict) -> str:
 @guard.tool(mcp, roles=TEACHER, read_only=False, idempotent=False)
 async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids: Optional[List[str]] = None,
                         document_context: Optional[str] = None, material_range: str = "",
+                        material_parts: Optional[List[str]] = None,
                         subject: Optional[str] = None, grade: Optional[str] = None, topic: Optional[str] = None,
                         bloom_target: Optional[str] = None, use_examples: bool = True,
                         ai_first: Optional[str] = None, figures: Optional[List[FigureRef]] = None,
@@ -581,6 +582,8 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
     """依試卷結構（sections：每個大題的題型、題數或題組）出一整份考卷，存進題庫。
     教材來源三選一：unit_ids（課本單元，從 library 的 list_curriculum 拿，可以選好幾課）、
     document_context（老師上傳或貼上的教材文字，可再用 material_range 指定範圍）、都不給（只依科目和主題出題）。
+    material_parts：英文課本只用哪幾段出題（課文、單字、文法、習題，例如 ["課文","單字","文法"] 不要課本習題）；
+    程式照課本的英文小標題切，分不出段落就整份用。
     use_examples 為 true 時，會拿同一單元的出版社試卷題目當命題範例（只學風格；照抄的題目會被擋下重出）。
     ai_first：先用哪個 AI（gemini／cloudflare；不填或 auto 照後端設定），另一個當備用。
     出題要幾分鐘：有帶 _meta.progressToken 會用 progress notification 回報第幾題。
@@ -614,6 +617,7 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
             subject=subj, grade=grade or first.get("grade") or "",
             topic=topic or focus or "、".join(u["label"] for u in units) or subj, focusConcept=focus,
             questionCount=total, documentContext=context_text or None, materialRange=material_range or None,
+            materialParts=None if unit_ids else material_parts,
             bloomTarget=bloom_target or None, sections=sections, styleExamples=examples or None,
             contextLimit=CONTEXT_LIMIT if units else None, aiFirst=ai_first,
             figures=(figures or [])[:15] or None, syllabusPlan=(syllabus_plan or [])[:12] or None)
@@ -722,7 +726,8 @@ MAX_READ_PAGES = 12
 @guard.tool(mcp, roles=TEACHER, read_only=True, idempotent=True)
 async def plan_exam(total: int, ctx: Context, subject: Optional[str] = None, grade: Optional[str] = None,
                     topic: Optional[str] = None, unit_ids: Optional[List[str]] = None,
-                    document_context: Optional[str] = None, material_range: str = "") -> dict:
+                    document_context: Optional[str] = None, material_range: str = "",
+                    material_parts: Optional[List[str]] = None) -> dict:
     """出題前「對考點」：教材對到哪幾條 108 課綱學習內容（國中五科，只能從官方清單挑），每條寫出教材裡的具體重點，
     並估計這份教材最多能出幾題不重複的題目（老師要的題數太多時，畫面先提醒）。
     回傳 points（[{code, text, focus}]，出題時傳給 generate_exam 的 syllabus_plan）、max_questions、supported（這科有沒有課綱清單）。"""
@@ -738,7 +743,8 @@ async def plan_exam(total: int, ctx: Context, subject: Optional[str] = None, gra
         if not syl.entries(subj, grade):
             return {"supported": False, "points": [], "max_questions": None}
         req = ExamGenerateReq(subject=subj, grade=grade, topic=topic, documentContext=context_text or None,
-                              materialRange=material_range or None, contextLimit=CONTEXT_LIMIT if units else None)
+                              materialRange=material_range or None, materialParts=None if units else material_parts,
+                              contextLimit=CONTEXT_LIMIT if units else None)
         try:
             req = await anyio.to_thread.run_sync(ExamService()._prepare_context, req)
         except ValueError as e:

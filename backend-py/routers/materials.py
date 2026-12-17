@@ -145,6 +145,9 @@ def _rescan_if_old(m: MaterialEntity, db: Session):
     打開教材時如果看起來是舊版讀的，而且原始 PDF 還在，就用新版重讀一次存回去，老師不用重新上傳。"""
     content = m.content or ""
     looks_old = ".indd" in content or len(re.findall(r"[\u4e00-\u9fff] [\u4e00-\u9fff] [\u4e00-\u9fff]", content)) > 20
+    # 英文課本舊版讀法：粗體字讀成「amam isis YouYou」、文法表格散掉；新版照位置一列一列讀
+    looks_old = looks_old or (_scan._mostly_english(content)
+                              and len(re.findall(r"\b([A-Za-z]{2,6})\1\b", content)) >= 3)
     name = _original(m)
     if not looks_old or not name or not name.endswith(".pdf"):
         return
