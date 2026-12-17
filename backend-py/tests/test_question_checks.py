@@ -1502,6 +1502,28 @@ class SocialStudiesBank(unittest.TestCase):
         self.assertIn("人性尊嚴", seen["user"])
         self.assertLess(len(seen["user"]), 5000 + 12000)   # 還是有上限（取樣），不是整份送
 
+    def test_syllabus_plan_spreads_points_over_lessons(self):
+        """12/18 線上第二次：教材平均取樣以後，6 個考點還是全挑歷史（提示詞要「依教材順序」、名額只有 6 個）。
+        選好幾課時提示詞要寫每一課都要分到；社會科的考點依歷／地／公輪流排，題數少也每科都考到"""
+        from services import syllabus_service as syl
+        from services.ai_service import AIService
+        from unittest import mock
+        self.assertEqual(syl._lessons("歷史 第4課 清帝國時期的行政治理、公民 第1課 人性尊嚴與人權保障"),
+                         ["歷史 第4課 清帝國時期的行政治理", "公民 第1課 人性尊嚴與人權保障"])
+        self.assertEqual(syl._lessons("等差數列"), [])
+        seen = {}
+        def fake(self, system, user, *a, **k):
+            seen["system"] = system
+            return None
+        with mock.patch.object(AIService, "_complete", fake):
+            syl.plan("社會", "國一", "歷史 第4課 清帝國時期的行政治理、公民 第1課 人性尊嚴與人權保障", "清帝國" * 100, 6)
+        self.assertIn("每一課至少 3 個", seen["system"])
+        pts = [{"code": c, "focus": f} for c, f in (("歷Ca-Ⅳ-1", "h1"), ("歷Ca-Ⅳ-1", "h2"), ("歷Ca-Ⅳ-2", "h3"),
+                                                     ("公Aa-Ⅳ-1", "c1"), ("公Aa-Ⅳ-2", "c2"))]
+        self.assertEqual([p["focus"] for p in syl._interleave(pts)], ["h1", "c1", "h2", "c2", "h3"])
+        sci = [{"code": "Ba-Ⅳ-2", "focus": "a"}, {"code": "Bb-Ⅳ-1", "focus": "b"}]
+        self.assertEqual(syl._interleave(sci), sci)
+
     def test_explanation_saying_another_option_is_also_right_is_an_error(self):
         r = check_question("十七世紀在臺灣建立據點的歐洲國家是哪一個？", ["A. 荷蘭", "B. 西班牙", "C. 英國", "D. 法國"], "A",
                            "荷蘭在臺灣南部建立據點，西班牙在北部建立據點也正確。")

@@ -121,9 +121,14 @@ def plan(subject: str, grade: str, topic: str, text: str, total: int) -> Tuple[L
     material = _spread(text, 5000) or f"（沒有提供教材，主題是「{topic}」）"
     user = (f"年級：{grade}　主題：{topic}　這次要出 {total} 題\n\n【教材】\n{material}\n\n"
             f"【課綱學習內容清單】\n{listing}")
+    n_points = min(MAX_POINTS, max(1, total))
+    system = PLAN_SYSTEM.format(subject=subject_key(subject), max_points=n_points)
+    lessons = _lessons(topic)
+    if len(lessons) > 1:   # 12/18 線上：選歷史第4課＋公民第1課，6 個重點全是歷史（教材前面、字比較多）
+        system += (f"\n這次教材有 {len(lessons)} 課：{'、'.join(lessons)}。重點要平均分給每一課，"
+                   f"每一課至少 {max(1, n_points // len(lessons))} 個，不可以全部挑同一課。")
     ai = AIService()
-    raw = ai._complete(PLAN_SYSTEM.format(subject=subject_key(subject), max_points=min(MAX_POINTS, max(1, total))),
-                       user, PLAN_SCHEMA, max_tokens=2048, temperature=0.2, timeout=90, prefer="gemini")
+    raw = ai._complete(system, user, PLAN_SCHEMA, max_tokens=2048, temperature=0.2, timeout=90, prefer="gemini")
     try:
         data = json.loads(AIService._pick_json(raw or ""))
     except Exception:
@@ -145,7 +150,31 @@ def plan(subject: str, grade: str, topic: str, text: str, total: int) -> Tuple[L
         est = None
     if points:
         est = max(est or 0, len(points) * 2)   # 每個考點至少換兩種問法
-    return points[:MAX_POINTS], est, None
+    return _interleave(points)[:MAX_POINTS], est, None
+
+
+_LESSON = re.compile(r"(?:(?:歷史|地理|公民)\s*)?第\s*[0-9０-９一二三四五六七八九十]+\s*[課章]")
+
+
+def _lessons(topic: str) -> List[str]:
+    """主題裡列了哪幾課（課本單元出題時主題是「歷史 第4課 清帝國時期的行政治理、公民 第1課 人性尊嚴與人權保障」）"""
+    parts = [p.strip() for p in re.split(r"[、，,；;]", topic or "") if p.strip()]
+    return [p for p in parts if _LESSON.search(p)]
+
+
+def _interleave(points: List[dict]) -> List[dict]:
+    """社會科的考點依科別（代碼開頭的歷／地／公）輪流排：題目照考點順序分配，題數比考點少時每一科才都考得到。
+    別的科目的代碼沒有中文開頭（Ba-Ⅳ-2），照原本順序"""
+    groups: dict = {}
+    for p in points:
+        c = p.get("code") or ""
+        groups.setdefault(c[:1] if c[:1] and not c[:1].isascii() else "", []).append(p)
+    if len(groups) < 2:
+        return points
+    out, lists = [], list(groups.values())
+    for i in range(max(len(g) for g in lists)):
+        out += [g[i] for g in lists if i < len(g)]
+    return out
 
 
 def slots(points: List[dict], total: int, subject: str) -> List[dict]:
