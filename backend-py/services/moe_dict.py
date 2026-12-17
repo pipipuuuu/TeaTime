@@ -150,6 +150,36 @@ def is_word(word: str) -> bool:
     return _lookup(word) is not None
 
 
+def reading_of(text: str, pos: int) -> List[str]:
+    """text 裡第 pos 個國字（只數國字）在這個詞裡怎麼念，照教育部辭典（一字多音依詞決定，例如「參差」的「差」讀 ㄘ）。
+    先找包含這個字、本機簡編本有收的最長的詞（不用連網）；都沒有才查單字的所有讀音。回傳排序過的讀音清單。"""
+    word = "".join(HAN.findall(text or ""))
+    if not (0 <= pos < len(word)):
+        return []
+    for n in sorted({len(word), 4, 3, 2}, reverse=True):
+        for s in range(max(0, pos - n + 1), pos + 1):
+            cand = word[s:s + n]
+            if len(cand) == n > 1:
+                hit = _concised(cand) if _local() is not None else None
+                rs = {_norm(r[pos - s]) for r in _readings(hit) if len(r) == len(cand)}
+                if rs:
+                    return sorted(rs)
+    return sorted({_norm(r[0]) for r in _readings(_lookup(word[pos]))})
+
+
+def marked_readings(phrase: str) -> List[List[str]]:
+    """「蛻」變、「說」服 這種寫法：每個用「」標出的字在它那個詞裡的讀音（一個「」一組）"""
+    out = []
+    for m in re.finditer(r"「([一-鿿])」", phrase or ""):
+        before = phrase[:m.start()]
+        # 只看這個標記所在的那個詞（遇到標點、空白、斜線就斷開）
+        head = re.split(r"[，。、；：！？／/\s|（）()]", before)[-1]
+        tail = re.split(r"[，。、；：！？／/\s|（）()]", phrase[m.end():])[0]
+        word = head.replace("「", "").replace("」", "") + m.group(1) + tail.replace("「", "").replace("」", "")
+        out.append(reading_of(word, len(HAN.findall(head))))
+    return out
+
+
 # ── 國字注音（zh_phonetic）────────────────────────────────────────────
 def word_part(stem: str) -> str:
     """題幹裡真正要考的詞語：拿掉「：___」、AI 自己加的作答說明（「請寫出下列詞語「」中的國字：」）和題號（2.）"""
@@ -217,6 +247,9 @@ def check_phonetic(stem: str, answer: str) -> Tuple[Optional[str], str]:
 # ── 改錯字（zh_correction）────────────────────────────────────────────
 def _similar(wrong: str, right: str) -> bool:
     """形近（同部首）或音近（同音、只差聲調、ㄓㄗ／ㄣㄥ 這類常混的音）。任一讀音符合就算。"""
+    from services.zh_bank import SHAPE_PAIRS   # 經典形近字（粟／栗、祟／崇…）部首不同、讀音也不近，另外列
+    if (wrong, right) in SHAPE_PAIRS:
+        return True
     a, b = _lookup(wrong), _lookup(right)   # 簡編本優先（本機資料有部首），沒收的字查重編本
     if a is None or b is None:
         return False

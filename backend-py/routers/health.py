@@ -4,6 +4,7 @@
 #   /api/health        → 給人看的表格（瀏覽器直接開）
 #   /api/health?json=1 → 給程式看的 JSON（deploy/check_online.py、部署腳本用）
 #   檢查：目前跑的是哪一版、資料庫、教材檔案儲存（Supabase）、每把 Gemini 金鑰、Cloudflare AI Worker、
+#   老師的付費 AI（atptoken：只看設定和今天用了多少，不呼叫它，不花錢）、
 #   5 個 MCP server 的工具清單、AI 助理連 MCP 的方式、最近一次出題的驗算結果、Google 登入、Google 地圖、LINE、登入金鑰、Typst。
 # 不會露出任何金鑰（Gemini 只顯示最後 4 碼）。Gemini 每次會問一句很短的話（花一點點額度），
 #   所以結果會快取 60 秒，有人一直重新整理也不會把額度用掉。
@@ -128,7 +129,8 @@ def _ai_quota() -> dict:
     if not QUOTA_LOG:
         return _item(name, OK, "這台伺服器啟動後還沒遇到 AI 額度問題")
     q = QUOTA_LOG[-1]
-    who = "Cloudflare" if q["provider"] == "cloudflare" else "Gemini"
+    who = ("Cloudflare" if q["provider"] == "cloudflare" else "付費 AI（atptoken）" if q["provider"].startswith("atp")
+           else "Gemini")
     kind = f"今天的免費額度用完，{tw_time(q['until'])} 重置" if q["daily"] else "請求太頻繁（每分鐘次數上限），一兩分鐘就恢復"
     detail = f"{tw_time(q['at'])} {who}：{kind}"
     if q["daily"] and q["until"] > time.time():
@@ -205,6 +207,36 @@ def _typst() -> dict:
     return _item("PDF 匯出（Typst）", WARN, "沒有安裝 Typst：試卷不能匯出 PDF（Word 還是可以）")
 
 
+def _atp() -> dict:
+    """老師的付費 AI（atptoken）。不呼叫它（每 60 秒叫一次會一直花錢）：只看金鑰有沒有設、模型合不合規定、今天花了多少"""
+    from services import atp
+    name = "付費 AI（老師的 atptoken）"
+    st = atp.status()
+    if not st["configured"]:
+        return _item(name, OK, "沒有設定 ATP_API_KEY：只用免費的 Cloudflare、Gemini")
+    roles = "、".join(f"{atp.ROLE_NAMES[r]} {m}" for r, m in st["models"].items())
+    head = f"今天用了 ${st['spent']:.4f}／每日上限 ${st['cap']:.2f}（約 NT${st['spent'] * 32:.1f}）。模型：{roles}"
+    if st["bad_models"]:
+        return _item(name, FAIL, head + "。" + "；".join(st["bad_models"].values()),
+                     "到 cloudrun.env（本機 .env）把 ATP_*_MODEL 改成白名單裡的模型（services/atp.py 的 PRICES），或刪掉那行用預設")
+    if st["blocked"]:
+        return _item(name, WARN, head + "。" + st["blocked"], "點數用完要請老師儲值；先自動改用免費的 Cloudflare／Gemini")
+    if st["spent"] >= st["cap"]:
+        return _item(name, WARN, head + "。今天已經到上限，先用免費的，明天自動恢復",
+                     "真的需要再多用：改 cloudrun.env 的 ATP_DAILY_USD，再跑 python deploy/deploy_backend.py --env-only")
+    if st["last_error"]:
+        return _item(name, WARN, head + "。最近一次錯誤：" + st["last_error"])
+    return _item(name, OK, head)
+
+
+def _main_ai() -> str:
+    from services import atp
+    free = _env("AI_PROVIDER") or "cloudflare"
+    if atp.key() and (_env("ATP_FIRST") or "1") != "0":
+        return f"老師的付費 AI（{atp.model_for('gen')}），用不了時改用免費的 {free}"
+    return free + ("（付費 AI 當最後備用）" if atp.key() else "")
+
+
 def _last_exam_check() -> dict:
     """最近一次智能出題的驗算結果（後端重開後要等有人出過題才有）"""
     from services.exam_service import LAST_CHECK
@@ -227,7 +259,7 @@ def _settings() -> dict:
     return _item("其他設定", OK,
                  f"前端網址（CORS）：{_env('APP_CORS_ALLOWED_ORIGINS') or 'http://localhost:5173（預設）'}；"
                  f"訪客示範登入：{'開' if demo != '0' else '關'}；"
-                 f"出題主要 AI：{_env('AI_PROVIDER') or 'cloudflare'}")
+                 f"出題主要 AI：{_main_ai()}")
 
 
 async def _mcp() -> list:
@@ -249,7 +281,7 @@ async def _mcp() -> list:
     return out
 
 
-SYNC_CHECKS = [_platform, _database, _storage, _gemini, _worker, _ai_quota, _last_exam_check, _session_secret, _google, _maps, _line, _typst, _settings]
+SYNC_CHECKS = [_platform, _database, _storage, _gemini, _worker, _atp, _ai_quota, _last_exam_check, _session_secret, _google, _maps, _line, _typst, _settings]
 
 
 async def _run_all() -> dict:

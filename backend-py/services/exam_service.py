@@ -5,6 +5,7 @@
 # 對應課程（PPT）：【第 10 週 P33】批次處理：一次請 AI 出好幾題，減少來回次數
 # ======================================================================
 import json
+import random
 import re
 import unicodedata
 from difflib import SequenceMatcher
@@ -21,7 +22,7 @@ from schemas import ExamGenerateReq, ExamUpdateReq, QuestionTypeEntry
 from services.ai_service import AIService, friendly_ai_error
 from services.errors import user_message
 from services.prompt_service import PromptService
-from services import charts, concept_parts, math_check, moe_dict, syllabus_service as syl
+from services import charts, concept_parts, math_check, moe_dict, zh_bank, syllabus_service as syl
 from services.validation_service import (ValidationPipelineService, ValidationResult, answer_in_context, answer_in_stem, copied_from,
                                          missing_context, needs_figure, similar_stem)
 from services.prompt_catalog import READING_GROUPS
@@ -212,9 +213,31 @@ class ExamService:
         override = (getattr(self, "_slot_override", None) or {}).get(order)
         if override:   # 補題時換成別的子題
             return override
-        if not getattr(self, "_slots", None) or order < 1:
-            return None
-        return self._slots[(order - 1) % len(self._slots)]
+        base = self._slots[(order - 1) % len(self._slots)] if getattr(self, "_slots", None) and order >= 1 else None
+        zh = (getattr(self, "_zh_plan", None) or {}).get(order)
+        if zh:   # 國文：程式指定這題考什麼（哪一種考法、哪個字詞），AI 照著出
+            return {**(base or {"code": "", "text": ""}), "angle": zh}
+        return base
+
+    def _plan_zh(self, req: ExamGenerateReq) -> None:
+        """國文像老師出題：先決定每一題考什麼，再請 AI 出（zh_bank）。
+        選擇題輪流考字音、字形、成語運用、修辭、詞義、文意（不會整份都是同一種、誘答亂湊）；
+        改錯字指定考古題常見的錯字；字音字形指定易讀錯的字（讀音照簡編本）。有教材時優先考教材裡出現的詞。
+        題組（讀文章作答）不指定，照題材出。"""
+        self._zh_plan = {}
+        if "國文" not in (req.subject or "") or not req.sections or (req.focusConcept or "").strip():
+            return
+        rng = random.Random()
+        order = 0
+        for sec in [s for s in req.sections if self._section_count(s) > 0]:
+            n = self._section_count(sec)
+            sub = (sec.subType or "").strip() or sec.type
+            if sec.kind != "group" and ((sec.type == "single" and sub == "single") or sub in ("zh_correction", "zh_phonetic")):
+                for k, spec in enumerate(zh_bank.plan(sub if sub != "single" else "single", n, req.documentContext, rng)):
+                    self._zh_plan[order + 1 + k] = spec
+            order += n
+        if self._zh_plan:
+            logger.info("國文考點：%s", "；".join(v[:24] for v in list(self._zh_plan.values())[:8]))
 
     def _syl_extra(self, raw: Optional[str], order: int) -> dict:
         """這題考哪一條課綱：AI 填的代碼在這次的考點裡就用它，不然用分配給這一題的"""
@@ -659,7 +682,7 @@ class ExamService:
         out: List[Optional[str]] = [None] * len(raws)
         subject = req.subject or ""
         science = any(w in subject for w in VERIFY_SUBJECT_WORDS)
-        made_by = self.ai.last_provider
+        made_by = self.ai.label(self.ai.last_provider)   # 付費 AI 顯示模型名稱
         solve_items, judge_items = [], []
         program_bad = {}   # 程式依圖算出來答案不對（或圖上分不出答案）的題目：以程式為準
         for i, raw in enumerate(raws):
@@ -893,7 +916,8 @@ class ExamService:
             r = r or {}
             correct, weak, why = letters(r.get("correct")), letters(r.get("weak")), str(r.get("why") or "").strip()
             ans = letters([given])
-            prog = self._zh_word_options(stem, opts)   # 字形題：查辭典決定哪些選項對（實測 Gemini 說「再接再勵」字形正確）
+            # 字形題、字音題：查辭典決定哪些選項對（實測 Gemini 說「再接再勵」字形正確；讀音 AI 常記錯一字多音）
+            prog = self._zh_word_options(stem, opts) or self._zh_sound_options(stem, opts)
             who = "查教育部辭典" if prog is not None else "Gemini 複審"
             if prog is not None:
                 correct, why = prog
@@ -905,13 +929,16 @@ class ExamService:
                 bad = f"{who}：正解是 {next(iter(correct))}，不是 {next(iter(ans))}：{why[:80]}"
             elif (flaw := str(r.get("flaw") or "").strip()):
                 bad = f"題目本身有問題：{flaw[:80]}"
-            elif weak - ans:
+            elif len(weak - ans) >= 2:
                 bad = (f"誘答選項 {'、'.join(sorted(weak - ans))} 一眼就能排除，沒有鑑別度（要換成學生真的會選錯的："
                        f"形近、音近、義近或常見誤用）：{why[:80]}")
             else:
                 bad = None
+            # 只有 1 個誘答比較弱：段考題也常有 1 個好排除的選項，存起來、註記給老師看（老師決定 12/17：
+            # 實測一個弱選項就整題重出，4 題選擇題重出十幾次還補不滿，又多花錢）
+            soft = f"（誘答選項 {next(iter(weak - ans))} 比較容易排除：{why[:60]}）" if not bad and len(weak - ans) == 1 else ""
             rec = self._vlog[self._cur_raws[i]]
-            rec.update(zh_by=self.ZH_JUDGE, zh_note=bad or f"{who}通過")
+            rec.update(zh_by=self.ZH_JUDGE, zh_note=bad or f"{who}通過{soft}")
             # 國文選擇題以這裡（Gemini 逐一選項＋查辭典）為準：Cloudflare 獨立解題常解錯國文（實測多題「另外算一次得到 C」
             # 其實正解沒錯），Gemini 同意出題者的答案、也沒有別的問題，就不因為 Cloudflare 的答案不同而重出
             if not bad and (out[i] or "").startswith("AI 另外算一次"):
@@ -940,6 +967,31 @@ class ExamService:
         return not why and note.startswith("教育部")
 
     @staticmethod
+    def _zh_sound_options(stem: str, opts) -> Optional[tuple]:
+        """字音選擇題（每個選項兩、三個詞，各用「」標一個字，例如「(A)「蛻」變／「說」服」）：查簡編本讀音決定哪個選項符合。
+        題幹問「讀音相同」→ 選項裡標的字讀音都一樣的是正解；問「讀音不同／都不相同」→ 讀音兩兩不同的是正解。
+        不是這種題目、一字多音判斷不了、辭典連不上，回傳 None（交給 Gemini）。回傳 (正解字母集合, 說明)。"""
+        if not opts or len(opts) < 4 or not re.search(r"讀音|字音|音讀", stem):
+            return None
+        want_same = bool(re.search(r"(讀音|字音|音讀)[^，。？]{0,4}相同", stem))
+        want_diff = bool(re.search(r"(讀音|字音|音讀)[^，。？]{0,4}(不同|不相同|不一樣)", stem))
+        if want_same == want_diff:
+            return None
+        picks, notes = set(), []
+        try:
+            for k, o in enumerate(opts):
+                rs = moe_dict.marked_readings(str(o))
+                if len(rs) < 2 or any(len(r) != 1 for r in rs):   # 不是「」標字的選項、或一字多音判斷不了
+                    return None
+                vals = [r[0] for r in rs]
+                if (want_same and len(set(vals)) == 1) or (want_diff and len(set(vals)) == len(vals)):
+                    picks.add("ABCDE"[k])
+                notes.append(f"({'ABCDE'[k]}) " + "／".join(vals))
+        except moe_dict.DictDown:
+            return None
+        return picks, "查教育部簡編本讀音：" + "；".join(notes)
+
+    @staticmethod
     def _zh_word_options(stem: str, opts) -> Optional[tuple]:
         """字形選擇題（選項都是一個詞語或成語，例如「(A) 再接再「勵」」）：查辭典判斷每個選項的寫法對不對。
         題幹問「正確」→ 對的選項是正解；問「錯誤／錯別字」→ 寫錯的選項是正解。
@@ -953,7 +1005,7 @@ class ExamService:
         for o in opts:
             body = re.sub(r"^\s*[（(]?[A-EＡ-Ｅ][)）.．、]?\s*", "", str(o))
             w = "".join(moe_dict.HAN.findall(body))
-            if not (2 <= len(w) <= 6) or re.search(r"[，。；！？]", body):   # 選項是句子：不是單純的字形題
+            if not (2 <= len(w) <= 6) or re.search(r"[，。；！？／/]", body) or body.count("「") > 1:   # 句子或好幾個詞：不是單純的字形題
                 return None
             words.append(w)
         try:
@@ -1689,6 +1741,7 @@ class ExamService:
         self._results_ref = results   # 這次已經存的題目（針對弱點出題時，新題目要和它們比有沒有重複、互相洩題）
         self._earlier = self._earlier_on_focus(req, db) if self.prompt.focus else []
         self._plan_syllabus(req)
+        self._plan_zh(req)
         self.prompt.style_examples = [e for e in (req.styleExamples or []) if e and e.strip()][:8]
         if req.sections and any(self._section_count(s) > 0 for s in req.sections):
             return self._do_generate_sections(req, results, callback, db, skipped)

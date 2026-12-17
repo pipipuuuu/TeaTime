@@ -113,6 +113,6 @@ The verifier AI also receives the computed facts as the reference answer.
 ## How to reproduce
 
 - Generate a small exam in the tutor app (Smart Question Generation) and open the result page: it shows the AI check summary; open any question in the question bank to see its `ai_check`.
-- Health page: `https://teatime.teatime-tw.workers.dev/api/health` (local: `http://127.0.0.1:8000/api/health`).
+- Health page: `https://teatime-g4.teatime-tw.workers.dev/api/health` (local: `http://127.0.0.1:8000/api/health`).
 - MCP servers: `python deploy/check_online.py http://127.0.0.1:8000`.
 - Test steps for Star TA System 1 vs System 2 and the multi-agent assistant: [`docs/測試方法_System2與多Agent.md`](docs/測試方法_System2與多Agent.md).

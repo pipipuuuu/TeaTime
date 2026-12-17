@@ -4,6 +4,8 @@
 #   情境：老師平日在學校上課到 17:00（輔仁大學），新學生在新莊的咖啡廳上課，從學校過去 30 分鐘。
 # 怎麼跑（在 backend-py 資料夾）：python -m unittest tests.test_slot_finder -v
 # ======================================================================
+import os as _os
+_os.environ["ATP_API_KEY"] = ""   # 測試不可以花老師的錢：清空付費 AI 金鑰（.env 不會蓋掉已經設定的值）
 import unittest
 from datetime import date, datetime, time, timedelta
 

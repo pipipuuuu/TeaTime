@@ -6,7 +6,7 @@ AI Language Model System Integration · Final Project · Fu Jen Catholic Univers
 
 TeaTime is an MCP-based AI teaching assistant for private tutors who teach junior-high students one-on-one. It connects the **tutor** (web app with an AI assistant), the **student** (Star TA homework helper, a PWA) and the **parent** (reports and messages right in LINE).
 
-- Live demo: <https://teatime.teatime-tw.workers.dev>
+- Live demo: <https://teatime-g4.teatime-tw.workers.dev>
 - Architecture diagram (high resolution): [`docs/architecture.svg`](docs/architecture.svg) · [`docs/architecture.png`](docs/architecture.png)
 - AI verification log: [`VERIFICATION_LOG.md`](VERIFICATION_LOG.md)
 

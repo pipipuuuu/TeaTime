@@ -7,14 +7,23 @@
 | 部分 | 程式 | 線上在哪 | 怎麼更新 |
 |---|---|---|---|
 | 後端 FastAPI + 5 個 MCP server + AI 助理 | `backend-py/` | **Google Cloud Run**（專案 `teatime-516915`，台灣 asia-east1，服務 `teatime-api`） | 推到 master → `.github/workflows/deploy-backend.yml` 自動部署（免金鑰登入，GitHub 上不用設任何 Google 金鑰） |
-| 老師端前端 | `teatime-frontend/` | Cloudflare Workers（`https://teatime.teatime-tw.workers.dev`） | 推到 master → `deploy-frontend.yml` |
+| 老師端前端 | `teatime-frontend/` | Cloudflare Workers（`https://teatime-g4.teatime-tw.workers.dev`；12/17 改名，舊的 `teatime.…` 已停用、會回 error 1042） | 推到 master → `deploy-frontend.yml` |
 | 星星助教（學生 PWA） | `ai-tutor/`，要複製到 `teatime-frontend/public/ai-tutor/` 並更新 `sw.js` 的 CACHE 版本 | 同上 `/ai-tutor/` | 同上 |
-| AI（Llama＋Gemini 備用） | `ai-tutor/cloudflare/worker.js` | Cloudflare Worker `tutor.sapple0403.workers.dev` | 在 Cloudflare 網頁貼程式 |
+| 免費 AI（Llama＋Gemini 備用） | `ai-tutor/cloudflare/worker.js` | Cloudflare Worker `tutor.sapple0403.workers.dev` | 在 Cloudflare 網頁貼程式 |
 | 資料庫、教材原始檔 | — | Supabase | 不用管 |
 
 - **Render 已經不用了**（`render.yaml` 只是舊設定）。不要再去 Render 後台改設定、也不要叫組員去 Render 設金鑰。
 - Java／Spring Boot（`src/`、`pom.xml`）是舊程式，沒有在用。
 - 完整部署步驟：`DEPLOY.md`。
+
+## AI 有三種（誰負責什麼）
+
+- **老師的付費 AI（atptoken，`services/atp.py`）**：有設 `ATP_API_KEY` 就當主要的。出題 `gpt-6-luna`、驗算 `claude-haiku-5-5`（和出題不同公司）、國文複審／題組洩題 `gemini-3-5-flash-lite`（免費 Gemini 沒額度才用）、AI 助理 `gpt-6-luna`。
+  老師規定：**不可以用中國大陸模型**（Qwen、DeepSeek、GLM、Kimi、MiniMax）、從最便宜的用、只能用在專題。這把金鑰其實什麼模型都開了，**只靠程式的白名單（`atp.PRICES`）擋**，不要把貴的或中國模型加進白名單。
+  每天上限 `ATP_DAILY_USD`（預設 1 美元，用量記在資料庫 `ai_usage`）：到了、402 點數用完、403 沒開通，都自動改用免費的。健康檢查頁「付費 AI」看今天用了多少（不會呼叫它）。
+  入口依模型不同：gpt 走 `/v1/chat/completions`、claude 走 `/v1/messages`、gemini 走 `/v1/models/{模型}:generateContent`；一律 `stream: false`、思考關掉；gpt **不要開 JSON 模式**（實測平台多塞 4,400 個輸入 token）；claude-haiku-5-5 不收 temperature。
+- **免費的 Cloudflare Worker（Llama）**和**免費的 Gemini 金鑰**：付費的用不了時的備用；看圖只有 Gemini。
+- **測試不可以呼叫付費 AI**：每個 `tests/test_*.py` 最前面都清空 `ATP_API_KEY`；新增測試檔也要加。組員在自己電腦測時，上限是各台電腦分開算的。
 
 ## 金鑰只有一份
 
@@ -25,7 +34,7 @@
 
 ## 出問題先查這兩個（不要用猜的）
 
-1. **健康檢查頁**：`https://teatime.teatime-tw.workers.dev/api/health`（本機 `http://127.0.0.1:8000/api/health`）。
+1. **健康檢查頁**：`https://teatime-g4.teatime-tw.workers.dev/api/health`（本機 `http://127.0.0.1:8000/api/health`）。
    這一頁會真的叫每一把 Gemini 金鑰檢查（每 60 秒一次），會花 AI 額度：部署完只想確認新版上線，用 `/api/health/version`（不花額度）。
    資料庫、Supabase、每把 Gemini 金鑰、Cloudflare AI、5 個 MCP server、AI 助理、**最近一次出題的驗算結果**、Google、LINE 一頁看完，壞的會寫「怎麼修」。
 2. **測 MCP**：`python deploy/check_online.py <網址>`。和瀏覽器一樣走 HTTP 連 5 個 server、列工具、實際呼叫一個工具。
@@ -48,10 +57,11 @@
 - **針對弱點出題**（學生分析頁勾選常錯觀念）：每題考哪個子題由程式指定（`services/concept_parts.py`，表裡沒有的觀念才請 AI 拆），題目之間、和題庫裡以前出過的同觀念題目都要比（選項內容一樣也算重複；Gemini 再整份看一次有沒有互相洩題，沒看到要標 `overlap_note`）。
   每一題**先做圖再出題**（`services/charts.py`）：等高線圖整張由**程式**出（`make_contour`：山、山谷、山脊、地點都照子題擺好）；氣候圖也一樣（`make_climate`：測站叫甲地、乙地，夏雨冬雨、誰比較冷都由亂數決定），都不叫 AI、不花額度。程式算出圖上的事實給 AI 出題，再自己算一次答案（哪一地最陡、哪個月最多雨、哪一季最多雨、年溫差、高度差、河流流向…），和題目給的答案不合、圖上分不出答案、題目把圖上要讀的東西（地形、海拔、氣溫雨量的數字、夏雨冬雨、誰比較冷、排序、測站在哪…）直接寫出來、正確選項沒指到圖上的東西（只考原理），都重出，不可以只靠 AI 驗算（實測過 AI 驗算把錯的季節說成對）。
 - **洩題先用程式擋、不花額度**：一般題目題幹自己寫出答案（`validation_service.answer_in_stem`）、題組答案在題材裡（`answer_in_context`）、讀圖題寫出圖上的東西（`charts.tells_chart`）都由程式判斷；程式已經擋下來的題目不送 AI 驗算、也不送 Gemini 比對（省額度）。換句話說的洩題才靠驗算的 AI（審題時一併判斷，不多叫一次）。
+- **國文像老師出題：程式先決定每題考什麼（`services/zh_bank.py`）**：選擇題輪流考字音、字形、成語運用、修辭、詞義、文意（每種寫了考什麼能力、誘答怎麼設計）；改錯字指定考古題常見錯字（`PAIRS`）、字音字形指定易讀錯字（`MISREAD`，讀音照簡編本）；有教材時優先考教材裡出現的詞。清單都用辭典驗證過（`tests/test_zh_bank.py`），新增時錯寫只能差一個字、錯的寫法不能也是辭典的詞。字音選擇題由程式查簡編本讀音判斷哪個選項對（`_zh_sound_options`）。
 - **國文以國中標準為準（查辭典，不花額度）**：`services/moe_dict.py` 查專案裡的教育部《國語辭典簡編本》（`backend-py/data/dict_concised.json.gz`，依《一字多音審訂表》；怎麼更新見 `data/README.md`），沒收的詞才查重編本（萌典）。
   字音題讀音和辭典不同就**照辭典改正**（記在 `content.dict_check`），用了辭典沒有的詞（例如「針芒相對」）就重出；改錯字的錯字要和正字形近或音近、訂正後是辭典的詞、錯的寫法本身不能也是詞；
   字形選擇題由程式查辭典決定哪些選項對（實測 Gemini 說「再接再勵」寫法正確）；注釋題把簡編本釋義給驗算的 AI 當標準。
-  國文選擇題另外請 Gemini 逐一選項複審（`_zh_review`）：兩個以上選項對、誘答選項一眼就能排除（沒有鑑別度）、題目本身有缺陷都重出；**Gemini 沒審到（沒金鑰、額度用完）就不存**（老師要求），`skipped` 寫明原因、不重出也不補題（審不了，白花出題額度），`verification.zh_dropped` 記幾題、健康檢查頁亮黃燈。Gemini 金鑰多放幾把（不同 Google 帳號的專案）就比較不會遇到。
+  國文選擇題另外請 Gemini 逐一選項複審（`_zh_review`）：兩個以上選項對、答案不對、題目本身有缺陷、**兩個以上**誘答選項一眼就能排除（沒有鑑別度）都重出；只有一個誘答比較弱就存起來、在 `zh_note` 註記哪個選項比較弱（老師決定：一個弱選項就重出，實測重出十幾次還補不滿）；**Gemini 沒審到（沒金鑰、額度用完）就不存**（老師要求），`skipped` 寫明原因、不重出也不補題（審不了，白花出題額度），`verification.zh_dropped` 記幾題、健康檢查頁亮黃燈。Gemini 金鑰多放幾把（不同 Google 帳號的專案）就比較不會遇到。
 - 改了出題或驗算的程式，至少本機出一份小考卷，確認 `verification.checked` 不是 0，再推。
 
 ## 開發習慣

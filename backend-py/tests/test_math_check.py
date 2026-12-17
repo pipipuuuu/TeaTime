@@ -1,4 +1,6 @@
 """數學科智能出題的程式驗算（services/math_check.py）。題目都是 12/17 實測出錯的題目，和不可以誤擋的正常題目。"""
+import os as _os
+_os.environ["ATP_API_KEY"] = ""   # 測試不可以花老師的錢：清空付費 AI 金鑰（.env 不會蓋掉已經設定的值）
 import unittest
 from fractions import Fraction
 

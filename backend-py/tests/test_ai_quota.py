@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """AI 額度：分清楚「今天用完」和「太頻繁（每分鐘次數上限）」，冷卻時間和給老師看的話都不一樣"""
+import os as _os
+_os.environ["ATP_API_KEY"] = ""   # 測試不可以花老師的錢：清空付費 AI 金鑰（.env 不會蓋掉已經設定的值）
 import time
 import unittest
 from unittest import mock

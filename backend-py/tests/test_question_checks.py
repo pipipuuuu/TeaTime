@@ -5,6 +5,8 @@
 # 怎麼跑（在 backend-py 資料夾）：python -m unittest discover tests -v
 # 對應課程（PPT）：【期末 System 2】邊界案例測試：建立自動化檢查機制與防護欄
 # ======================================================================
+import os as _os
+_os.environ["ATP_API_KEY"] = ""   # 測試不可以花老師的錢：清空付費 AI 金鑰（.env 不會蓋掉已經設定的值）
 import unittest
 from fractions import Fraction
 

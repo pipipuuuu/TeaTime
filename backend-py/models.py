@@ -347,3 +347,18 @@ class CurriculumFileEntity(Base):
     text = Column(Text, nullable=True)
     chars = Column(Integer, nullable=True)
     fetched_at = Column(DateTime, default=datetime.utcnow)
+
+
+class AiUsageEntity(Base):
+    """付費 AI（老師提供的 atptoken）每一次呼叫花了多少：每日上限、健康檢查頁的「今天用了多少」都從這裡算。
+    金額用「百萬分之一美元」存整數（1 美元＝1,000,000），避免小數誤差。"""
+    __tablename__ = "ai_usage"
+
+    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
+    day = Column(String(10), nullable=False, index=True)   # 台灣日期 YYYY-MM-DD（每日上限照台灣時間的一天算）
+    at = Column(DateTime, default=datetime.utcnow)
+    model = Column(String(80), nullable=False)
+    role = Column(String(20), nullable=True)               # gen 出題／verify 驗算／review 複審／agent AI 助理
+    prompt_tokens = Column(Integer, default=0)
+    completion_tokens = Column(Integer, default=0)
+    usd_micros = Column(BigInteger, default=0)

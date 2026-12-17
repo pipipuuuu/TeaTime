@@ -71,6 +71,10 @@ def _openai_settings():
 # AGENT_LLM_FALLBACK=0 可以關掉備用（只用第一個）
 def _providers() -> list[tuple[str, callable]]:
     chain = []
+    # 0. 老師的付費 AI（atptoken）：有金鑰、今天還沒到每日上限才用（白名單、上限、用量紀錄都在 services/atp.py）
+    from services import atp
+    if atp.usable("agent") is None and (os.getenv("ATP_AGENT") or "1").strip() != "0":
+        chain.append((f"老師的付費 AI（{atp.model_for('agent')}）", _chat_atp))
     s = _openai_settings()
     if s:
         chain.append((f"openai-compatible（{s[2]}）", lambda m, t, s=s: _chat_openai(s, m, t)))
@@ -90,6 +94,23 @@ _last_provider: str | None = None  # 最近一次真的回答的是哪一個（A
 
 def provider() -> str:
     return _last_provider or _providers()[0][0]
+
+
+def _chat_atp(messages, tools) -> LlmReply:
+    """付費 AI 的原生 function calling（OpenAI 格式）。不能用、出錯就丟例外，chat() 會換下一個（免費的）"""
+    from services import atp
+    out = atp.chat("agent", messages, tools=tools or None, max_tokens=2048, temperature=0.2, timeout=90)
+    calls = []
+    for c in out["tool_calls"]:
+        f = c.get("function") or {}
+        try:
+            args = json.loads(f.get("arguments") or "{}")
+        except ValueError:
+            args = {}
+        calls.append(ToolCall(c.get("id") or f"call_{len(calls) + 1}", f.get("name") or "", args))
+    if not out["content"] and not calls:
+        raise RuntimeError("付費 AI 回了空的內容")
+    return LlmReply(out["content"] or "", calls)
 
 
 # 對外只有這一個函式：給 messages 和 tools，回 LlmReply（content 或 tool_calls）

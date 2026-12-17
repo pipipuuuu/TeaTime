@@ -15,6 +15,10 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Dict, Any
 
 from services.text_clean import strip_foreign
+from services import atp
+
+# 老師的付費 AI（atptoken）在這裡分三個「服務名稱」：出題、驗算（和出題不同公司）、複審（Gemini 系列）
+ATP_ROLE = {"atp": "gen", "atp-verify": "verify", "atp-review": "review"}
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +117,11 @@ class AIService:
     def __init__(self):
         # AI_PROVIDER：cloudflare（預設，和 AI 助教共用，不需要金鑰）或 gemini（需要 GEMINI_API_KEY）
         self.provider = (os.getenv("AI_PROVIDER") or "cloudflare").strip().lower()
+        # 免費的兩個哪個先試（AI_PROVIDER）；有設老師的付費 AI（ATP_API_KEY）就讓它當主要的（品質比較好），
+        # 今天到上限、點數用完、模型沒開通時自動退回免費的。ATP_FIRST=0 可以改回免費的優先、付費的當最後備用
+        self.free_first = self.provider if self.provider in ("cloudflare", "gemini") else "cloudflare"
+        if atp.key() and (os.getenv("ATP_FIRST") or "1").strip() != "0":
+            self.provider = "atp"
         self.worker_url = (os.getenv("WORKER_URL") or DEFAULT_WORKER_URL).rstrip("/")
         self.last_error: Optional[str] = None
 
@@ -125,6 +134,9 @@ class AIService:
             self.throttle_ms = int(os.getenv("WORKER_THROTTLE_MS", "0"))
             # Worker 單次回覆上限約 2048 tokens，一次只出幾題，避免題目被截斷
             self.batch_size = 3
+        elif self.provider == "atp":
+            self.throttle_ms = int(os.getenv("ATP_THROTTLE_MS", "0"))
+            self.batch_size = 10
         else:
             self.throttle_ms = int(os.getenv("GEMINI_THROTTLE_MS", "7000"))
             self.batch_size = 10
@@ -140,7 +152,8 @@ class AIService:
         self.fallback = os.getenv("AI_FALLBACK", "1").strip() != "0"
         # 每把 Gemini 金鑰各自有每分鐘次數限制：金鑰越多，間隔可以越短
         self._throttles = {"cloudflare": int(os.getenv("WORKER_THROTTLE_MS", "0")),
-                           "gemini": int(os.getenv("GEMINI_THROTTLE_MS", "7000")) // max(1, len(self.api_keys))}
+                           "gemini": int(os.getenv("GEMINI_THROTTLE_MS", "7000")) // max(1, len(self.api_keys)),
+                           **{n: int(os.getenv("ATP_THROTTLE_MS", "0")) for n in ATP_ROLE}}
         self.last_provider: Optional[str] = None  # 最近一次真的出題的是哪一個
         self.last_solver: Optional[str] = None       # 最近一次驗算是哪一個 AI 驗的（solve）
         self.last_solve_error: Optional[str] = None  # 最近一次驗算為什麼沒驗成
@@ -158,7 +171,16 @@ class AIService:
         self.throttle_ms = self._throttles[name]
 
     def _has(self, name: str) -> bool:
+        if name in ATP_ROLE:   # 付費 AI：有金鑰、模型合規定、沒被 402/403 擋、今天還沒到上限
+            return atp.usable(ATP_ROLE[name]) is None
         return bool(self.worker_url) if name == "cloudflare" else bool(self.api_key)
+
+    @staticmethod
+    def label(name: Optional[str]) -> Optional[str]:
+        """給老師看的名稱：付費 AI 顯示模型名稱（例如 claude-haiku-5-5（付費））"""
+        if name in ATP_ROLE:
+            return f"{atp.model_for(ATP_ROLE[name])}（付費）"
+        return name
 
     def exhausted(self) -> bool:
         """有設定的 AI 全部都在「額度用完」的冷卻中：再叫也只會失敗，出題應該立刻停下來告訴老師。"""
@@ -167,7 +189,7 @@ class AIService:
         return bool(names) and all(self._cooldown.get(n, 0) > now for n in names)
 
     def _usable(self) -> list:
-        return [n for n in ("cloudflare", "gemini") if self._has(n) and (n == self.provider or self.fallback)]
+        return [n for n in ("atp", "cloudflare", "gemini") if self._has(n) and (n == self.provider or self.fallback)]
 
     def quota_kind(self) -> str:
         """全部都在冷卻時：daily＝每一個都是今天額度用完；rate＝至少有一個只是太頻繁，等一下就能再用"""
@@ -188,14 +210,22 @@ class AIService:
         return f"AI 現在請求太頻繁（每分鐘次數上限），請過 1、2 分鐘再試{tail}。"
 
     def _ready(self) -> bool:
-        return self._has(self.provider) or (self.fallback and any(self._has(p) for p in ("cloudflare", "gemini")))
+        return self._has(self.provider) or (self.fallback and any(self._has(p) for p in ("atp", "cloudflare", "gemini")))
 
     def _order(self, prefer: Optional[str] = None) -> list:
         """要試的順序：主要的在前；有設定備用才加上另一個。額度用完、還在冷卻的排到最後。
         prefer：這次想先用哪一個（驗算時用，和出題不同的模型才是獨立檢查）。"""
-        other = "gemini" if self.provider == "cloudflare" else "cloudflare"
-        names = [self.provider] + ([other] if self.fallback else [])
-        if prefer in names:
+        free = [self.free_first] + [n for n in ("cloudflare", "gemini") if n != self.free_first]
+        if self.provider == "atp":
+            names = ["atp"] + free
+        else:   # 老師選了免費的先用：另一個免費的備用，付費的排最後
+            names = [self.provider] + [n for n in free if n != self.provider] + ["atp"]
+        if not self.fallback:
+            names = names[:1]
+        if prefer == "atp-verify":
+            # 驗算：付費的驗算模型（和出題不同公司）優先；它不能用時先用免費的（也和出題的不同），最後才用出題那個模型
+            names = ["atp-verify"] + [n for n in names if n != "atp"] + (["atp"] if "atp" in names else [])
+        elif prefer in names or prefer in ATP_ROLE:
             names = [prefer] + [n for n in names if n != prefer]
         names = [n for n in names if self._has(n)]
         now = time.time()
@@ -219,7 +249,9 @@ class AIService:
                 return None
         for name in names:
             try:
-                if name == "cloudflare":
+                if name in ATP_ROLE:
+                    result = self._call_atp(name, system, user, schema, max_tokens, temperature, timeout)
+                elif name == "cloudflare":
                     # Worker 單次回覆上限 2048 tokens
                     result = self._call_worker(system, user, schema, max_tokens=min(max_tokens, 2048), timeout=timeout)
                 else:
@@ -253,6 +285,31 @@ class AIService:
         if errors:
             self.last_error = "；".join(errors)
         return None
+
+    # ── 老師的付費 AI（atptoken，OpenAI 格式）──────────────────────────────
+
+    def _call_atp(self, name: str, system: str, user: str, schema: Optional[Dict], max_tokens: int,
+                  temperature: float, timeout: int) -> Optional[str]:
+        """白名單、每日上限、用量紀錄都在 services/atp.py。不能用（上限到了、點數用完）回 None，_complete 會換免費的。"""
+        self._throttle(name)
+        if schema:   # GPT／Claude／Gemini 看得懂 JSON Schema，直接附上（比範例精確：必填、選項數量）
+            system = (system + "\n\n請直接回傳一個 JSON 物件，不要 markdown、不要其他文字，結構照這個 JSON Schema：\n"
+                      + json.dumps(schema, ensure_ascii=False, separators=(",", ":")))
+        messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": user}]
+        try:
+            out = atp.chat(ATP_ROLE[name], messages, max_tokens=max_tokens, temperature=min(temperature, 1.0),
+                           json_mode=bool(schema), timeout=timeout)
+        except atp.AtpError as e:
+            if e.kind == "rate":
+                raise AIQuotaError(str(e), daily=False, wait=e.wait)
+            self.last_error = str(e)
+            logger.warning("付費 AI 這次不能用，改用免費的：%s", e)
+            return None
+        text = (out.get("content") or "").strip()
+        if not text:
+            self.last_error = f"付費 AI（{out.get('model')}）回了空的內容"
+            return None
+        return self._pick_json(text) if schema else text
 
     # ── Cloudflare Worker（和 AI 助教同一個）────────────────────────────────
 
@@ -526,7 +583,11 @@ class AIService:
         made_by, err = self.last_provider, self.last_error
         # 交叉驗證：Cloudflare 出的題給 Gemini 驗，Gemini 出的題給 Cloudflare 驗（不同的 AI 才抓得到對方的錯）。
         # 另一個用不了（額度用完）才退回同一個。
-        prefer = "gemini" if made_by == "cloudflare" else "cloudflare" if made_by == "gemini" else None
+        # 有老師的付費 AI：一律先用付費的驗算模型（Claude，和出題的 GPT／Llama／Gemini 都不同公司）
+        if self._has("atp-verify"):
+            prefer = "atp-verify"
+        else:
+            prefer = "gemini" if made_by == "cloudflare" else "cloudflare" if made_by == "gemini" else None
         # 記下這次驗算是誰驗的、為什麼沒驗成（出題結果和題目上都會顯示，不再「沒驗到也不知道」）
         self.last_solver, self.last_solve_error = None, None
         self.last_provider, self.last_error = None, None
@@ -534,7 +595,7 @@ class AIService:
             out = self._complete(system_prompt, user_prompt, schema, max_tokens=2048, temperature=0.1,
                                  timeout=120, prefer=prefer)
             if out:
-                self.last_solver = self.last_provider
+                self.last_solver = self.label(self.last_provider)
             else:
                 self.last_solve_error = friendly_ai_error(self.last_error) if self.last_error else "AI 沒有回應"
             return out
@@ -552,17 +613,27 @@ class AIService:
         made_by, err = self.last_provider, self.last_error
         self.last_ask_error = None
         try:
-            if not self._has(name):
-                self.last_ask_error = f"後端沒有設定 {name}" + ("（GEMINI_API_KEY）" if name == "gemini" else "")
-                return None
-            if self._cooldown.get(name, 0) > time.time():
-                self.last_ask_error = f"{name} 的額度暫時用完了"
-                return None
-            out = self._complete(system_prompt, user_prompt, schema, max_tokens=2048, temperature=0.1,
-                                 timeout=120, prefer=name, only=True)
-            if not out:
-                self.last_ask_error = friendly_ai_error(self.last_error) if self.last_error else f"{name} 沒有回應"
-            return out
+            # 要 Gemini 判斷：先用免費的 Gemini 金鑰；沒額度、沒設定才用老師付費的 Gemini（同一系列的模型，判斷品質一樣）
+            cands = [name] + (["atp-review"] if name == "gemini" else [])
+            why = []
+            for n in cands:
+                if not self._has(n):
+                    if n in ATP_ROLE:
+                        if atp.key():
+                            why.append(f"付費的 Gemini 不能用（{atp.usable(ATP_ROLE[n])}）")
+                    else:
+                        why.append(f"後端沒有設定 {n}" + ("（GEMINI_API_KEY）" if n == "gemini" else ""))
+                    continue
+                if self._cooldown.get(n, 0) > time.time():
+                    why.append(f"{n} 的額度暫時用完了")
+                    continue
+                out = self._complete(system_prompt, user_prompt, schema, max_tokens=2048, temperature=0.1,
+                                     timeout=120, prefer=n, only=True)
+                if out:
+                    return out
+                why.append(friendly_ai_error(self.last_error) if self.last_error else f"{n} 沒有回應")
+            self.last_ask_error = "；".join(why) or f"{name} 沒有回應"
+            return None
         except Exception as e:
             logger.warning("%s 判斷失敗：%s", name, e)
             self.last_ask_error = f"{name} 判斷出錯（{type(e).__name__}）"
