@@ -9,6 +9,7 @@ import re
 from typing import Optional, Dict, Any, List
 
 from services.prompt_catalog import SUB_TYPES, GROUP_TYPES, READING_GROUPS, ZH_RULES
+from services.parts_service import lesson_names
 
 CONTEXT_LIMIT = 8000  # 給 AI 的教材上限（字）；exam_service 會先依「出題範圍」或濃縮縮到這以內
 
@@ -233,10 +234,15 @@ class PromptService:
     EN_CLOZE_RULE = ("【克漏字】每一小題都考 context 裡的一個空格：第 n 小題的 stem 寫「第 (n) 格應填入：」，"
                      "不可以出成閱讀理解問題；context 裡 (1)、(2)…的數量要和小題數一樣。\n")
 
-    def english_rule(self, subject: str, group_type: Optional[str] = None) -> str:
-        """英文的額外規則：一般題目不考課文內容；讀文章的題組一定要附文章（克漏字每小題考一格）"""
+    def english_rule(self, subject: str, group_type: Optional[str] = None, doc: Optional[str] = None) -> str:
+        """英文的額外規則：一般題目不考課文內容、不用課文人物；讀文章的題組一定要附文章（克漏字每小題考一格）"""
         if "英" not in (subject or ""):
             return ""
+        if not group_type or (group_type not in READING_GROUPS):
+            names = lesson_names(doc or "")
+            if names:
+                rule = (self.EN_LESSON_RULE + f"題目不要用課文人物的名字（{'、'.join(names)}），要用人物就換成新的名字和新的情境。\n")
+                return rule + (self.EN_PASSAGE_RULE if group_type else "")
         if group_type == "en_cloze_group":
             return self.EN_PASSAGE_RULE + self.EN_CLOZE_RULE
         if group_type in READING_GROUPS:
@@ -274,7 +280,7 @@ class PromptService:
             if rule:
                 parts.append("每個小題沿用以下出題規則，但題材改由 context 提供（小題中不要再另附短文）：\n" + rule)
         parts.append(self.READING_LEAK_RULE if group_type in READING_GROUPS else self.NO_LEAK_RULE)
-        parts.append(self.english_rule(subject, group_type or "group"))
+        parts.append(self.english_rule(subject, group_type or "group", document_context))
         if bloom_target:
             parts.append(f"目標認知層次：{bloom_target}\n")
         parts.append(f"\n先把共用題材寫在 context，再依序出以下 {len(item_types)} 個小題放進 questions 陣列（數量與順序必須完全一致）：\n")
@@ -373,7 +379,7 @@ class PromptService:
         parts.append(self.TYPE_SUFFIX.get(q_type, self.TYPE_SUFFIX["single"]))
         parts.append(self.sub_type_instruction(sub_type))
         if not reading:   # 閱讀測驗題組的小題本來就考文章內容
-            parts.append(self.english_rule(subject))
+            parts.append(self.english_rule(subject, doc=document_context))
         parts.append(assign_block(self.assigned))
         parts.append(self.focus_block())
         parts.append(self.avoid_block(avoid_stems))
@@ -420,7 +426,7 @@ class PromptService:
         parts.append(self.sub_type_instruction(sub_type))
         parts.append("各題目之間題幹與選項須有明顯差異，避免重複。\n")
         if sub_type not in ("en_reading", "en_cloze"):   # 單題的閱讀、克漏字題幹自己附短文
-            parts.append(self.english_rule(subject))
+            parts.append(self.english_rule(subject, doc=document_context))
         parts.append(assign_block(self.assigned))
         parts.append(self.focus_block())
         parts.append(self.avoid_block(avoid_stems))

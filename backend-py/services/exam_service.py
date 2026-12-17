@@ -26,7 +26,7 @@ from services.validation_service import (ValidationPipelineService, ValidationRe
                                          missing_context, needs_figure, similar_stem)
 from services.prompt_catalog import READING_GROUPS
 from services.range_service import select_range
-from services.parts_service import select_parts
+from services.parts_service import select_parts, lesson_names
 from services.answer_balance import AnswerBalancer
 from services.scan_service import ScanService
 from services.prompt_service import CONTEXT_LIMIT, example_parts, example_stem
@@ -399,7 +399,15 @@ class ExamService:
         只靠程式抓不到「沒照抄、但還是考課文情節」的題目，那種靠出題規則（EN_LESSON_RULE）和驗算的 AI（_EN_LESSON_CHECK）。"""
         if "英" not in (req.subject or "") or context or q_type not in ("single", "fill") or not req.documentContext:
             return None
-        if re.search(r"[\(（]\s*[\u4e00-\u9fff]", exam.stem_text or ""):
+        raw_stem = exam.stem_text or ""
+        if re.search(r"\b(?:the|this|that) (?:passage|reading|dialogue|story|text|lesson)\b|\baccording to\b|課文|文章|對話中|根據",
+                     raw_stem, re.I):
+            return "題目要看課文或文章才能作答，但這題沒有附文章（要考文章內容請出成閱讀測驗題組）"
+        names = [n for n in lesson_names(req.documentContext) if re.search(rf"\b{n}\b", raw_stem)]
+        if names:
+            return (f"用課文人物（{'、'.join(names[:3])}）出題，容易變成考課文情節、要讀過課文才答得出來；"
+                    "人物要換成新的名字和新的情境")
+        if re.search(r"[\(（]\s*[\u4e00-\u9fff]", raw_stem):
             return None   # 有中文提示（例如「(消防員)」）：沒讀過課文也答得出來，用課文句子考單字可以
         stem = re.sub(r"_{2,}|\(\s*\)|（\s*）", " ", exam.stem_text or "")
         words = cls._en_words(stem)
@@ -422,6 +430,16 @@ class ExamService:
             return (f"照抄課文的句子來考（「{quote[:40]}」），要讀過課文才答得出來；"
                     "要把單字、文法放進新的句子和情境")
         return None
+
+    @staticmethod
+    def _cloze_off(exam: ExamEntity) -> Optional[str]:
+        """克漏字小題要考自己那一格（第 n 小題考第 (n) 格）：12/17 實測，補題換上來的小題變成閱讀理解、選項還是中文"""
+        n = (exam.content or {}).get("cloze_blank") if isinstance(exam.content, dict) else None
+        if not n:
+            return None
+        if re.search(rf"[\(（]\s*{n}\s*[\)）]|第\s*{n}\s*格|blank\s*{n}\b", exam.stem_text or "", re.I):
+            return None
+        return f"克漏字第 {n} 小題要考第 ({n}) 格：stem 寫「第 ({n}) 格應填入：」，選項是填進第 ({n}) 格的英文字詞"
 
     @staticmethod
     def _drop_repeated_context(exam: ExamEntity, context: Optional[str]) -> None:
@@ -1871,7 +1889,7 @@ class ExamService:
             dup = self._dup(exam, results)
             alike = None if dup else self._overlap_of(exam, results)
             bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
-                   or self._copied_lesson_en(exam, req, q_type, context) or self._answer_given(exam, q_type, leak_ctx, group=bool(context)) or self._bad_format(exam, q_type)
+                   or self._copied_lesson_en(exam, req, q_type, context) or self._cloze_off(exam) or self._answer_given(exam, q_type, leak_ctx, group=bool(context)) or self._bad_format(exam, q_type)
                    or (None if context else self._off_part(exam, o))
                    or (wrong if (wrong or dup or raw_now in self._vlog or self._is_mock(raw_now))
                        # 整批驗算時先被程式判定不合格、沒送去驗算，這裡卻都通過了（線上實測 12/17：兩邊判斷不一樣，
@@ -1907,7 +1925,7 @@ class ExamService:
                 dup = self._dup(exam, results)
                 alike = None if dup else self._overlap_of(exam, results)
                 bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
-                       or self._copied_lesson_en(exam, req, q_type, context) or self._answer_given(exam, q_type, leak_ctx, group=bool(context)) or self._bad_format(exam, q_type)
+                       or self._copied_lesson_en(exam, req, q_type, context) or self._cloze_off(exam) or self._answer_given(exam, q_type, leak_ctx, group=bool(context)) or self._bad_format(exam, q_type)
                        or (None if context else self._off_part(exam, o))
                        or self._verify(req, q_type, [again], context, leak_check=leak_check)[0])
             self._attach_check(exam, raw_now)
@@ -1977,6 +1995,9 @@ class ExamService:
                 if sec.kind == "group":
                     label = self.prompt.group_label(sec.groupType, sec.title)
                     leak_check = sec.groupType not in READING_GROUPS   # 讀文章的題組本來就考文章裡的細節
+
+                    def cloze(n, _gt=sec.groupType):   # 克漏字小題記下考第幾格（_cloze_off 檢查用）
+                        return {"cloze_blank": n} if _gt == "en_cloze_group" else {}
                     for g, size in enumerate(self._group_sizes(sec)):
                         stop_if_exhausted()
                         size = min(size, MAX_QUESTIONS - idx)
@@ -2011,7 +2032,7 @@ class ExamService:
                                 callback(idx, total)
                                 continue
                             save(q, q_type, sec.points, {**base, **group_syl, "group_id": group_id, "group_label": label,
-                                                         "group_index": g + 1, "group_order": i + 1,
+                                                         **cloze(i + 1), "group_index": g + 1, "group_order": i + 1,
                                                          "group_size": size, "group_context": gr[0]},
                                  context=gr[0], wrong=checks[i] if i < len(checks) else None, leak_check=leak_check)
                             callback(idx, total)
@@ -2027,15 +2048,19 @@ class ExamService:
                             for _ in range((1 if leaky else TOPUP_ROUNDS) if gr else 0):
                                 stop_if_exhausted()
                                 avoid = [r.stem_text for r in results if r.stem_text] + [sk.get("stem") or ""]
+                                pos = sk["order"] - (idx - size)   # 被換掉的是這組的第幾小題，補上的就排在那裡
+                                if cloze(pos):
+                                    avoid.append(f"（這一題是克漏字第 {pos} 小題：stem 寫「第 ({pos}) 格應填入：」，"
+                                                 f"四個選項是填進題材第 ({pos}) 格的英文字詞）")
                                 self._assign([first], draw=False)
                                 again = self._fallback_single(req, q_type, sk["order"], 1, sk["order"], sec.subType,
                                                               avoid, gr[0], reading=not leak_check)[0]
                                 self.prompt.assigned = []
                                 if self._is_mock(again):
                                     break
-                                pos = sk["order"] - (idx - size)   # 被換掉的是這組的第幾小題，補上的就排在那裡
                                 if save(again, q_type, sec.points,
-                                        {**base, **group_syl, "group_id": group_id, "group_label": label, "group_index": g + 1,
+                                        {**base, **group_syl, "group_id": group_id, "group_label": label, **cloze(pos),
+                                         "group_index": g + 1,
                                          "group_order": pos, "group_size": size, "group_context": gr[0]},
                                         context=gr[0], wrong=self._verify(req, q_type, [again], gr[0], leak_check=leak_check)[0],
                                         order=sk["order"], quiet=True, leak_check=leak_check):

@@ -48,6 +48,25 @@ def dedouble_words(line: str) -> str:
     return re.sub(r"[A-Za-z’']+", lambda m: m.group(0)[:len(m.group(0)) // 2], line)
 
 
+_NOT_NAMES = {"Hi", "Hello", "Yes", "No", "This", "That", "She", "He", "Who", "What", "It", "They", "We", "You", "Example",
+              "Good", "Nice", "Well", "Oh", "Hey", "Really", "Yeah", "Tips", "Reading", "Dialogue", "Grammar", "Vocabulary",
+              "Lesson", "Unit", "Class", "English", "Mr", "Mrs", "Ms", "Miss", "Thanks", "Sorry", "Excuse", "Look", "My", "Our"}
+
+
+def lesson_names(text: str) -> List[str]:
+    """課文人物的名字（對話的說話者、「Bella is my sister」「I'm Gina」「his name is Scott」）。
+    英文題目不能用這些人物出題：會變成考課文情節（12/17 實測：「Nick's sister, Bella, is a ___ teacher.」）。"""
+    t = (text or "").replace("’", "'")
+    found = re.findall(r"(?m)^\s*([A-Z][a-z]{2,12})\s*:", t)
+    found += re.findall(r"\b([A-Z][a-z]{2,12}) is (?:my|his|her|our|their|[A-Z][a-z]+'s)\b", t)
+    found += re.findall(r"\b(?:I'm|I am|name is|This is)\s+([A-Z][a-z]{2,12})\b", t)
+    out = []
+    for n in found:
+        if n not in _NOT_NAMES and n not in out:
+            out.append(n)
+    return out[:20]
+
+
 def clean_lines(text: str) -> List[str]:
     out = []
     for line in (text or "").split("\n"):
