@@ -21,7 +21,7 @@ from schemas import ExamGenerateReq, ExamUpdateReq, QuestionTypeEntry
 from services.ai_service import AIService, friendly_ai_error
 from services.errors import user_message
 from services.prompt_service import PromptService
-from services import charts, concept_parts, syllabus_service as syl
+from services import charts, concept_parts, moe_dict, syllabus_service as syl
 from services.validation_service import (ValidationPipelineService, ValidationResult, answer_in_context, answer_in_stem, copied_from,
                                          missing_context, needs_figure, similar_stem)
 from services.prompt_catalog import READING_GROUPS
@@ -479,7 +479,7 @@ class ExamService:
             self._raise_if_nothing(results)
             progress_cb("done", {"saved": len(results), "skipped": skipped,
                                  "flagged": getattr(self, "_flagged", []),
-                                 "verification": self.verification_summary(req, results),
+                                 "verification": self.verification_summary(req, results, skipped),
                                  "ids": [str(e.id) for e in results],
                                  # 讀圖出題：哪些題目要附圖、附哪一頁的哪一塊（前端裁好圖再交回來看圖驗算）
                                  "figures": [{"id": str(e.id), "page": e.content["figure"]["page"],
@@ -604,6 +604,15 @@ class ExamService:
                     # 程式已經確定要重出：不送 AI 驗算、也不送 Gemini 比對重複（省額度）
                     self._vlog[raw].update(status="issue", note=prog[1], by="程式")
                     continue
+            if "國文" in subject and q_type == "fill" and self._zh_dict_verified(node):
+                # 字音、改錯字查辭典確認過答案：以辭典為準，不送 AI（實測 Cloudflare 把查辭典確認的答案說成錯的）
+                self._vlog[raw].update(status="ok", by="教育部辭典", how="查辭典", note="")
+                continue
+            if "國文" in subject and q_type == "fill":   # 注釋題：給驗算的 AI 教育部簡編本的釋義當標準（國中的標準解釋）
+                term = "".join(moe_dict.HAN.findall(moe_dict.word_part(node.get("stem") or "")))
+                meaning = moe_dict.definition(term) if 2 <= len(term) <= 8 else ""
+                if meaning:
+                    stem += f"\n（教育部《國語辭典簡編本》「{term}」的釋義，請以此為標準判斷答案：{meaning[:200]}）"
             unique = (q_type in ("single", "multiple")
                       or (q_type in ("fill", "calculation") and science)
                       or (q_type == "short" and "英" in subject and re.search(r"句型改寫|改正錯誤", stem)))
@@ -617,6 +626,8 @@ class ExamService:
             self._verify_judge(req, q_type, judge_items, context, out, leak)
         if leak and (solve_items or judge_items):
             self._leak_second_opinion(req, q_type, solve_items + judge_items, context, out)
+        if "國文" in subject and q_type == "single" and solve_items:
+            self._zh_review(req, solve_items, context, out)
         if self.prompt.focus and (solve_items or judge_items):
             self._overlap_check(req, q_type, solve_items + judge_items, context, out)
         for i, why in program_bad.items():   # 程式算的比 AI 準：換一題（不是標「請確認答案」）
@@ -718,6 +729,123 @@ class ExamService:
             if real and not (out[i] or "").startswith(self.LEAK_MARK):
                 out[i] = f"{self.LEAK_MARK}（換句話說也算）：「{quote[:40]}」"
                 logger.warning("第 %d 題 Gemini 判斷洩題：%s（題目：%s）", i + 1, why[:60], stem[:40])
+
+    # 【System 2】國文選擇題請 Gemini 逐一判斷每個選項（老師要求：多花額度沒關係，要對）。
+    # 線上實測（12/17 本機小考）：「成語使用何者最恰當」(A) 不相上下、(B) 考前熬夜臨陣磨槍、(C) 看小說津津有味，
+    # 三個都用對了，Cloudflare（Llama）驗算說沒問題；另一題 (B)(D) 根本不是成語，一眼就能排除，也說沒問題。
+    # 兩個以上選項對、Gemini 選的和答案不同、誘答選項沒有鑑別度 → 整題重出。Gemini 沒審到要記在題目上，不悄悄跳過。
+    ZH_JUDGE = "gemini"
+    # 老師要求：Gemini 沒複審到（沒金鑰、額度用完）的國文選擇題不存，寫明原因。不重出、不補題（Gemini 還是審不了，白花出題額度）
+    ZH_DOWN_MARK = "國文選擇題 Gemini 沒有複審到"
+    _ZH_RULE = (
+        "請像國中國文老師審考卷，逐題、逐一選項判斷，標準以教育部《國語辭典簡編本》、《國語一字多音審訂表》和國中課本為準：\n"
+        "1. correct：依題幹要求，把「每一個」符合要求的選項字母都寫出來（成語、詞語用法恰當的、字音字形正確的、修辭判斷正確的…）。"
+        "不要先看出題者的答案再找理由；每個選項都要單獨判斷，例如「考前熬夜苦讀是臨陣磨槍」用法正確，就要算進去。\n"
+        "2. weak：寫出「沒有鑑別度」的誘答選項字母：學生一眼就能排除（根本不是成語或詞語、和題目無關、和其他選項不同類、明顯荒謬）。"
+        "好的誘答選項是學生真的會選錯的（形近字、音近字、義近詞、常見誤用），這種不要寫進 weak。\n"
+        "3. flaw：題目本身有問題才寫，例如題幹說「替換後」卻沒寫要換成什麼、題幹要求不清楚、學生看了不知道要比什麼；沒有就寫空字串。\n"
+        "4. why：用一句話說明你的判斷（有選項也對、或誘答太弱時要說是哪個、為什麼）。")
+
+    def _zh_review(self, req: ExamGenerateReq, items, context: Optional[str], out: list) -> None:
+        """國文單選題請 Gemini 判斷：每個選項對不對、誘答選項有沒有鑑別度。不合格的寫進 out（重出）。"""
+        system = f"你是台灣{req.grade or ''}國文的資深命題老師，負責審查選擇題。" + self._ZH_RULE
+        shown = [(i, stem, opts, "") for i, stem, opts, _ in items]
+        user = ((f"【題組共用題材】\n{context}\n\n" if context else "")
+                + f"請逐題判斷以下 {len(items)} 道選擇題，results 依題號順序回傳 {len(items)} 筆：\n\n"
+                + self._item_lines(shown, with_answer=False))
+        arr = {"type": "array", "items": {"type": "string"}}
+        schema = {"type": "object", "properties": {"results": {"type": "array", "items": {
+            "type": "object", "properties": {"correct": arr, "weak": arr, "flaw": {"type": "string"}, "why": {"type": "string"}},
+            "required": ["correct", "weak", "flaw", "why"]}}}, "required": ["results"]}
+        raw = self.ai.ask_only(self.ZH_JUDGE, system, user, schema)
+        try:
+            res = json.loads(self._extract_json(raw or ""))["results"]
+            if not isinstance(res, list) or len(res) != len(items):
+                raise ValueError(f"回了 {len(res) if isinstance(res, list) else '?'} 筆，題目有 {len(items)} 題")
+        except Exception as e:
+            why = self.ai.last_ask_error or (str(e) if isinstance(e, ValueError) else "回傳格式不對")
+            logger.warning("國文選擇題 Gemini 複審沒有審到：%s", why)
+            for i, *_ in items:
+                self._vlog[self._cur_raws[i]].update(zh_by=None, zh_note=f"Gemini 沒有複審到：{why}")
+                if not out[i] or out[i].startswith(VERIFY_MARKS):   # 驗算對不上的也不存成「請確認答案」
+                    out[i] = f"{self.ZH_DOWN_MARK}（{why}），沒辦法確定只有一個答案、誘答選項有鑑別度"
+            return
+        letters = lambda xs: {m.group(0) for x in (xs if isinstance(xs, list) else [xs] if xs else [])
+                              if (m := re.search(r"[A-E]", unicodedata.normalize("NFKC", str(x)).upper()))}
+        for (i, stem, opts, given), r in zip(items, res):
+            r = r or {}
+            correct, weak, why = letters(r.get("correct")), letters(r.get("weak")), str(r.get("why") or "").strip()
+            ans = letters([given])
+            prog = self._zh_word_options(stem, opts)   # 字形題：查辭典決定哪些選項對（實測 Gemini 說「再接再勵」字形正確）
+            who = "查教育部辭典" if prog is not None else "Gemini 複審"
+            if prog is not None:
+                correct, why = prog
+            if len(correct) > 1:
+                bad = f"{self.TWO_MARK}（{who}：{'、'.join(sorted(correct))} 都對）：{why[:80]}"
+            elif prog is not None and not correct:
+                bad = f"{who}：沒有一個選項符合題目要求：{why[:80]}"
+            elif correct and ans and correct != ans:
+                bad = f"{who}：正解是 {next(iter(correct))}，不是 {next(iter(ans))}：{why[:80]}"
+            elif (flaw := str(r.get("flaw") or "").strip()):
+                bad = f"題目本身有問題：{flaw[:80]}"
+            elif weak - ans:
+                bad = (f"誘答選項 {'、'.join(sorted(weak - ans))} 一眼就能排除，沒有鑑別度（要換成學生真的會選錯的："
+                       f"形近、音近、義近或常見誤用）：{why[:80]}")
+            else:
+                bad = None
+            rec = self._vlog[self._cur_raws[i]]
+            rec.update(zh_by=self.ZH_JUDGE, zh_note=bad or f"{who}通過")
+            # 國文選擇題以這裡（Gemini 逐一選項＋查辭典）為準：Cloudflare 獨立解題常解錯國文（實測多題「另外算一次得到 C」
+            # 其實正解沒錯），Gemini 同意出題者的答案、也沒有別的問題，就不因為 Cloudflare 的答案不同而重出
+            if not bad and (out[i] or "").startswith("AI 另外算一次"):
+                rec["zh_note"] += f"（{rec.get('by') or '驗算的 AI'} 解出別的答案，以{who}為準）"
+                out[i] = None
+            if bad and not out[i]:
+                out[i] = bad
+                logger.warning("第 %d 題國文複審不通過：%s（題目：%s）", i + 1, bad[:80], stem[:40])
+
+    @staticmethod
+    def _zh_dict_verified(node: dict) -> bool:
+        """國文字音、改錯字題：查辭典能確認答案就回 True（題目 JSON 還沒存，用題幹的樣子判斷是哪一種）"""
+        stem, ans = str(node.get("stem") or ""), node.get("answers") or []
+        if not isinstance(ans, list) or not ans:
+            return False
+        try:
+            if "錯字" in stem and len(ans) >= 2:
+                why, note = moe_dict.check_correction(stem.split("錯字")[0], str(ans[0]).strip(), str(ans[1]).strip())
+            elif len(ans) == 1 and re.search(r"「[^「」]+」", moe_dict.word_part(stem)):
+                why, note = moe_dict.check_phonetic(stem, str(ans[0]))
+            else:
+                return False
+        except Exception:
+            return False
+        # 要辭典確實查到（不是 unchecked，也不是要改正答案的）才算
+        return not why and note.startswith("教育部")
+
+    @staticmethod
+    def _zh_word_options(stem: str, opts) -> Optional[tuple]:
+        """字形選擇題（選項都是一個詞語或成語，例如「(A) 再接再「勵」」）：查辭典判斷每個選項的寫法對不對。
+        題幹問「正確」→ 對的選項是正解；問「錯誤／錯別字」→ 寫錯的選項是正解。
+        不是這種題目、或辭典連不上，回傳 None（交給 Gemini）。回傳 (正解字母集合, 說明)。"""
+        if not opts or len(opts) < 4:
+            return None
+        want_bad = bool(re.search(r"錯誤|錯別字|錯字|不正確|有誤|用字不當", stem))
+        if not want_bad and not re.search(r"正確|無誤|沒有錯", stem):
+            return None
+        words = []
+        for o in opts:
+            body = re.sub(r"^\s*[（(]?[A-EＡ-Ｅ][)）.．、]?\s*", "", str(o))
+            w = "".join(moe_dict.HAN.findall(body))
+            if not (2 <= len(w) <= 6) or re.search(r"[，。；！？]", body):   # 選項是句子：不是單純的字形題
+                return None
+            words.append(w)
+        try:
+            ok = [moe_dict.is_word(w) for w in words]
+        except moe_dict.DictDown:
+            return None
+        picks = {"ABCDE"[k] for k, good in enumerate(ok) if good != want_bad}
+        bad_words = [w for w, good in zip(words, ok) if not good]
+        return picks, ("查教育部辭典：" + ("、".join(f"「{w}」不是辭典裡的寫法" for w in bad_words) or "四個寫法辭典都有"))
 
     # 【System 2】針對弱點出題：同一份練習的題目之間不能重複、不能互相洩題。
     # 線上實測（等高線判讀 3 題）：三題都是「甲乙丙丁四個地點的等高線特徵」，前兩題正解一樣，
@@ -918,14 +1046,17 @@ class ExamService:
                 {"status": "unchecked", "note": "這題沒有經過 AI 驗算"}
         if rec and "leak_by" in rec:   # 題組小題：Gemini 有沒有判斷洩題（沒判斷到寫原因）
             check.update(leak_by=rec["leak_by"], leak_note=rec.get("leak_note") or "")
+        if rec and "zh_by" in rec:   # 國文選擇題：Gemini 複審結果（沒審到寫原因）
+            check.update(zh_by=rec["zh_by"], zh_note=rec.get("zh_note") or "")
         if rec and rec.get("overlap_note"):   # 針對弱點出題：Gemini 沒檢查到題目之間有沒有重複
             check["overlap_note"] = rec["overlap_note"]
         if rec and rec.get("program_check"):   # 程式畫的圖：程式依圖算過答案
             check["program"] = rec["program_check"]
         exam.content = {**(exam.content or {}), "ai_check": check}
 
-    def verification_summary(self, req: ExamGenerateReq, results: List[ExamEntity]) -> dict:
-        """這次存進題庫的題目，驗算的結果統計（給老師畫面、MCP 回傳、健康檢查頁）。"""
+    def verification_summary(self, req: ExamGenerateReq, results: List[ExamEntity], skipped: Optional[list] = None) -> dict:
+        """這次存進題庫的題目，驗算的結果統計（給老師畫面、MCP 回傳、健康檢查頁）。
+        skipped：沒存的題目；國文選擇題因為 Gemini 沒複審到而沒存的，也要算進「沒複審到」（健康檢查頁亮黃燈）。"""
         counts = {"ok": 0, "issue": 0, "unchecked": 0, "na": 0}
         by, made_by, reasons = set(), set(), []
         for e in results:
@@ -954,6 +1085,12 @@ class ExamService:
                                  (f"，其中 {counts['issue']} 題答案請老師確認" if counts["issue"] else "")
         else:
             summary["message"] = "這次的題目都不需要 AI 驗算"
+        zh_recs = [c for c in (((e.content or {}).get("ai_check") or {}) for e in results) if "zh_by" in c]
+        zh_missed = [c.get("zh_note") or "" for c in zh_recs if not c.get("zh_by")]
+        zh_dropped = [sk.get("reason") or "" for sk in (skipped or [])
+                      if (sk.get("reason") or "").startswith(self.ZH_DOWN_MARK)]
+        summary["zh_reviewed"], summary["zh_unreviewed"] = len(zh_recs) - len(zh_missed), len(zh_missed) + len(zh_dropped)
+        summary["zh_dropped"] = len(zh_dropped)
         overlap_missed = sum(1 for e in results if ((e.content or {}).get("ai_check") or {}).get("overlap_note"))
         summary["overlap_unchecked"] = overlap_missed
         if overlap_missed:
@@ -963,6 +1100,16 @@ class ExamService:
                                    f"（{summary['leak_unjudged_reason'] or '原因不明'}），只用程式和驗算的 AI 檢查")
         elif leak_judged:
             summary["message"] += f"；題組 {leak_judged} 題另外由 Gemini 判斷過有沒有洩題"
+        if zh_dropped:
+            m = re.search(r"（(.*?)）", zh_dropped[0])
+            if not results:
+                summary["message"] = "沒有存任何題目"
+            summary["message"] += (f"；有 {len(zh_dropped)} 題國文選擇題 Gemini 沒複審到（{m.group(1) if m else '原因不明'}），"
+                                   "沒有存（請加 Gemini 金鑰或等額度恢復再出）")
+        elif zh_missed:
+            summary["message"] += f"；有 {len(zh_missed)} 題國文選擇題 Gemini 沒複審到（{zh_missed[0].replace('Gemini 沒有複審到：', '')}）"
+        elif zh_recs:
+            summary["message"] += f"；國文選擇題 {len(zh_recs)} 題另外由 Gemini 逐一選項複審過"
         logger.info("出題驗算結果：%s", summary["message"])
         LAST_CHECK.clear()
         LAST_CHECK.update({**summary, "subject": req.subject, "at": datetime.now().strftime("%Y-%m-%d %H:%M")})
@@ -1197,24 +1344,73 @@ class ExamService:
         return None
 
     @staticmethod
+    def _dict_note(exam: ExamEntity, note: str) -> None:
+        """查辭典的結果記在 content.dict_check（題庫點開看得到）；萌典連不上標 unchecked，不悄悄跳過"""
+        if isinstance(exam.content, dict) and note:
+            unchecked = note.startswith("unchecked：")
+            exam.content["dict_check"] = {"status": "unchecked" if unchecked else "ok",
+                                          "note": note.removeprefix("unchecked："), "by": "教育部辭典（簡編本優先，沒收再查重編本）"}
+
+    @staticmethod
     def _bad_fill(exam: ExamEntity) -> Optional[str]:
         """填充題的格式檢查（參考國中段考卷：條件寫齊、只挖答案）。不合格就回傳原因，合格回傳 None。"""
         stem = exam.stem_text or ""
+        sub = (exam.content or {}).get("_sub_type")
+        if sub == "zh_correction":
+            # 實測：AI 把答案填進「錯字：厲 應改為：___」，只剩一個空格。程式改回標準格式（兩格都空著），不浪費一次重出
+            m = re.search(r"錯字[：:]\s*([^\s_＿]{1,2})\s*[，,、]?\s*(應?改為)", stem)
+            if m:
+                stem = exam.stem_text = stem[:m.start(1)] + "___ " + stem[m.end(1):].lstrip()
+            m = re.search(r"(應?改為)[：:]\s*([^\s_＿]{1,2})\s*$", stem)
+            if m:
+                stem = exam.stem_text = stem[:m.start(2)] + "___"
         blanks = re.findall(r"_{2,}|＿{2,}", stem)
         if not blanks:
             return "填充題沒有填空"
+        # 國文題型不可以混：改錯字＝句子裡「已經有錯字」讓學生訂正（句子本身不挖空）；
+        # 字音字形、注釋＝填充（挖空讓學生寫），題幹不可以出現「錯字」要學生找錯
+        if sub == "zh_correction" and re.search(r"_{2,}|＿{2,}", stem.split("錯字")[0]):
+            return "改錯字題的句子裡挖了空格（那是填充題）；句子要完整寫出、裡面放一個錯字"
         if len(blanks) > 3:
             return f"填充題有 {len(blanks)} 個填空（最多 3 個）"
         answers = exam.answers_data if isinstance(exam.answers_data, list) else None
         if answers is not None and len(answers) != len(blanks):
             return f"填空有 {len(blanks)} 個，答案卻有 {len(answers)} 個"
-        # 國文改錯字：錯字要真的在句子裡，而且錯字和正確字不能一樣
-        if (exam.content or {}).get("_sub_type") == "zh_correction" and answers and len(answers) >= 2:
+        if sub == "zh_correction":
+            if "改為" not in stem or len(blanks) != 2:
+                return "改錯字題格式要是「句子」錯字：___ 應改為：___（兩個空格）"
+        elif sub in ("zh_phonetic", "zh_annotation") and re.search(r"錯字|改為|訂正", stem):
+            return "字音字形／注釋是填充題，不可以寫成找錯字訂正（那是改錯字題）"
+        # 國文改錯字：錯字要真的在句子裡、和正確字形近或音近，訂正後是教育部辭典的詞（查辭典，不花 AI 額度）
+        if sub == "zh_correction" and answers and len(answers) >= 2:
             wrong, right = str(answers[0]).strip(), str(answers[1]).strip()
             if not wrong or wrong == right:
                 return "改錯字題的錯字和正確字一樣（句子裡沒有錯字）"
-            if wrong not in stem.split("錯字")[0]:
+            sentence = stem.split("錯字")[0]
+            if wrong not in sentence:
                 return "改錯字題的錯字沒有出現在句子裡"
+            why, note = moe_dict.check_correction(sentence, wrong, right)
+            if why:
+                return why
+            ExamService._dict_note(exam, note)
+        # 國文字音字形：注音和國字要對得上教育部辭典
+        # 讀音和辭典不一樣：照辭典改正（國字寫注音改答案；注音寫國字改題幹裡的注音），改了什麼記在 dict_check
+        if sub == "zh_phonetic" and answers:
+            clean = moe_dict.word_part(stem) + "：___"   # 拿掉 AI 抄進題幹的作答說明和題號（大題標題已經有說明）
+            if clean != stem and "「" in clean:
+                exam.stem_text = stem = clean
+            why, note = moe_dict.check_phonetic(stem, str(answers[0]))
+            if why:
+                return why
+            if note.startswith("fix:"):
+                _, fixed, note = note.split(":", 2)
+                m = re.search(r"「([^「」]+)」", stem)
+                if m and moe_dict.BOPO.fullmatch(m.group(1).strip()):   # 注音寫國字：題幹的注音寫錯
+                    exam.stem_text = stem[:m.start(1)] + fixed + stem[m.end(1):]
+                else:                                                  # 國字寫注音：答案寫錯
+                    exam.answers_data = [fixed] + list(answers[1:])
+                note = "已改正：" + note
+            ExamService._dict_note(exam, note)
         # 英文字首填空：___ 前面要緊接字首字母，而且要和答案的第一個字母一樣
         if (exam.content or {}).get("_sub_type") == "en_initial":
             m0 = re.search(r"([A-Za-z])(?:_{2,}|＿{2,})", stem)
@@ -1573,7 +1769,9 @@ class ExamService:
             # 選項內容太像（alike）也重出，但重出還是像就照存：教材很短時本來就會考到同幾句，題數比較重要。
             tries = 0
             # 洩題只重出一次：題材本身把答案寫了，同一段題材一直重出也很難好（還有下面的補題再試）
-            while (dup or bad or alike) and tries < (1 if (bad or "").startswith(self.LEAK_MARK) else DUP_RETRIES):
+            zh_down = (bad or "").startswith(self.ZH_DOWN_MARK)   # Gemini 審不了：重出也一樣，直接不存
+            while (dup or bad or alike) and tries < (0 if zh_down else 1 if (bad or "").startswith(self.LEAK_MARK)
+                                                       else DUP_RETRIES):
                 tries += 1
                 why = self._dup_why(dup) if dup else bad or f"選項和第 {alike} 題用的是同幾句課文"
                 logger.warning("第 %d 題%s，第 %d 次重出", o, why, tries)
@@ -1582,7 +1780,7 @@ class ExamService:
                     used = "、".join(dict.fromkeys(q for o in (exam.options_data or []) for q in self._quotes(o)))
                     avoid.append(f"（選項不要再用這幾句：{used[:200]}，換考教材裡其他的句子或觀念）")
                 elif bad and not dup:
-                    avoid.append(f"（上一題不合格：{bad[:40]}）")
+                    avoid.append(f"（上一題不合格：{bad[:120]}）")   # 原因要完整（哪幾個選項太弱、為什麼），AI 才知道怎麼改
                 self._assign([o], draw=not context)
                 again = self._fallback_single(req, q_type, o, 1, o, sub_type, avoid, context, reading=not leak_check)[0]
                 self.prompt.assigned = []
@@ -1711,6 +1909,8 @@ class ExamService:
                         for sk in targets:
                             filled = False
                             leaky = (sk.get("reason") or "").startswith(self.LEAK_MARK)
+                            if (sk.get("reason") or "").startswith(self.ZH_DOWN_MARK):
+                                continue   # Gemini 審不了：補題也一樣審不了，原因照寫、不存
                             for _ in range((1 if leaky else TOPUP_ROUNDS) if gr else 0):
                                 stop_if_exhausted()
                                 avoid = [r.stem_text for r in results if r.stem_text] + [sk.get("stem") or ""]
@@ -1757,7 +1957,9 @@ class ExamService:
                         batch_start += n
                     # 【補題】有題目被擋下來（重複、格式不合格、AI 沒產生）：再出幾輪補上，題數要符合老師的設定。
                     # 補上的題目接手被擋那一題的題號，「沒有存」的清單裡就拿掉那一筆
-                    pending = sorted(skipped[skip_start:] + [{"order": o, "stem": doubt[o][0].stem_text, "doubt": True}
+                    pending = sorted([sk for sk in skipped[skip_start:]   # Gemini 審不了的國文選擇題不補（補了也審不了）
+                                      if not (sk.get("reason") or "").startswith(self.ZH_DOWN_MARK)]
+                                     + [{"order": o, "stem": doubt[o][0].stem_text, "doubt": True}
                                                              for o in doubt if o >= first],
                                      key=lambda t: t["order"])
                     rounds = 0

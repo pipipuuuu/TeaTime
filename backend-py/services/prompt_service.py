@@ -8,7 +8,7 @@ from services.syllabus_service import assign_block
 import re
 from typing import Optional, Dict, Any, List
 
-from services.prompt_catalog import SUB_TYPES, GROUP_TYPES, READING_GROUPS
+from services.prompt_catalog import SUB_TYPES, GROUP_TYPES, READING_GROUPS, ZH_RULES
 
 CONTEXT_LIMIT = 8000  # 給 AI 的教材上限（字）；exam_service 會先依「出題範圍」或濃縮縮到這以內
 
@@ -308,6 +308,8 @@ class PromptService:
             intro = f"你是一位台灣{grade}{subject}的資深命題教師，擅長仿照{style}的風格出題，題目要像真的考卷。\n\n"
         else:
             intro = f"你是一位台灣{grade}「{subject}」課程的資深命題教師，題目要符合這門課的專業內容與用語。\n\n"
+        if subject == "國文":   # 國文題型定義、鑑別度、形近音近字（單題和題組的 system prompt 都經過這裡）
+            intro += ZH_RULES + "\n"
         return intro
 
     def build_system_prompt(self, subject: str, grade: str, q_type: str = "single") -> str:
