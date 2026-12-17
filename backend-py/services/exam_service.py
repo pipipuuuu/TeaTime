@@ -27,6 +27,7 @@ from services.validation_service import (ValidationPipelineService, ValidationRe
 from services.prompt_catalog import READING_GROUPS
 from services.range_service import select_range
 from services.parts_service import select_parts
+from services.answer_balance import AnswerBalancer
 from services.scan_service import ScanService
 from services.prompt_service import CONTEXT_LIMIT, example_parts, example_stem
 
@@ -64,6 +65,8 @@ class ExamService:
         # 【驗算紀錄】每一份 AI 回覆（原始文字）→ 這題的驗算結果 {status, by, made_by, note}。
         # 存題時寫進 content.ai_check，出完題整理成 verification 摘要（老師畫面、MCP 結果、健康檢查頁都看得到）
         self._vlog: Dict[str, dict] = {}
+        # 單選題的答案平均分到 A～D（AI 很愛放 A）：出完題、驗算之前由程式對調選項
+        self._balancer = AnswerBalancer()
 
     # ── 課綱考點 ─────────────────────────────────────────────────────────────
     def _plan_syllabus(self, req: ExamGenerateReq) -> None:
@@ -377,6 +380,49 @@ class ExamService:
             return "照抄課本的例題或練習題（要改情境、數字重新出題）"
         return None
 
+    # 英文縮寫還原成完整寫法再比（課文 He's，題目 He is 也算照抄）
+    _EN_CONTRACT = [(r"\b(he|she|it|who|what|that|there|where)'s\b", r"\1 is"), (r"\bi'm\b", "i am"),
+                    (r"\b(you|we|they)'re\b", r"\1 are"), (r"\bisn't\b", "is not"), (r"\baren't\b", "are not"),
+                    (r"\b(\w+)n't\b", r"\1 not"), (r"\b(\w+)'ll\b", r"\1 will")]
+
+    @classmethod
+    def _en_words(cls, text: str) -> List[str]:
+        t = unicodedata.normalize("NFKC", text or "").lower().replace("’", "'")
+        for pat, to in cls._EN_CONTRACT:
+            t = re.sub(pat, to, t)
+        return re.findall(r"[a-z]+", t)
+
+    @classmethod
+    def _copied_lesson_en(cls, exam: ExamEntity, req: ExamGenerateReq, q_type: str, context: Optional[str]) -> Optional[str]:
+        """【System 2】英文單選、填充不能把課文的句子照抄（或挖空）來考：學生要讀過課文才答得出來（老師 12/17 回饋）。
+        題目和課文有兩段以上連續 5 個字一樣，或一段連續 7 個字一樣，就算照抄。題組（閱讀、克漏字）、有中文提示的題目不檢查。
+        只靠程式抓不到「沒照抄、但還是考課文情節」的題目，那種靠出題規則（EN_LESSON_RULE）和驗算的 AI（_EN_LESSON_CHECK）。"""
+        if "英" not in (req.subject or "") or context or q_type not in ("single", "fill") or not req.documentContext:
+            return None
+        if re.search(r"[\(（]\s*[\u4e00-\u9fff]", exam.stem_text or ""):
+            return None   # 有中文提示（例如「(消防員)」）：沒讀過課文也答得出來，用課文句子考單字可以
+        stem = re.sub(r"_{2,}|\(\s*\)|（\s*）", " ", exam.stem_text or "")
+        words = cls._en_words(stem)
+        if len(words) < 5:
+            return None
+        book = " " + " ".join(cls._en_words(req.documentContext)) + " "
+        runs, k, longest = set(), 0, 0
+        while k + 5 <= len(words):
+            n = 5
+            if f" {' '.join(words[k:k + n])} " in book:
+                while k + n < len(words) and f" {' '.join(words[k:k + n + 1])} " in book:
+                    n += 1
+                runs.add(" ".join(words[k:k + n]))
+                longest = max(longest, n)
+                k += n
+            else:
+                k += 1
+        if len(runs) >= 2 or longest >= 7:
+            quote = max(runs, key=len)
+            return (f"照抄課文的句子來考（「{quote[:40]}」），要讀過課文才答得出來；"
+                    "要把單字、文法放進新的句子和情境")
+        return None
+
     @staticmethod
     def _drop_repeated_context(exam: ExamEntity, context: Optional[str]) -> None:
         """題組小題的題幹又整段貼了題材（考卷上題材已經印在前面）：拿掉重複的那段。
@@ -424,8 +470,30 @@ class ExamService:
                 return f"題幹自己把答案寫出來了（「{hit[:30]}」），學生不用想就答得出來"
         return None
 
-    def _bad_context(self, ctx: str, earlier: Optional[List[str]] = None) -> Optional[str]:
-        """題組的共用題材不合格的原因：要看圖、本身是題目、照抄範例、和前面的題組題材幾乎一樣。"""
+    # 英文題組的題材寫成摘要（12/17 實測：「Dialogue at school between Ann and Nick about…」，學生根本沒文章可讀）
+    _EN_SUMMARY = re.compile(r"^\s*(?:a\s+|the\s+)?(?:dialogue|conversation|passage|reading|story|text|article)\b.{0,60}\b(?:between|about)\b"
+                             r"|^\s*this\s+(?:is\s+)?(?:a\s+)?(?:dialogue|conversation|passage|story)", re.I)
+
+    def _bad_en_context(self, ctx: str, group_type: Optional[str], n_items: int) -> Optional[str]:
+        """英文讀文章的題組：題材一定要是一段真的文章（不是摘要）；克漏字的空格數要和小題數一樣。"""
+        words = len(re.findall(r"[A-Za-z]+", ctx))
+        sentences = len(re.findall(r"[.!?](?=\s|$|[\"'”’])", ctx))
+        if self._EN_SUMMARY.search(ctx) or words < 40 or sentences < 3:
+            return ("題材不是一段文章（只有摘要或說明、太短）；context 要放完整的英文文章或對話，"
+                    "可以用講義 Reading、Dialogue 的原文或改寫，學生讀這段才能作答")
+        if group_type == "en_cloze_group":
+            blanks = {int(b) for b in re.findall(r"[\(（]\s*(\d{1,2})\s*[\)）]", ctx)}
+            if not all(k in blanks for k in range(1, n_items + 1)):
+                return f"克漏字的文章要依序標出 (1)～({n_items}) 共 {n_items} 個空格，每一小題考一格"
+        return None
+
+    def _bad_context(self, ctx: str, earlier: Optional[List[str]] = None, subject: str = "",
+                     group_type: Optional[str] = None, n_items: int = 0) -> Optional[str]:
+        """題組的共用題材不合格的原因：要看圖、本身是題目、照抄範例、和前面的題組題材幾乎一樣；英文讀文章的題組沒附文章。"""
+        if "英" in (subject or "") and group_type in ("en_reading_group", "en_cloze_group"):
+            why = self._bad_en_context(ctx, group_type, n_items)
+            if why:
+                return why
         if needs_figure(ctx) and not getattr(self, "_figs", None):   # 讀圖出題時題材可以提到附的圖
             return "題材要看圖（或沒附上的表），但考卷不能附圖；請改用文字把數據寫清楚，表格寫成文字表格（用「｜」分欄）"
         if re.search(r"[？?]\s*$", ctx):
@@ -671,6 +739,14 @@ class ExamService:
                     "作答需要的數據或情境沒寫在題目裡（只寫在解析不算）、要看圖或表才能作答但題目沒有附、"
                     "題幹自己就把答案說出來了（換句話說也算，例如題幹寫「冬季吹東北季風」又問冬季吹什麼風）），"
                     "沒有問題就寫空字串。只挑真正的錯誤，不要挑寫作風格或難易度。")
+
+    # 英文：要讀過課文才答得出來的題目（考課文情節、把課文句子挖空），驗算的 AI 也要挑出來
+    _EN_LESSON_CHECK = ("英文題目另外檢查：學生沒讀過課本課文，只看題目本身也要能作答且只有一個答案；"
+                        "如果要知道課文情節（人物的關係、職業、誰說了什麼）才選得出來，或是好幾個選項放進去文法和句意都說得通，"
+                        "在 issue 寫「要讀過課文才答得出來」。")
+
+    def _subject_check(self, req: ExamGenerateReq, context: Optional[str]) -> str:
+        return self._EN_LESSON_CHECK if ("英" in (req.subject or "") and not context) else ""
 
     # 【System 2】題組洩題：換句話說也算（老師要求：「不可以換句話說洩題」）
     _LEAK_RULE = ("另外請判斷每一題是不是「題材洩題」：學生不需要課本學過的知識，只要在題組題材裡找到對應的句子，"
@@ -1171,7 +1247,8 @@ class ExamService:
         system = (f"你是台灣{req.grade or ''}{subject}的老師，負責驗算和審查考卷。請只根據題目本身，獨立、仔細地解出每一題，"
                   f"先在 work 寫出簡短的過程，再在 answer {how}。題目沒有附答案，不要猜出題者的意思。" + self._REVIEW_RULE
                   + (self._NONE_RULE if none_ok else "")
-                  + (self._TWO_RULE if two else "") + (self._LEAK_RULE if leak else "") + self._focus_rule())
+                  + (self._TWO_RULE if two else "") + (self._LEAK_RULE if leak else "") + self._focus_rule()
+                  + self._subject_check(req, context))
         user = ((f"【題組共用題材】\n{context}\n\n" if context else "")
                 + f"請解出並審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n" + self._item_lines(items))
         props = {"work": {"type": "string"}, "answer": {"type": "string"}, "issue": {"type": "string"},
@@ -1211,7 +1288,8 @@ class ExamService:
                   "請判斷：(1) 出題者的答案是否正確——這類題目的正確答案可能不只一種寫法，只要是可以接受的正確答案就算對，"
                   "不要因為和你想的寫法不同就判錯；(2) 題目本身有沒有問題。"
                   "答案錯誤或題目有問題時 ok 填 false，並在 issue 寫出原因；兩者都沒問題 ok 填 true、issue 寫空字串。"
-                  + self._REVIEW_RULE + (self._LEAK_RULE if leak else "") + self._focus_rule())
+                  + self._REVIEW_RULE + (self._LEAK_RULE if leak else "") + self._focus_rule()
+                  + self._subject_check(req, context))
         user = ((f"【題組共用題材】\n{context}\n\n" if context else "")
                 + f"請審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n"
                 + self._item_lines(items, with_answer=True))
@@ -1651,8 +1729,14 @@ class ExamService:
                 remaining -= batch_count
                 batch_start += batch_count
 
-    def _batch_with_retry(self, *args, **kwargs) -> List[str]:
-        return self._inject_charts(self._batch_with_retry_raw(*args, **kwargs))
+    def _batch_with_retry(self, req: ExamGenerateReq, q_type: str, *args, **kwargs) -> List[str]:
+        return self._balance(q_type, self._inject_charts(self._batch_with_retry_raw(req, q_type, *args, **kwargs)))
+
+    def _balance(self, q_type: str, raws: List[str]) -> List[str]:
+        """單選題：正確選項換到目前最少當答案的位置（A～D 平均），解析裡的選項字母一起換。要在驗算之前做。"""
+        if q_type != "single":
+            return raws
+        return [r if (not r or self._is_mock(r)) else self._balancer.balance_raw(r, self._extract_json) for r in raws]
 
     def _batch_with_retry_raw(
         self, req: ExamGenerateReq, q_type: str, batch_start: int, count: int, global_start: int,
@@ -1693,7 +1777,7 @@ class ExamService:
                          sub_type: Optional[str] = None, avoid_stems: Optional[List[str]] = None,
                          context: Optional[str] = None, reading: bool = False) -> List[str]:
         raws = self._fallback_single_raw(req, q_type, batch_start, count, global_start, sub_type, avoid_stems, context, reading)
-        return raws if context else self._inject_charts(raws)
+        return self._balance(q_type, raws if context else self._inject_charts(raws))
 
     def _fallback_single_raw(
         self, req: ExamGenerateReq, q_type: str, batch_start: int, count: int, global_start: int,
@@ -1746,6 +1830,7 @@ class ExamService:
         sections = [s for s in req.sections if self._section_count(s) > 0]
         total = min(sum(self._section_count(s) for s in sections), MAX_QUESTIONS)
         flagged = self._flagged = []   # 答案 AI 沒辦法確定、請老師確認的題目（done 事件會帶給前端）
+        self._balancer = AnswerBalancer()   # 每一份考卷重新算 A～D 各當過幾次答案
         doubt: dict = {}               # 題號 → (題目, 原因)：驗算對不上、先放著等補題換掉的題目
         batch_id = uuid.uuid4()
         idx = 0
@@ -1761,7 +1846,7 @@ class ExamService:
                                         q_type, points, o, total, batch_id)
                 exam.content = {**(exam.content or {}), **self._syl_extra(ai_response, o)}
                 return bool(self._dup(exam, results) or self._copied_example(exam) or self._copied_textbook(exam, req)
-                            or self._unanswerable(exam, None) or self._answer_given(exam, q_type, None)
+                            or self._copied_lesson_en(exam, req, q_type, None) or self._unanswerable(exam, None) or self._answer_given(exam, q_type, None)
                             or self._bad_format(exam, q_type) or self._off_part(exam, o))
             except Exception:
                 return False
@@ -1786,7 +1871,7 @@ class ExamService:
             dup = self._dup(exam, results)
             alike = None if dup else self._overlap_of(exam, results)
             bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
-                   or self._answer_given(exam, q_type, leak_ctx, group=bool(context)) or self._bad_format(exam, q_type)
+                   or self._copied_lesson_en(exam, req, q_type, context) or self._answer_given(exam, q_type, leak_ctx, group=bool(context)) or self._bad_format(exam, q_type)
                    or (None if context else self._off_part(exam, o))
                    or (wrong if (wrong or dup or raw_now in self._vlog or self._is_mock(raw_now))
                        # 整批驗算時先被程式判定不合格、沒送去驗算，這裡卻都通過了（線上實測 12/17：兩邊判斷不一樣，
@@ -1822,7 +1907,7 @@ class ExamService:
                 dup = self._dup(exam, results)
                 alike = None if dup else self._overlap_of(exam, results)
                 bad = (self._copied_example(exam) or self._copied_textbook(exam, req) or self._unanswerable(exam, context)
-                       or self._answer_given(exam, q_type, leak_ctx, group=bool(context)) or self._bad_format(exam, q_type)
+                       or self._copied_lesson_en(exam, req, q_type, context) or self._answer_given(exam, q_type, leak_ctx, group=bool(context)) or self._bad_format(exam, q_type)
                        or (None if context else self._off_part(exam, o))
                        or self._verify(req, q_type, [again], context, leak_check=leak_check)[0])
             self._attach_check(exam, raw_now)
@@ -2051,8 +2136,20 @@ class ExamService:
             try:
                 data = json.loads(self._extract_json(raw))
                 ctx, arr = (data.get("context") or "").strip(), data.get("questions") or []
+                if isinstance(arr, list):   # 單選小題的答案也要平均分到 A～D（克漏字、閱讀測驗也是）
+                    for q, t in zip(arr, item_types):
+                        if t == "single" and isinstance(q, dict):
+                            self._balancer.balance_node(q)
                 if ctx and isinstance(arr, list) and len(arr) >= len(item_types):
-                    why = self._bad_context(ctx, earlier_contexts)
+                    why = self._bad_context(ctx, earlier_contexts, req.subject or "", sec.groupType, len(item_types))
+                    if not why and sec.groupType == "en_cloze_group":
+                        # 克漏字每一小題都要考一個空格（12/17 實測：5 格只考了第 1 格，其他小題變成閱讀理解）
+                        off = [n for n, q in enumerate(arr[:len(item_types)], 1)
+                               if not (isinstance(q, dict) and re.search(rf"[\(（]\s*{n}\s*[\)）]|第\s*{n}\s*格|blank\s*{n}\b",
+                                                                          str(q.get("stem") or ""), re.I))]
+                        if off:
+                            why = (f"克漏字第 {'、'.join(map(str, off))} 小題沒有考對應的空格；"
+                                   "第 n 小題的 stem 要寫「第 (n) 格應填入：」，選項是填進那一格的字詞")
                     if not why:
                         items = [json.dumps(q, ensure_ascii=False) for q in arr]
                         n_items = len(item_types)

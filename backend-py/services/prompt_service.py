@@ -220,6 +220,31 @@ class PromptService:
                     "要改成只給「丙測站海拔 2,400 公尺、年均溫 11℃，同緯度的平地測站年均溫 23℃」，讓學生自己推論）。"
                     "小題要問成因、名稱、結論時，題材裡不能有「因為、由於、因…而、所以、屬於、稱為」這類直接說出答案的句子，"
                     "題目本身也不要把原因先講出來。\n")
+    # 英文：課文是單字、文法、句型的來源，不考課文情節（老師 12/17：「英文不能直接抓課文來考」）
+    EN_LESSON_RULE = ("【英文：不考課文內容】講義只是這次要考的單字、文法、句型的來源。"
+                      "題目要能只靠題目本身作答，學生沒讀過這課課文也答得出來："
+                      "不可以考課文情節（人物的關係、職業、誰說了什麼、發生什麼事），"
+                      "不可以把課文的句子照抄或挖空來考（例如課文寫 He is our new PE teacher，就不能出 He is our new PE ___ 再給 teacher／student／farmer／doctor）；"
+                      "要把單字、文法放進新的句子、新的情境，題幹本身要有足夠線索（上下文、A／B 對話、中文提示）讓只有一個答案說得通。"
+                      "可以考課文的單字、文法、句型、翻譯；只有閱讀測驗（題目附上整段文章）才可以考文章內容。\n")
+    EN_PASSAGE_RULE = ("【英文題組：一定要附文章】context 要放一段完整的英文文章或對話（學生讀這段才能作答），"
+                       "可以直接用講義 Reading、Dialogue 的原文，或照課文的單字、文法改寫成新的短文；"
+                       "不可以寫成「這是一段關於…的對話」「Dialogue between A and B about…」這種摘要或說明，也不可以只寫題目要求。\n")
+    EN_CLOZE_RULE = ("【克漏字】每一小題都考 context 裡的一個空格：第 n 小題的 stem 寫「第 (n) 格應填入：」，"
+                     "不可以出成閱讀理解問題；context 裡 (1)、(2)…的數量要和小題數一樣。\n")
+
+    def english_rule(self, subject: str, group_type: Optional[str] = None) -> str:
+        """英文的額外規則：一般題目不考課文內容；讀文章的題組一定要附文章（克漏字每小題考一格）"""
+        if "英" not in (subject or ""):
+            return ""
+        if group_type == "en_cloze_group":
+            return self.EN_PASSAGE_RULE + self.EN_CLOZE_RULE
+        if group_type in READING_GROUPS:
+            return self.EN_PASSAGE_RULE
+        if group_type:
+            return self.EN_LESSON_RULE + self.EN_PASSAGE_RULE
+        return self.EN_LESSON_RULE
+
     READING_LEAK_RULE = ("【題材不能把答案講完】細節題最多一題，而且選項要換句話說，不能和文章一字不差；"
                          "其他小題考推論、主旨、字義、寫作手法，答案不能直接從文章抄到。\n")
 
@@ -249,6 +274,7 @@ class PromptService:
             if rule:
                 parts.append("每個小題沿用以下出題規則，但題材改由 context 提供（小題中不要再另附短文）：\n" + rule)
         parts.append(self.READING_LEAK_RULE if group_type in READING_GROUPS else self.NO_LEAK_RULE)
+        parts.append(self.english_rule(subject, group_type or "group"))
         if bloom_target:
             parts.append(f"目標認知層次：{bloom_target}\n")
         parts.append(f"\n先把共用題材寫在 context，再依序出以下 {len(item_types)} 個小題放進 questions 陣列（數量與順序必須完全一致）：\n")
@@ -346,6 +372,8 @@ class PromptService:
             parts.append(f"目標認知層次：{bloom_target}\n")
         parts.append(self.TYPE_SUFFIX.get(q_type, self.TYPE_SUFFIX["single"]))
         parts.append(self.sub_type_instruction(sub_type))
+        if not reading:   # 閱讀測驗題組的小題本來就考文章內容
+            parts.append(self.english_rule(subject))
         parts.append(assign_block(self.assigned))
         parts.append(self.focus_block())
         parts.append(self.avoid_block(avoid_stems))
@@ -391,6 +419,8 @@ class PromptService:
         parts.append(batch_suffix.get(q_type, batch_suffix["single"]))
         parts.append(self.sub_type_instruction(sub_type))
         parts.append("各題目之間題幹與選項須有明顯差異，避免重複。\n")
+        if sub_type not in ("en_reading", "en_cloze"):   # 單題的閱讀、克漏字題幹自己附短文
+            parts.append(self.english_rule(subject))
         parts.append(assign_block(self.assigned))
         parts.append(self.focus_block())
         parts.append(self.avoid_block(avoid_stems))
