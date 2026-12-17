@@ -24,7 +24,7 @@ class JsonReq(BaseModel):
     content: str
     json_schema: Optional[dict] = Field(default=None, alias="schema")
     maxTokens: int = 2048
-    aiFirst: Optional[str] = None   # 先用哪個 AI：gemini／cloudflare；不填或 auto 照 .env
+    aiFirst: Optional[str] = None   # 先用哪個 AI：atp（老師的付費 AI）／gemini／cloudflare；不填或 auto 照 .env
 
     model_config = {"populate_by_name": True}
 
@@ -36,6 +36,20 @@ def _gemini_schema(s):
     if isinstance(s, list):
         return [_gemini_schema(v) for v in s]
     return s
+
+
+@router.get("/status")
+def ai_status():
+    """出題畫面「先用哪個 AI」顯示用：現在實際先用哪個 AI、老師的付費 AI 今天用了多少。
+    不呼叫任何 AI、不花錢（只看設定和資料庫的用量紀錄）。"""
+    from services import atp
+    ai = AIService()
+    why = atp.usable("gen") if atp.key() else "沒有設定"
+    st = atp.status()
+    main = ai.provider if (ai.provider != "atp" or why is None) else ai.free_first
+    return {"main": main, "free_first": ai.free_first,
+            "paid": {"configured": st["configured"], "available": why is None, "reason": why or "",
+                     "model": st["models"]["gen"], "spent": round(st["spent"], 4), "cap": st["cap"]}}
 
 
 @router.post("/json")

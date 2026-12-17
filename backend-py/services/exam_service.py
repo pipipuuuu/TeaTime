@@ -1492,6 +1492,10 @@ class ExamService:
 
     def _bad_format(self, exam: ExamEntity, q_type: str) -> Optional[str]:
         """各題型的格式檢查（能用程式判斷的錯誤），不合格回傳原因。"""
+        if not (exam.stem_text or "").strip():
+            # 實測（12/17 付費 AI 國文小考）：重出時 AI 只回了一個「B」（把出題指令當題目作答），解析不出題目，
+            # 卻存成一題沒有題幹、沒有答案的無效題。解析不出題目就重出，不可以存
+            return "AI 回的不是題目（解析不出題幹），重出"
         if (q_type in ("single", "multiple") and exam.options_data
                 and not re.search(r"[A-E]", unicodedata.normalize("NFKC", exam.answer_text or "").upper())):
             return self.NO_ANSWER

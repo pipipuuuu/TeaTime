@@ -164,9 +164,11 @@ class AIService:
         """老師在出題畫面選的「先用哪個 AI」：gemini 或 cloudflare；auto／沒選就照 .env 的 AI_PROVIDER。
         選的那個沒設定（例如 Render 沒有 GEMINI_API_KEY）就照舊；另一個還是當備用。"""
         name = (name or "").strip().lower()
-        if name not in ("cloudflare", "gemini") or not self._has(name):
+        if name not in ("cloudflare", "gemini", "atp") or not self._has(name):
             return
         self.provider, self.chosen = name, True
+        if name != "atp":   # 選了免費的：免費的兩個互為備用，付費的排最後
+            self.free_first = name
         self.batch_size = 3 if name == "cloudflare" else 10   # 和 __init__ 一樣：Worker 一次回覆的長度有限
         self.throttle_ms = self._throttles[name]
 
@@ -206,7 +208,10 @@ class AIService:
         tail = f"（已經停止出題，已存 {saved} 題）" if saved is not None else ""
         if self.quota_kind() == "daily":
             back = tw_time(time.time() + self.quota_wait())
-            return f"今天的 AI 免費額度都用完了（Cloudflare 和 Gemini），請{back} 後再試{tail}。"
+            paid = ""
+            if atp.key():   # 有付費 AI 卻也不能用：說是為什麼（到每日上限、點數用完…）
+                paid = f"；老師的付費 AI 也不能用（{atp.usable('gen') or '暫時沒有回應'}）"
+            return f"今天的 AI 免費額度都用完了（Cloudflare 和 Gemini）{paid}，請{back} 後再試{tail}。"
         return f"AI 現在請求太頻繁（每分鐘次數上限），請過 1、2 分鐘再試{tail}。"
 
     def _ready(self) -> bool:

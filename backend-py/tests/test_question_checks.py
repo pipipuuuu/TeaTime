@@ -354,6 +354,8 @@ class AnswerRequired(unittest.TestCase):
         self.assertEqual(ExamService()._bad_format(e, "single"), ExamService.NO_ANSWER)
         e.answer_text = "A"
         self.assertNotEqual(ExamService()._bad_format(e, "single"), ExamService.NO_ANSWER)
+        # 實測：AI 只回「B」解析不出題目，不可以存成沒有題幹的無效題
+        self.assertIn("不是題目", ExamService()._bad_format(ExamEntity(stem_text=None, options_data=None), "single"))
 
     def test_group_without_answers_is_rewritten(self):
         from types import SimpleNamespace

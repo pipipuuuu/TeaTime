@@ -64,7 +64,7 @@ class ExamGenerateReq(BaseModel):
     sections: Optional[List[ExamSectionEntry]] = None   # 試卷結構（出題頁的大題設定）
     styleExamples: Optional[List[str]] = None   # 命題範例（出版社試卷題目）：只學風格，存題前會檢查有沒有照抄
     contextLimit: Optional[int] = None          # 沒填出題範圍時教材濃縮到幾字（課本單元用 8000，預設約 4000）
-    aiFirst: Optional[str] = None   # 先用哪個 AI：gemini／cloudflare；不填或 auto 照 .env 的 AI_PROVIDER
+    aiFirst: Optional[str] = None   # 先用哪個 AI：atp（老師的付費 AI）／gemini／cloudflare；不填或 auto 照後端設定
     figures: Optional[List[FigureRef]] = None      # 讀圖出題：教材裡的圖（文字說明），題目可以指定附哪一張
     syllabusPlan: Optional[List[Dict[str, Any]]] = None   # 課綱考點（plan_exam 對好的 [{code, text, focus}]）；不給就出題前自己對
     focusConcept: Optional[str] = None   # 針對弱點出題：每一題都只考這個觀念（學生分析頁勾選的常錯觀念，例如「氣候圖判讀」）
