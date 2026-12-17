@@ -21,7 +21,7 @@ from schemas import ExamGenerateReq, ExamUpdateReq, QuestionTypeEntry
 from services.ai_service import AIService, friendly_ai_error
 from services.errors import user_message
 from services.prompt_service import PromptService
-from services import charts, concept_parts, syllabus_service as syl
+from services import charts, concept_parts, math_check, syllabus_service as syl
 from services.validation_service import (ValidationPipelineService, ValidationResult, answer_in_context, answer_in_stem, copied_from,
                                          missing_context, needs_figure, similar_stem)
 from services.prompt_catalog import READING_GROUPS
@@ -596,6 +596,12 @@ class ExamService:
                 told = self.STATEMENT_REASON
             if told:
                 prog = ("bad", told)
+            if not prog and math_check.is_math(subject):
+                # 【數學】一元一次方程式、純數字算式由程式自己算；解析在改題目、分數寫壞、題幹寫出化簡後的式子也擋
+                # （12/17 實測：答案不在選項裡的題目，驗算的 AI 也跟著選錯，顯示「驗算通過」）。其他科目不會跑這段
+                why = math_check.check(q_type, node.get("stem") or "", opts, given, node.get("explanation") or "")
+                if why:
+                    prog = ("bad", why)
             if prog:   # 程式自己算答案（哪一地最陡、哪個月最多雨、年溫差…）
                 self._vlog[raw]["program_check"] = prog[1]
                 if prog[0] != "ok":
@@ -655,6 +661,9 @@ class ExamService:
     # 線上實測：選項 A「熱蘭遮城」、D「安平古堡」是同一個地方，只靠 issue 自由填寫，驗算的 AI 沒提；改成每題都要明確回答。
     # 原因字串不是 VERIFY_MARKS 開頭：存題時當成不合格重出，重出還是兩個答案就不存（不是存起來標「請確認答案」）。
     TWO_MARK = "不只一個選項是對的"
+    _NONE_RULE = "單選題如果你算出來的正確答案不在四個選項裡，answer 請寫「無」，不要硬選一個最接近的字母。"
+    _NONE_ANSWER = re.compile(r"無|都不對|皆非|沒有正確|不在選項")
+
     _TWO_RULE = ("另外請在 also_correct 寫出：除了你選的答案以外，還有沒有別的選項依課本也算對"
                  "（例如同一個地方、人物、事件的不同名稱，像「熱蘭遮城」和「安平古堡」；兩個選項其實是同一件事換句話說；"
                  "題目沒說清楚，兩種解讀各有一個選項對）。有就寫那些選項的字母，沒有就寫空字串。"
@@ -996,8 +1005,11 @@ class ExamService:
                "calculation": "回答最終答案（含單位）",
                "short": "寫出完整、正確的英文句子（照題目要求改寫或改正，其他部分不要改動）"}[q_type]
         two = q_type == "single"
+        # 【數學】12/17 實測：正確答案不在選項裡時，驗算的 AI 只能回答字母，就跟著選了出題者的錯答案 → 允許回答「無」
+        none_ok = two and math_check.is_math(subject)
         system = (f"你是台灣{req.grade or ''}{subject}的老師，負責驗算和審查考卷。請只根據題目本身，獨立、仔細地解出每一題，"
                   f"先在 work 寫出簡短的過程，再在 answer {how}。題目沒有附答案，不要猜出題者的意思。" + self._REVIEW_RULE
+                  + (self._NONE_RULE if none_ok else "")
                   + (self._TWO_RULE if two else "") + (self._LEAK_RULE if leak else "") + self._focus_rule())
         user = ((f"【題組共用題材】\n{context}\n\n" if context else "")
                 + f"請解出並審查以下 {len(items)} 道題目，results 陣列依題號順序回傳 {len(items)} 筆：\n\n" + self._item_lines(items))
@@ -1022,6 +1034,8 @@ class ExamService:
                 out[i] = both
             elif off:    # 針對弱點出題卻考別的觀念：換一題
                 out[i] = off
+            elif none_ok and self._NONE_ANSWER.search(got) and not re.search(r"[A-D]", unicodedata.normalize("NFKC", got).upper()):
+                out[i] = f"AI 另外算一次得到 {str(r.get('work') or '')[-40:]}，四個選項都不對"
             elif got and not self._same_answer(q_type, given, got):
                 shown = "；".join(map(str, given)) if isinstance(given, list) else str(given)
                 out[i] = f"AI 另外算一次得到 {got[:40]}，和題目給的答案 {shown[:40]} 不一樣"
