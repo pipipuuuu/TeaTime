@@ -222,6 +222,23 @@ class Routing(AtpBase):
         self.assertEqual((reply.tool_calls[0].name, reply.tool_calls[0].arguments), ("records.list", {"a": 1}))
 
 
+class PostgresDecimal(unittest.TestCase):
+    """線上 PostgreSQL 的 SUM 回傳 Decimal（本機 SQLite 回 int，測不到）：12/18 線上每一次出題都 TypeError"""
+    def test_decimal_sum_is_float(self):
+        from decimal import Decimal
+        fake = mock.MagicMock()
+        fake.query.return_value.filter.return_value.scalar.return_value = Decimal("350")
+        with mock.patch("database.SessionLocal", return_value=fake):
+            atp._spent_cache = ("", 0.0, 0.0)
+            usd = atp.spent_today(fresh=True)
+            self.assertIsInstance(usd, float)
+        atp._spent_cache = (atp.today(), Decimal("0.00035"), 0.0)
+        with mock.patch("database.SessionLocal", return_value=fake):
+            atp._record("gpt-6-luna", "unittest", 1, 1, 0.0001)   # Decimal + float 不可以出錯
+        self.assertIsInstance(atp._spent_cache[1], float)
+        atp._spent_cache = ("", 0.0, 0.0)
+
+
 class Ledger(unittest.TestCase):
     """用量真的寫進資料庫、每日上限照資料庫算（本機 SQLite；測完刪掉）"""
     def test_record_and_sum(self):
