@@ -184,7 +184,9 @@ def _request(fam: str, model: str, messages: List[dict], max_tokens: int, temper
     """組出這一種入口的網址和內容（都一定送 stream: false；思考預設關掉）"""
     system = "\n\n".join(m["content"] for m in messages if m.get("role") == "system" and m.get("content"))
     convo = [m for m in messages if m.get("role") != "system"]
-    effort = (os.getenv("ATP_REASONING") or "none").strip()
+    # 思考強度：預設 low。實測（12/17，gpt-6-luna）：送 none／minimal 反而轉到會思考的版本，
+    # 出題一次思考 2,000～5,000 token（佔輸出 83%）；送 low 完全沒有思考、輸出也最短
+    effort = (os.getenv("ATP_REASONING") or "low").strip()
     if fam == "openai":
         payload: dict = {"model": model, "stream": False, "messages": messages,
                          "max_completion_tokens": max_tokens, "temperature": temperature}
@@ -206,7 +208,7 @@ def _request(fam: str, model: str, messages: List[dict], max_tokens: int, temper
     gen: dict = {"maxOutputTokens": max_tokens, "temperature": temperature}   # Gemini 格式
     if json_mode:
         gen["responseMimeType"] = "application/json"
-    if effort == "none" and model not in _no_effort:
+    if effort in ("none", "low", "minimal") and model not in _no_effort:   # Gemini：thinkingBudget 0 實測沒有思考
         gen["thinkingConfig"] = {"thinkingBudget": 0}
     payload = {"contents": [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m.get("content") or ""}]}
                             for m in convo], "generationConfig": gen}

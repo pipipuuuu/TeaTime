@@ -67,7 +67,7 @@ class Rules(AtpBase):
             out = atp.chat("gen", [{"role": "user", "content": "hi"}], max_tokens=300, json_mode=True)
         body = post.call_args.kwargs["json"]
         self.assertIs(body["stream"], False)              # atptoken 預設 true，一定要送 false
-        self.assertEqual(body["reasoning_effort"], "none")  # 思考也算錢
+        self.assertEqual(body["reasoning_effort"], "low")  # 思考也算錢
         self.assertEqual(body["model"], "gpt-6-luna")
         self.assertEqual(body["max_completion_tokens"], 300)
         self.assertNotIn("response_format", body)   # 實測開 JSON 模式平台多塞 4,400 個輸入 token

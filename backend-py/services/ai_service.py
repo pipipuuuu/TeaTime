@@ -296,6 +296,8 @@ class AIService:
             system = (system + "\n\n請直接回傳一個 JSON 物件，不要 markdown、不要其他文字，結構照這個 JSON Schema：\n"
                       + json.dumps(schema, ensure_ascii=False, separators=(",", ":")))
         messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": user}]
+        if name == "atp-verify":   # 實測 Claude 驗算一批常寫到 2,048 token 被截斷（輸出便宜，放寬到 4,096）
+            max_tokens = max(max_tokens, 4096)
         try:
             out = atp.chat(ATP_ROLE[name], messages, max_tokens=max_tokens, temperature=min(temperature, 1.0),
                            json_mode=bool(schema), timeout=timeout)
