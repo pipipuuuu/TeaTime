@@ -123,5 +123,30 @@ class SlotFinderTest(unittest.TestCase):
         self.assertIn("最早 17:45", mon["text"])
 
 
+class TravelRequestTest(unittest.TestCase):
+    """送給 Google Routes API 的內容（不真的連網）。"""
+
+    def _body(self, mode):
+        from unittest import mock
+        from services import travel
+        travel._route_cache.clear()
+        resp = mock.Mock(ok=True)
+        resp.json.return_value = [{"originIndex": 0, "destinationIndex": 0, "duration": "600s", "condition": "ROUTE_EXISTS"}]
+        with mock.patch.object(travel, "api_key", return_value="test-key"), \
+                mock.patch.object(travel.requests, "post", return_value=resp) as post:
+            got, err = travel.travel_minutes(["輔仁大學"], ["新北市新莊區中正路285號"], mode,
+                                             datetime(2030, 1, 7, 9, 0))
+        self.assertEqual((got, err), ({(0, 0): 10}, ""))
+        return post.call_args.kwargs["json"]
+
+    def test_departure_time_only_for_transit(self):
+        # 機車／開車帶出發時間 Google 會回 400（Timestamp cannot be set for TRAFFIC_UNAWARE），實測過
+        self.assertEqual(self._body("transit")["departureTime"], "2030-01-07T09:00:00Z")
+        for mode in ("scooter", "drive", "walk", "bicycle"):
+            body = self._body(mode)
+            self.assertNotIn("departureTime", body, mode)
+            self.assertNotIn("routingPreference", body, mode)  # 即時路況是 Pro 等級，免費量少一半
+
+
 if __name__ == "__main__":
     unittest.main()

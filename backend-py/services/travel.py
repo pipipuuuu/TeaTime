@@ -158,8 +158,11 @@ def travel_minutes(origins: list, destinations: list, mode: str, depart: datetim
     if not api_key():
         return result, "沒有設定 GOOGLE_MAPS_API_KEY"
     body = {"origins": [_waypoint(origins[i]) for i in todo_o], "destinations": [_waypoint(destinations[j]) for j in todo_d],
-            "travelMode": MODES[mode][0], "languageCode": "zh-TW", "regionCode": "TW",
-            "departureTime": depart.strftime("%Y-%m-%dT%H:%M:%SZ")}
+            "travelMode": MODES[mode][0], "languageCode": "zh-TW", "regionCode": "TW"}
+    # 出發時間只給大眾運輸（要查那個時段的班次）。機車、開車、走路帶出發時間 Google 會回 400
+    # （「Timestamp cannot be set for TRAFFIC_UNAWARE」）；改用即時路況（TRAFFIC_AWARE）是 Pro 等級，每月免費量只有一半，所以不用。
+    if MODES[mode][0] == "TRANSIT":
+        body["departureTime"] = depart.strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         r = requests.post("https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix", json=body, timeout=TIMEOUT,
                           headers={"X-Goog-Api-Key": api_key(),
