@@ -32,7 +32,7 @@ CHART_SCHEMAS = {
         "required": ["interval", "features", "points"]},
 }
 
-CHART_NAMES = {"climate": "氣候圖", "contour": "等高線地形圖"}
+CHART_NAMES = {"climate": "氣候圖", "contour": "等高線地形圖", "sci": "圖"}   # sci：自然科看圖題（sci_figures.py）
 
 CHART_RULES = {
     "climate": (
@@ -464,6 +464,13 @@ def _meets(c: dict, goal: str, expect: list) -> bool:
 
 
 def render(kind: str, data) -> Optional[dict]:
+    if kind == "sci":
+        from services import sci_figures
+        return sci_figures.render(data)
+    return _render(kind, data)
+
+
+def _render(kind: str, data) -> Optional[dict]:
     """照資料畫圖。回 {image: data URL, w, h, kind: "chart", chart_kind, chart: 清乾淨的資料, facts: 程式算的事實}；
     資料不合理回 None（題目寫了「下圖」卻沒附圖，會被當成要看圖的題目擋下來重出）"""
     try:
@@ -936,6 +943,9 @@ def _pick(names: List[str], opts: List[str]) -> Optional[List[Optional[int]]]:
 
 def check_answer(kind: str, chart: dict, stem: str, options, answer) -> Optional[Tuple[str, str]]:
     """回 ("ok", 說明)、("wrong", 原因)、("unclear", 原因) 或 None（這題程式算不了）"""
+    if kind == "sci":   # 自然科看圖題：AI 填的 ask_part（正確答案指的構造）由 exam_service 放在 chart["_ask"]
+        from services import sci_figures
+        return sci_figures.check(chart, stem, options, answer, (chart or {}).get("_ask") or "")
     try:
         if kind == "contour":
             c = _clean_contour(chart)
@@ -1201,6 +1211,9 @@ def _numbers(text: str) -> List[Tuple[float, int]]:
 def tells_chart(kind: str, chart, stem: str, options) -> Optional[str]:
     """題目把圖上要讀的東西直接寫出來了（學生不用讀圖就答得出來）：回原因，沒有回 None。
     全部是程式判斷，不花 AI 額度；各子題常見的洩題寫法都列在下面（都是實測遇到的）。"""
+    if kind == "sci":
+        from services import sci_figures
+        return sci_figures.tells(chart, stem, options)
     pat = _TELLS.get(kind)
     if not pat or not isinstance(chart, dict):
         return None
@@ -1322,6 +1335,9 @@ def uses_chart(kind: str, chart, stem: str, options, answer=None) -> Optional[st
     本機實測：「當等高線通過河谷時，彎曲方向有什麼特點」——附了圖，但不看圖也答得出來。
     answer（選擇題的答案字母）：正確的選項也要指到圖上的東西（地點、方位、數字、排序），
     本機實測：「河水由海拔高處流向海拔低處」是對的，可是不看圖也選得出來"""
+    if kind == "sci":
+        from services import sci_figures
+        return sci_figures.uses(chart, stem, options, answer)
     if not isinstance(chart, dict):
         return None
     text = " ".join([stem or ""] + [str(o) for o in options or []])
@@ -1347,3 +1363,148 @@ def uses_chart(kind: str, chart, stem: str, options, answer=None) -> Optional[st
     if chart.get("river") and opts and all(_re.fullmatch(r"(向|往|朝)?正?(東北|東南|西北|西南|東|西|南|北)(方|方向|邊)?(流)?", o) for o in opts):
         return None
     return "題目沒有用到圖上的地點（" + "、".join(names) + "），不看圖、只靠原理也答得出來"
+
+
+# ── 自然科實驗／數據題組：題材裡的數據表由程式畫成圖 ─────────────────────────
+# 自然題組的題材照提示詞用文字表格寫數據（「時間(分)｜溫度(°C)」）。程式把這張表畫成折線圖或長條圖，附在題組上
+# （和社會的氣候圖一樣是程式畫的 SVG，不叫 AI、不花額度；圖的數字直接來自題材，一定和題目一致）。
+# 表格的結果是文字（「維持淡藍色」「呈現紅黃色」）、或只有一列數字，就不畫（畫了也看不出東西）。
+import re as _re_sci
+
+_SCI_NUM = _re_sci.compile(r"^約?\s*([+-−]?\d+(?:\.\d+)?)\s*[A-Za-zμ°℃％%/．.\s公克毫升秒分鐘小時次個顆滴度]*$")
+_SCI_COLORS = ["#2471a3", "#c0392b", "#27ae60"]
+
+
+def _sci_num(cell: str) -> Optional[float]:
+    m = _SCI_NUM.match((cell or "").strip().replace("−", "-"))
+    return float(m.group(1).replace("−", "-")) if m else None
+
+
+def _sci_table(context: str) -> Optional[List[List[str]]]:
+    """題材裡第一張用「｜」分欄的表（連續兩行以上）"""
+    rows: List[List[str]] = []
+    for line in (context or "").split("\n"):
+        cells = [c.strip() for c in _re_sci.split(r"[｜|]", line)]
+        if len(cells) >= 2:
+            rows.append(cells)
+        elif len(rows) >= 2:
+            break
+        else:
+            rows = []
+    return rows if len(rows) >= 3 else None
+
+
+def science_chart(context: str) -> Optional[dict]:
+    """自然題組的題材 → 程式畫的圖（content.figure 的格式，和 render 一樣）；畫不出有意義的圖回 None。
+    第一欄是數字（時間、溫度、距離…）：折線圖；第一欄是名稱（甲、乙、丙試管）：長條圖。
+    只有一樣的數字（控制變因，例如每支試管都加 2 mL）不畫；有文字結果的欄位就整張不畫。"""
+    try:
+        table = _sci_table(context)
+        if not table:
+            return None
+        head, body = table[0], [r for r in table[1:] if len(r) == len(table[0])]
+        if len(body) < 2 or len(body) > 12 or len(head) < 2:
+            return None
+        cols = list(zip(*body))
+        nums = [[_sci_num(c) for c in col] for col in cols]
+        numeric = [all(v is not None for v in col) for col in nums]
+        if any(not numeric[j] for j in range(1, len(head))):
+            return None   # 結果是文字（顏色、有沒有氣泡…）：畫不出來
+        varying = [j for j in range(1, len(head)) if len(set(nums[j])) > 1]
+        if numeric[0]:
+            x = 0
+        elif len(varying) >= 2:
+            # 第一欄是組別（甲、乙、丙），後面第一個會變的數字是操縱變因（光照時數、溫度…）：拿它當橫軸畫折線，
+            # 不要把操縱變因和結果畫在同一個縱軸上（單位不同）
+            x = varying.pop(0)
+        else:
+            x = None
+        ys = varying[:3]
+        if not ys:
+            return None
+        line = x is not None
+        if line and len(set(nums[x])) != len(nums[x]):
+            return None
+        if line and x:
+            head, body = [head[x]] + head[1:], [[r[x]] + r[1:] for r in body]
+            nums = [nums[x]] + nums[1:]
+        svg, w, h = _sci_svg(head, body, nums, ys, line)
+    except Exception:
+        return None
+    url = "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+    return {"image": url, "w": w, "h": h, "kind": "chart", "chart_kind": "science",
+            "description": f"程式依題材的數據畫的{'折線圖' if line else '長條圖'}（{head[0]}與{'、'.join(head[j] for j in ys)}）"}
+
+
+def _sci_ticks(lo: float, hi: float) -> Tuple[float, float, float]:
+    span = hi - lo or abs(hi) or 1
+    raw = span / 5
+    mag = 10 ** math.floor(math.log10(raw))
+    step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
+    return math.floor(lo / step) * step, math.ceil(hi / step) * step, step
+
+
+def _sci_svg(head, body, nums, ys, line) -> Tuple[str, int, int]:
+    W, H = 380, 250
+    L, R, T, B = 52, W - 16, 26 + 14 * (len(ys) > 1), H - 42
+    vals = [v for j in ys for v in nums[j]]
+    lo = min(0.0, min(vals)) if not line or min(vals) >= 0 and min(vals) < (max(vals) - min(vals)) else min(vals)
+    ylo, yhi, ystep = _sci_ticks(lo, max(vals))
+    if yhi == ylo:
+        yhi = ylo + ystep
+
+    def py(v):
+        return B - (v - ylo) / (yhi - ylo) * (B - T)
+
+    font = "Noto Sans TC, Microsoft JhengHei, PingFang TC, sans-serif"
+    p = [f"<svg xmlns='http://www.w3.org/2000/svg' width='{W}' height='{H}' viewBox='0 0 {W} {H}' font-family='{font}'>",
+         f"<rect width='{W}' height='{H}' fill='white'/>"]
+    k = 0
+    while ylo + k * ystep <= yhi + 1e-9:
+        v = ylo + k * ystep
+        p.append(f"<line x1='{L}' y1='{py(v):.1f}' x2='{R}' y2='{py(v):.1f}' stroke='#ddd'/>")
+        p.append(f"<text x='{L - 5}' y='{py(v) + 4:.1f}' font-size='10' text-anchor='end'>{v:g}</text>")
+        k += 1
+    yname = head[ys[0]] if len(ys) == 1 else ""
+    if yname:
+        p.append(f"<text x='{L}' y='{T - 8}' font-size='10' text-anchor='middle'>{_esc(yname)}</text>")
+    n = len(body)
+    if line:
+        xs = nums[0]
+        xlo, xhi, xstep = _sci_ticks(min(xs), max(xs))
+        if min(xs) >= 0 and xlo < 0:
+            xlo = 0
+
+        def px(v):
+            return L + (v - xlo) / ((xhi - xlo) or 1) * (R - L)
+        k = 0
+        while xlo + k * xstep <= xhi + 1e-9:
+            v = xlo + k * xstep
+            p.append(f"<text x='{px(v):.1f}' y='{B + 14}' font-size='10' text-anchor='middle'>{v:g}</text>")
+            k += 1
+        for s, j in enumerate(ys):
+            c = _SCI_COLORS[s]
+            pts = " ".join(f"{px(x):.1f},{py(y):.1f}" for x, y in zip(xs, nums[j]))
+            p.append(f"<polyline points='{pts}' fill='none' stroke='{c}' stroke-width='2'/>")
+            for x, y in zip(xs, nums[j]):
+                p.append(f"<circle cx='{px(x):.1f}' cy='{py(y):.1f}' r='3' fill='{c}'/>")
+    else:
+        cw = (R - L) / n
+        bw = cw * 0.7 / len(ys)
+        for i, row in enumerate(body):
+            p.append(f"<text x='{L + (i + 0.5) * cw:.1f}' y='{B + 14}' font-size='10' text-anchor='middle'>{_esc(row[0][:6])}</text>")
+            for s, j in enumerate(ys):
+                v = nums[j][i]
+                x = L + i * cw + cw * 0.15 + s * bw
+                top = py(max(v, ylo))
+                p.append(f"<rect x='{x:.1f}' y='{top:.1f}' width='{bw:.1f}' height='{max(0.0, py(ylo) - top):.1f}' fill='{_SCI_COLORS[s]}'/>")
+    p.append(f"<text x='{(L + R) / 2:.0f}' y='{H - 8}' font-size='10' text-anchor='middle'>{_esc(head[0])}</text>")
+    if len(ys) > 1:
+        x = L
+        for s, j in enumerate(ys):
+            p.append(f"<rect x='{x}' y='8' width='10' height='10' fill='{_SCI_COLORS[s]}'/>")
+            p.append(f"<text x='{x + 14}' y='17' font-size='10'>{_esc(head[j][:12])}</text>")
+            x += 24 + 11 * len(head[j][:12])
+    p.append(f"<rect x='{L}' y='{T}' width='{R - L}' height='{B - T}' fill='none' stroke='#555'/>")
+    p.append("</svg>")
+    return "".join(p), W, H

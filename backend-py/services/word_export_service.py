@@ -106,8 +106,41 @@ def _strip_opt_prefix(opt: str) -> str:
 
 
 def _section_key(q: ExportQuestion) -> str:
-    """題目在考卷上屬於哪個大題：題組的小題一律放「題組」大題（和前端 sectionKey 一樣），其他照題型。"""
+    """題目在考卷上屬於哪個大題：題組的小題一律放「題組」大題（和前端 sectionKey 一樣），其他照題型。
+    自然科前端會給 section（智能出題設定的大題名稱），照那個分（和前端 scienceSections 一樣）。"""
+    if q.section:
+        return "sec:" + q.section
     return "group" if q.groupId else (q.type or "single")
+
+
+def _split_table(text: str) -> Optional[list]:
+    """自然科題材裡用「｜」分欄的數據（兩行以上連在一起）拆成表格（和前端 splitDataTable 一樣）。
+    回傳 [str 或 [[欄, ...], ...]]；沒有表格回傳 None"""
+    parts, buf, rows = [], [], []
+
+    def flush_text():
+        if "".join(buf).strip():
+            parts.append("\n".join(buf).strip())
+        buf.clear()
+
+    def flush_rows():
+        if len(rows) >= 2:
+            flush_text()
+            parts.append([list(r) for r in rows])
+        else:
+            buf.extend("｜".join(r) for r in rows)
+        rows.clear()
+
+    for line in (text or "").split("\n"):
+        cells = re.split(r"[｜|]", line)
+        if len(cells) >= 2:
+            rows.append([c.strip() for c in cells])
+        else:
+            flush_rows()
+            buf.append(line)
+    flush_rows()
+    flush_text()
+    return parts if any(isinstance(p, list) for p in parts) else None
 
 
 def _group_intro(items: List[ExportQuestion], i: int, num: int) -> Optional[str]:
@@ -123,6 +156,8 @@ def _group_intro(items: List[ExportQuestion], i: int, num: int) -> Optional[str]
         n += 1
     rng = f"第 {num}～{num + n - 1} 題" if n > 1 else f"第 {num} 題"
     context = re.sub(r"[，,。]?\s*請?(?:依據?[^，。]{0,8})?回答下列[^。：:]{0,6}[：:。]?\s*$", "", q.groupContext.strip())
+    if q.science and re.search(r"[｜|]", context.split("\n")[-1]):   # 自然科題材最後一行是數據表：「請回答…」另起一行
+        return f"{context}\n請回答{rng}："
     end = "" if re.search(r"[。！？!?」）)]$", context) else "。"
     return f"{context}{end}請回答{rng}："
 
@@ -325,7 +360,8 @@ class WordExportService:
             for g_idx, (grp, g_type) in enumerate(zip(groups, g_types)):
                 # 大題編號照出現順序（一、二、三…），和畫面上的預覽一樣
                 cn = CN_NUMS[g_idx] if g_idx < len(CN_NUMS) else str(g_idx + 1)
-                name = SECTION_NAMES.get(g_type, g_type)
+                name = re.sub(r"^[一二三四五六七八九十]+[、．.]\s*", "", g_type[4:]) if g_type.startswith("sec:") \
+                    else SECTION_NAMES.get(g_type, g_type)
 
                 title = f"{cn}、{name}"
                 pts = (s.pointsPerType or {}).get(grp[0].type or "single", s.pointsPerQuestion)
@@ -352,7 +388,27 @@ class WordExportService:
         stem_text = f"{num_str} {q.stem or ''}"
         first_para = len(doc.paragraphs)   # 從這裡開始是這一題的段落（最後一起設定「不要被換頁拆開」）
 
-        if intro:   # 題組：題材（結尾「請回答第 3～4 題：」）印在第一個小題前面
+        parts = _split_table(intro) if (intro and q.science) else None
+        if parts:   # 自然科題組：題材裡的數據排成表格
+            for k, part in enumerate(parts):
+                if isinstance(part, list):
+                    cols = max(len(r) for r in part)
+                    table = doc.add_table(rows=len(part), cols=cols)
+                    table.style = "Table Grid"
+                    for ri, r in enumerate(part):
+                        for ci in range(cols):
+                            cell = table.cell(ri, ci)
+                            cp = cell.paragraphs[0]
+                            cp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                            _set_run_font(cp.add_run(r[ci] if ci < len(r) else ""), cjk, pt, ri == 0)
+                else:
+                    head = doc.add_paragraph()
+                    if add_spacing and k == 0:
+                        head.paragraph_format.space_before = Pt(s.questionSpacingPt)
+                    head.paragraph_format.keep_with_next = True
+                    _set_run_font(head.add_run(part), cjk, pt, False)
+            add_spacing = False
+        elif intro:   # 題組：題材（結尾「請回答第 3～4 題：」）印在第一個小題前面
             head = doc.add_paragraph()
             if add_spacing:
                 head.paragraph_format.space_before = Pt(s.questionSpacingPt)

@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import {
     DEFAULT_SETTINGS, LS_KEY, TEMPLATE_KEY, SAMPLE_EXAMS, pageSizeMm,
-    extractContent, groupByType, keepGroupsTogether, sectionKey, generateTypstCode,
+    extractContent, groupByType, keepGroupsTogether, sectionKey, generateTypstCode, isScience,
     ExamPreview, ExamPages,
 } from '../../components/examLayoutShared.jsx';
 import LayoutPanel from './editor/LayoutPanel.jsx';
@@ -304,14 +304,16 @@ export default function EditorView({ initialExamIds = [], initialTab }) {
         setExportingDocx(true); setExportError('');
         try {
             const together = keepGroupsTogether(selectedExams);   // 題組的小題排在一起，題材才能印在第一個小題前面
-            const sorted = settings.autoSections ? groupByType(together).flatMap(g => g.items) : together;
-            const questions = sorted.map(exam => {
+            // 自然科照出題時的大題分（g.name，例如「實驗／數據題組」），Word 也照這個分；其他科目照題型
+            const groups = settings.autoSections ? groupByType(together) : [{ items: together }];
+            const questions = groups.flatMap(g => g.items.map(exam => {
                 const c = extractContent(exam);
                 return { type: c.type, stem: c.stem, options: c.options, answer: c.answer, answers: c.answers, explanation: c.explanation,
                     solutionSteps: c.solutionSteps, modelAnswer: c.modelAnswer, scoringPoints: c.scoringPoints,
                     groupId: c.groupId, groupContext: c.groupContext, figure: c.figure || undefined,
-                    syllabus: c.syllabusCode ? `${c.syllabusCode} ${c.syllabusText}`.trim() : undefined };
-            });
+                    syllabus: c.syllabusCode ? `${c.syllabusCode} ${c.syllabusText}`.trim() : undefined,
+                    section: g.name || undefined, science: isScience(c.subject) || undefined };
+            }));
             const blob = await ExamService.exportDocx({ settings, questions });
             const url = URL.createObjectURL(blob);
             triggerDownload(url, `${fileBase}_${settings.showAnswerKey ? '教師版' : '學生版'}.docx`);

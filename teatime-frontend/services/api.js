@@ -270,6 +270,14 @@ export const MaterialService = {
         return { blob, filename: meta.filename || '', mimeType: blob.type };
     },
 
+    // 課本單元的原始 PDF（後端從出版社公開雲端下載後轉過來）：讀圖出題用課本裡的圖
+    getCurriculumFile: async (unitId) => {
+        const res = await mfetch(`${API_BASE_URL}/materials/curriculum/${encodeURIComponent(unitId)}/file`);
+        await handleResponse(res);
+        const blob = await res.blob();
+        return { blob, filename: `${unitId}.pdf`, mimeType: 'application/pdf' };
+    },
+
     // 舊教材只有文字：補上原始 PDF／圖片
     attachMaterialFile: async (id, file) => {
         const fd = new FormData();

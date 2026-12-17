@@ -210,6 +210,10 @@ export function extractContent(exam) {
         groupId:       c.group_id      ?? '',
         groupContext:  c.group_context ?? '',
         groupOrder:    Number(c.group_order) || 0,
+        // 自然科：考卷照智能出題設定的大題分（實驗／數據題組、非選擇題…），題材裡用「｜」寫的數據排成表格
+        subject:       exam?.subject ?? '',
+        sectionTitle:  String(c.section_title ?? ''),
+        sectionOrder:  Number(c.section_order) || 0,
     };
 }
 
@@ -242,6 +246,49 @@ export function keepGroupsTogether(list) {
     return out;
 }
 
+// ── 自然科：大題照出題時的設定、數據排成表格（其他科目照舊）─────────────────
+export const isScience = (subject) => /自然|理化|物理|化學|生物|地科|地球科學/.test(subject || '');
+const sectionInfo = (x) => ('sectionTitle' in x ? x : extractContent(x));
+
+/** 自然科的考卷：照智能出題設定的大題分（例如「實驗／數據題組」「非選擇題」），不是照題型併成「單選題」「題組」「簡答題」。
+ *  選的題目不全是自然科、或有舊題目沒記大題，就回傳 null（照題型分） */
+export function scienceSections(list) {
+    if (!list.length || !list.every(x => isScience(sectionInfo(x).subject) && sectionInfo(x).sectionTitle.trim())) return null;
+    const keys = [];
+    for (const x of list) {
+        const { sectionOrder, sectionTitle } = sectionInfo(x);
+        const k = `${sectionOrder}|${sectionTitle.trim()}`;
+        if (!keys.some(o => o.k === k)) keys.push({ k, order: sectionOrder, title: sectionTitle.trim() });
+    }
+    keys.sort((a, b) => a.order - b.order);
+    const together = keepGroupsTogether(list);
+    return keys.map(({ k, title }) => ({
+        type: `sec:${k}`,
+        name: title.replace(/^[一二三四五六七八九十]+[、．.]\s*/, ''),   // 「二、實驗／數據題組」→ 重新編號
+        items: together.filter(x => `${sectionInfo(x).sectionOrder}|${sectionInfo(x).sectionTitle.trim()}` === k),
+    })).filter(g => g.items.length);
+}
+
+/** 自然科題材裡用「｜」分欄的數據（兩行以上連在一起）拆成表格；沒有表格回傳 null。
+ *  回傳 [{ text }, { rows: [[...], ...] }, ...]，第一列是欄名 */
+export function splitDataTable(text) {
+    const lines = String(text || '').split('\n');
+    const parts = [];
+    let buf = [], rows = [];
+    const flushText = () => { if (buf.join('').trim()) parts.push({ text: buf.join('\n').trim() }); buf = []; };
+    const flushRows = () => {
+        if (rows.length >= 2) { flushText(); parts.push({ rows }); }
+        else buf.push(...rows.map(r => r.join('｜')));
+        rows = [];
+    };
+    for (const line of lines) {
+        if (/[｜|]/.test(line) && line.split(/[｜|]/).length >= 2) rows.push(line.split(/[｜|]/).map(c => c.trim()));
+        else { flushRows(); buf.push(line); }
+    }
+    flushRows(); flushText();
+    return parts.some(p => p.rows) ? parts : null;
+}
+
 /** 題目在考卷上屬於哪個大題：題組的小題一律放「題組」大題（不能混在單選題裡，小題離開題材就沒辦法作答），其他照題型 */
 export function sectionKey(e) {
     const c = groupInfo(e);
@@ -260,7 +307,10 @@ export function groupIntroAt(items, i, num) {
     // AI 寫的題材有時自己結尾就是「請回答下列問題」：拿掉，改成寫明題號
     const context = String(cur.groupContext).trim().replace(/[，,。]?\s*請?(?:依據?[^，。]{0,8})?回答下列[^。：:]{0,6}[：:。]?\s*$/, '');
     const end = /[。！？!?」）)]$/.test(context) ? '' : '。';
-    return { text: `${context}${end}請回答${range}：` };
+    const sci = isScience(cur.subject);
+    // 自然科題材最後一行是數據表：「請回答…」另起一行，不要黏在表格最後一格
+    const text = sci && /[｜|]/.test(context.split('\n').pop()) ? `${context}\n請回答${range}：` : `${context}${end}請回答${range}：`;
+    return { text, parts: sci ? splitDataTable(text) : null };
 }
 
 /** 不自動分大題時的標題（沒填就不印） */
@@ -269,6 +319,8 @@ export function buildSectionTitle(s) {
 }
 
 export function groupByType(exams) {
+    const sci = scienceSections(exams);
+    if (sci) return sci;
     exams = keepGroupsTogether(exams);
     return SECTION_ORDER
         .map(type => ({ type, items: exams.filter(e => sectionKey(e) === type) }))
@@ -291,14 +343,15 @@ export function layoutGroups(settings, exams) {
         return { id: e.id, ...c, questionType: e?.questionType ?? c.type ?? 'single' };
     });
     const groups = settings.autoSections
-        ? SECTION_ORDER.map(t => ({ type: t, items: questions.filter(q => sectionKey(q) === t) })).filter(g => g.items.length)
+        ? (scienceSections(questions)
+           || SECTION_ORDER.map(t => ({ type: t, items: questions.filter(q => sectionKey(q) === t) })).filter(g => g.items.length))
         : [{ type: null, items: questions }];
     let n = settings.questionStartNumber || 1;
     return groups.map((g, gi) => {
         const items = g.items.map(q => ({ ...q, num: n++ }));
         const p = items[0] ? pointsOf(settings, items[0].questionType) : 0;
         const title = g.type
-            ? `${CN_SECTION_NUMS[gi] || gi + 1}、${TYPE_SECTION_NAMES[g.type]}${settings.showPoints && p ? `（每題 ${p} 分）` : ''}`
+            ? `${CN_SECTION_NUMS[gi] || gi + 1}、${g.name || TYPE_SECTION_NAMES[g.type]}${settings.showPoints && p ? `（每題 ${p} 分）` : ''}`
             : buildSectionTitle(settings);
         return { type: g.type, title, items: items.map((q, i) => ({ ...q, intro: groupIntroAt(items, i, q.num) })) };
     }).filter(g => g.items.length);
@@ -412,7 +465,11 @@ export function generateTypstCode(s, exams) {
         if (g.title) out.push(`#block(above: ${gi > 0 ? 14 : 2}pt, below: 6pt, sticky: true)[#text(weight: "bold")[${tx(g.title)}]]`);
         g.items.forEach((q, i) => {
             const sp = (gi > 0 || i > 0) ? (s.questionSpacingPt ?? 10) : 4;
-            if (q.intro) out.push(`#block(above: ${sp}pt, below: 0.45em, sticky: true)[${tyText(q.intro.text)}]`);
+            if (q.intro?.parts) {   // 自然科：題材裡的數據排成表格
+                q.intro.parts.forEach((p, k) => out.push(p.rows
+                    ? `#block(above: ${k ? 4 : sp}pt, below: 0.45em, sticky: true, align(center, table(columns: ${Math.max(...p.rows.map(r => r.length))}, inset: 4pt, stroke: 0.5pt, align: center + horizon, ${p.rows.flatMap((r, ri) => r.map(c => ri ? `[${tyText(c)}]` : `[#text(weight: "bold")[${tyText(c)}]]`)).join(', ')})))`
+                    : `#block(above: ${k ? 4 : sp}pt, below: 0.45em, sticky: true)[${tyText(p.text)}]`));
+            } else if (q.intro) out.push(`#block(above: ${sp}pt, below: 0.45em, sticky: true)[${tyText(q.intro.text)}]`);
             const label = (!s.autoSections && q.questionType !== 'single') ? tx(`【${TYPE_LABELS[q.questionType] || q.questionType}】`) : '';
             const parts = [`grid(columns: (auto, 1fr), column-gutter: 0.3em, [${tx(formatNumber(s.numberingStyle, q.num, q.questionType))}], [${label}${q.stem ? tyText(q.stem) : '（無題幹）'}])`];
             const fig = typstFigure(q.figure, q.figureW, q.figureH);

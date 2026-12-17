@@ -5,6 +5,7 @@
 
 import { X, CheckCircle, BookOpen, Star, Calendar, Edit3, Trash2, Layout } from 'lucide-react';
 import { confirmDialog } from './ConfirmDialog.jsx';
+import { isScience, splitDataTable } from './examLayoutCore.js';
 
 const BLOOM_COLORS = {
     '記憶': 'bg-blue-100 text-blue-700 border-blue-200',
@@ -138,6 +139,25 @@ export default function ExamDetailModal({ exam, onClose, onEdit, onDelete, onExp
 
                 {/* Content */}
                 <div className="p-6 space-y-5">
+                    {/* 自然科題組：題材（實驗紀錄、數據表）也要看得到，小題才看得懂 */}
+                    {isScience(exam.subject) && String(content.group_context || '').trim() && (
+                        <div>
+                            <h3 className="text-xs font-sans text-[#B3B0A6] uppercase tracking-wider mb-2">題組題材</h3>
+                            <div className="text-[#5D5963] leading-relaxed bg-[#F4F4F1] rounded-lg p-4 text-sm space-y-2">
+                                {(splitDataTable(content.group_context) || [{ text: content.group_context }]).map((p, k) => p.rows ? (
+                                    <table key={k} className="border-collapse mx-auto bg-white">
+                                        <tbody>
+                                            {p.rows.map((r, ri) => (
+                                                <tr key={ri}>{r.map((c, ci) => ri
+                                                    ? <td key={ci} className="border border-[#8A8790] px-2 py-0.5 text-center">{c}</td>
+                                                    : <th key={ci} className="border border-[#8A8790] px-2 py-0.5 text-center font-bold">{c}</th>)}</tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                ) : <p key={k} className="whitespace-pre-wrap">{p.text}</p>)}
+                            </div>
+                        </div>
+                    )}
                     {/* Question stem */}
                     <div>
                         <h3 className="text-xs font-sans text-[#B3B0A6] uppercase tracking-wider mb-2">題目</h3>
