@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<!--
+  TeaTime MCP 架構圖（單獨一張，寬度和 A3 海報內容一樣 271 mm，可以直接換進 poster.html 的 02 區）
+  三層由上往下：① MCP Client（誰在用）→ MCP 協定 → ② MCP Server（ToolGuard 把關）→ ③ 外部 API・資料庫
+  底下一條是出題時的 System 2 驗算流程。
+-->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>TeaTime MCP 架構圖</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@700;900&display=block" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<style>
+  :root {
+    --ink: #36333b; --ink2: #6b6772; --line: #dcd9d0; --bg: #f6f5f0; --card: #ffffff;
+    --slate: #557590; --slate-d: #3f5c74; --slate-l: #e4ecf2;
+    --sage: #4f7d4b; --sage-l: #e6f0e2; --sage-m: #9bbb96;
+    --clay: #b06b43; --clay-l: #f6e8de;
+    --lav: #7563a3; --lav-l: #ebe7f5;
+    --amber: #b7861a; --amber-l: #fbf1d6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  @page { size: 281mm 190mm; margin: 0; }
+  body { font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; color: var(--ink); background: var(--bg);
+         -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .mono { font-family: "Consolas", "Menlo", monospace; }
+  i.ti { line-height: 1; }
+  #diagram { width: 281mm; padding: 5mm; }
+
+  /* 標題列 */
+  .sec { display: flex; align-items: baseline; gap: 3mm; margin-bottom: 2.5mm; }
+  .sec .n { font-family: "Noto Serif TC", serif; font-weight: 900; font-size: 22pt; color: var(--sage); }
+  .sec h2 { font-size: 20pt; font-weight: 900; }
+  .sec .en { font-size: 11pt; color: var(--ink2); font-weight: 500; }
+  .legend { margin-left: auto; font-size: 10.5pt; color: var(--ink2); display: flex; gap: 3.5mm; align-items: center; }
+  .dot { display: inline-block; width: 3.2mm; height: 3.2mm; border-radius: 1mm; vertical-align: -0.4mm; margin-right: 1mm; }
+
+  /* 外框：左邊是層的名稱，右邊是內容 */
+  .arch { background: var(--card); border: 0.3mm solid var(--line); border-radius: 4mm; padding: 3mm 5mm; display: grid; grid-template-columns: 27mm 1fr; column-gap: 4mm; }
+  .lab { align-self: center; text-align: right; }
+  .lab .num { display: inline-grid; place-items: center; width: 7mm; height: 7mm; border-radius: 50%; background: var(--slate-d); color: #fff; font-family: "Noto Serif TC", serif; font-weight: 900; font-size: 12pt; }
+  .lab b { display: block; font-size: 12pt; font-weight: 900; margin-top: 1mm; line-height: 1.2; }
+  .lab small { display: block; font-size: 9pt; color: var(--ink2); font-weight: 500; line-height: 1.35; }
+
+  /* ① Client */
+  .clients { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 3mm; }
+  .cl { border: 0.35mm solid var(--line); background: #faf9f6; border-radius: 2.5mm; padding: 3mm 2mm; display: flex; flex-direction: column; justify-content: center; gap: 1.2mm; align-items: center; text-align: center; }
+  .cl > i { font-size: 22pt; color: var(--slate); }
+  .cl b { display: block; font-size: 12.5pt; font-weight: 900; }
+  .cl small { display: block; font-size: 9pt; color: var(--ink2); line-height: 1.4; }
+  .ai { display: block; text-align: left; border: 0.45mm solid var(--slate); background: var(--slate-l); padding: 2mm 3.2mm 2mm; }
+  .ai .top { display: flex; align-items: center; gap: 1.8mm; }
+  .ai .top i { font-size: 17pt; color: var(--slate-d); }
+  .ai .top b { display: inline; font-size: 12.5pt; }
+  .ai .top small { display: inline; font-size: 9pt; color: var(--ink2); margin-left: auto; }
+  .team { display: grid; grid-template-columns: auto 5mm 1fr; align-items: center; margin-top: 1.2mm; }
+  .orc { font-size: 10pt; font-weight: 900; background: #fff; border: 0.35mm solid var(--slate-d); border-radius: 1.8mm; padding: 1.4mm 2.2mm; text-align: center; line-height: 1.25; }
+  .orc small { display: block; font-size: 8pt; font-weight: 500; color: var(--ink2); }
+  .fork { align-self: stretch; position: relative; }
+  .fork::before { content: ""; position: absolute; left: 0; right: 1.2mm; top: 50%; border-top: 0.35mm solid var(--slate-d); }
+  .fork::after { content: ""; position: absolute; right: 0; top: 17%; bottom: 17%; border-left: 0.35mm solid var(--slate-d); }
+  .agents { display: grid; gap: 0.7mm; }
+  .ag { display: flex; align-items: center; gap: 1.8mm; font-size: 9.5pt; color: var(--ink); }
+  .chip { font-size: 9.5pt; font-weight: 700; color: #fff; border-radius: 1.5mm; padding: 0.4mm 1.8mm; white-space: nowrap; min-width: 17mm; text-align: center; }
+  .c-q { background: var(--slate); } .c-r { background: var(--clay); } .c-s { background: var(--lav); }
+  .ag .only { color: var(--ink2); font-size: 8.8pt; }
+
+  /* 箭頭列 */
+  .down { grid-column: 2; display: grid; justify-items: center; align-items: center; color: var(--ink2); font-size: 12pt; height: 3.8mm; }
+  .down.c3 { grid-template-columns: 1fr 1fr 2fr; gap: 3mm; }
+  .down.c5 { grid-template-columns: repeat(5, 1fr); gap: 3mm; }
+
+  /* MCP 協定 */
+  .bar { grid-column: 2; background: var(--slate-d); color: #fff; border-radius: 2.5mm; padding: 2.3mm 4.5mm; display: flex; align-items: center; gap: 3mm; }
+  .bar b { font-size: 13pt; font-weight: 900; }
+  .bar span { font-size: 10pt; color: #d4e1ea; }
+  .bar .mono { color: #fff; }
+
+  /* ② Server（外面一圈 ToolGuard） */
+  .guard { border: 0.45mm solid var(--sage-m); background: var(--sage-l); border-radius: 3mm; padding: 1.8mm 2.4mm 2.2mm; }
+  .guard .gt { display: flex; align-items: center; gap: 1.8mm; font-size: 10pt; color: var(--ink); margin: 0 0.6mm 1.6mm; }
+  .guard .gt .lk { margin-left: auto; font-size: 9pt; color: var(--ink2); }
+  .guard .gt .lk i { font-size: 10pt; color: var(--clay); }
+  .guard .gt i { font-size: 14pt; color: var(--sage); }
+  .guard .gt b { font-size: 11pt; font-weight: 900; color: var(--sage); }
+  .servers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2.6mm; }
+  .sv { border: 0.35mm solid var(--line); border-radius: 2.5mm; overflow: hidden; background: #fff; display: flex; flex-direction: column; }
+  .sv .stripe { height: 2.4mm; }
+  .sv .body { padding: 2mm 2.8mm 2.2mm; display: flex; flex-direction: column; flex: 1; }
+  .sv .nm { display: flex; align-items: baseline; justify-content: space-between; }
+  .sv .nm b { font-family: "Noto Serif TC", serif; font-size: 13.5pt; font-weight: 900; }
+  .sv .cnt { font-size: 8.5pt; color: var(--ink2); }
+  .sv .zh { font-size: 11pt; font-weight: 700; margin: 0.3mm 0 1.4mm; white-space: nowrap; }
+  .sv .tool { font-size: 8.3pt; color: var(--ink); line-height: 1.6; }
+  .sv .tool i { font-size: 8.5pt; color: var(--clay); margin-left: 0.6mm; vertical-align: -0.2mm; }
+  .sv .res { margin-top: auto; padding-top: 1.1mm; font-size: 8pt; color: var(--amber); }
+  .bdg { display: inline-block; font-size: 7.8pt; font-weight: 700; border-radius: 1mm; padding: 0.1mm 1.3mm; border: 0.3mm solid var(--amber); margin-right: 1mm; }
+
+  /* ③ 外部 */
+  .ext { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; }
+  .ex { border: 0.35mm dashed #b9b5ab; border-radius: 2.5mm; padding: 2.3mm 3mm; display: flex; gap: 2mm; align-items: center; background: #faf9f6; }
+  .ex i { font-size: 16pt; color: var(--ink2); }
+  .ex b { display: block; font-size: 11pt; font-weight: 900; }
+  .ex small { display: block; font-size: 8.5pt; color: var(--ink2); }
+
+  .note { grid-column: 2; font-size: 9pt; color: var(--ink2); margin-top: 1.4mm; display: flex; gap: 4mm; }
+  .note i { color: var(--clay); }
+
+  /* System 2 驗算 */
+  .verify { margin-top: 3mm; background: var(--sage-l); border: 0.45mm solid var(--sage-m); border-radius: 4mm; padding: 2.5mm 5mm 2.8mm; }
+  .verify .t { display: flex; align-items: baseline; gap: 3mm; margin-bottom: 1.6mm; }
+  .verify .t b { font-size: 15pt; font-weight: 900; color: var(--sage); }
+  .verify .t span { font-size: 10.5pt; color: var(--ink2); }
+  .steps { display: grid; grid-template-columns: 1fr 5mm 1fr 5mm 1.2fr 5mm 1.25fr; }
+  .st { background: #fff; border: 0.3mm solid var(--sage-m); border-radius: 2.5mm; padding: 2.2mm 3.2mm; }
+  .st .h { display: flex; align-items: center; gap: 1.8mm; font-size: 12.5pt; font-weight: 900; }
+  .st .h i { font-size: 15pt; color: var(--sage); }
+  .st .h .num { font-family: "Noto Serif TC", serif; color: var(--sage); }
+  .st p { font-size: 9.5pt; color: var(--ink2); line-height: 1.5; margin-top: 0.8mm; }
+  .st.key { border: 0.6mm solid var(--sage); }
+  .sar { display: flex; align-items: center; justify-content: center; color: var(--sage); font-size: 14pt; }
+  .rs { display: flex; gap: 1.2mm; margin-top: 1.4mm; flex-wrap: wrap; }
+  .rs span { font-size: 8.8pt; font-weight: 700; border-radius: 1mm; padding: 0.3mm 1.5mm; }
+  .ok { background: var(--sage-l); color: var(--sage); } .iss { background: var(--amber-l); color: var(--amber); } .unc { background: #eeece6; color: var(--ink2); }
+</style>
+</head>
+<body>
+<div id="diagram">
+  <div class="sec"><span class="n">02</span><h2>MCP 系統架構</h2><span class="en">MCP System Architecture</span>
+    <span class="legend">顏色＝哪個 Agent 能用：
+      <span><span class="dot" style="background:var(--slate)"></span>出題</span>
+      <span><span class="dot" style="background:var(--clay)"></span>報告</span>
+      <span><span class="dot" style="background:var(--lav)"></span>排課</span>
+    </span>
+  </div>
+
+  <div class="arch">
+    <!-- ① MCP Client -->
+    <div class="lab"><span class="num">1</span><b>MCP Client</b><small>誰在用</small></div>
+    <div class="clients">
+      <div class="cl"><i class="ti ti-device-desktop"></i><div><b>老師網頁</b><small>出題・排課・上課</small></div></div>
+      <div class="cl"><i class="ti ti-device-mobile"></i><div><b>星星助教 APP</b><small>學生寫作業・問助教</small></div></div>
+      <div class="cl ai">
+        <div class="top"><i class="ti ti-robot"></i><b>AI 助理</b><small>Multi-Agent・MCP Host</small></div>
+        <div class="team">
+          <div class="orc">協調者<small>拆工作・合併回答</small></div>
+          <div class="fork"></div>
+          <div class="agents">
+            <div class="ag"><span class="chip c-q">出題 Agent</span><span class="only">只拿得到 Library・Questions</span></div>
+            <div class="ag"><span class="chip c-r">報告 Agent</span><span class="only">只拿得到 Records・Notify</span></div>
+            <div class="ag"><span class="chip c-s">排課 Agent</span><span class="only">只拿得到 Calendar</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div></div><div class="down c3"><i class="ti ti-arrow-down"></i><i class="ti ti-arrow-down"></i><i class="ti ti-arrow-down"></i></div>
+    <div></div>
+    <div class="bar"><b>MCP 協定</b><span>JSON-RPC・<span class="mono">tools/list</span> 找工具 → <span class="mono">tools/call</span> 用工具</span></div>
+    <div></div><div class="down c5"><i class="ti ti-arrow-down"></i><i class="ti ti-arrow-down"></i><i class="ti ti-arrow-down"></i><i class="ti ti-arrow-down"></i><i class="ti ti-arrow-down"></i></div>
+
+    <!-- ② MCP Server -->
+    <div class="lab"><span class="num">2</span><b>MCP Server</b><small>5 個・63 個工具</small></div>
+    <div class="guard">
+      <div class="gt"><i class="ti ti-shield-check"></i><b>ToolGuard</b>每個 server 執行工具前先檢查：誰能用・要不要老師核准・留紀錄<span class="lk"><i class="ti ti-lock"></i> 寫入動作：老師按「核准」才執行</span></div>
+      <div class="servers">
+        <div class="sv"><div class="stripe" style="background:var(--slate)"></div><div class="body">
+          <div class="nm"><b>Library</b><span class="cnt">6 tools</span></div><div class="zh">查課本教材（RAG）</div>
+          <div class="tool mono">search_materials<br>get_unit</div>
+          <div class="res"><span class="bdg">Resource</span><span class="mono">library://material</span></div></div></div>
+        <div class="sv"><div class="stripe" style="background:var(--slate)"></div><div class="body">
+          <div class="nm"><b>Questions</b><span class="cnt">9 tools</span></div><div class="zh">出題・驗算</div>
+          <div class="tool mono">generate_exam<br>validate_question</div></div></div>
+        <div class="sv"><div class="stripe" style="background:var(--clay)"></div><div class="body">
+          <div class="nm"><b>Records</b><span class="cnt">27 tools</span></div><div class="zh">學習紀錄・成效彙整</div>
+          <div class="tool mono">get_student_performance<br>record_attempt</div></div></div>
+        <div class="sv"><div class="stripe" style="background:var(--clay)"></div><div class="body">
+          <div class="nm"><b>Notify</b><span class="cnt">10 tools</span></div><div class="zh">家長報告・繳費提醒</div>
+          <div class="tool mono">draft_parent_report<br>send_line_message<i class="ti ti-lock"></i></div></div></div>
+        <div class="sv"><div class="stripe" style="background:var(--lav)"></div><div class="body">
+          <div class="nm"><b>Calendar</b><span class="cnt">11 tools</span></div><div class="zh">排課・備課・提醒</div>
+          <div class="tool mono">list_classes<br>create_class<i class="ti ti-lock"></i></div>
+          <div class="res"><span class="bdg">Resource</span><span class="mono">calendar://week</span></div></div></div>
+      </div>
+    </div>
+
+    <div></div><div class="down"><i class="ti ti-arrow-down"></i></div>
+
+    <!-- ③ 外部 -->
+    <div class="lab"><span class="num">3</span><b>外部 API</b><small>資料庫</small></div>
+    <div class="ext">
+      <div class="ex"><i class="ti ti-database"></i><div><b>Supabase</b><small>PostgreSQL・教材原始檔</small></div></div>
+      <div class="ex"><i class="ti ti-sparkles"></i><div><b>Gemini</b><small>出題・驗算</small></div></div>
+      <div class="ex"><i class="ti ti-cloud"></i><div><b>Cloudflare AI</b><small>Llama 出題・驗算・助教</small></div></div>
+      <div class="ex"><i class="ti ti-message-circle"></i><div><b>LINE・Google</b><small>傳訊息給家長・登入・日曆</small></div></div>
+    </div>
+  </div>
+
+  <!-- 驗算流程 -->
+  <div class="verify">
+    <div class="t"><b>System 2 出題驗算</b><span>Questions server 出題時，每一題存進題庫前都要走過</span></div>
+    <div class="steps">
+      <div class="st"><div class="h"><span class="num">1</span><i class="ti ti-wand"></i>AI 出題</div><p>依課本單元出題</p></div>
+      <div class="sar"><i class="ti ti-chevron-right"></i></div>
+      <div class="st"><div class="h"><span class="num">2</span><i class="ti ti-code"></i>程式規則檢查</div><p>答案在選項內、不重複</p></div>
+      <div class="sar"><i class="ti ti-chevron-right"></i></div>
+      <div class="st key"><div class="h"><span class="num">3</span><i class="ti ti-arrows-exchange"></i>另一個 AI 驗算</div><p>Gemini、Cloudflare 互相解題對答案</p></div>
+      <div class="sar"><i class="ti ti-chevron-right"></i></div>
+      <div class="st"><div class="h"><span class="num">4</span><i class="ti ti-user-check"></i>老師拍板</div>
+        <div class="rs"><span class="ok">✓ 通過</span><span class="iss">! 請確認答案</span><span class="unc">未驗到＋原因</span></div></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

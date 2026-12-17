@@ -1,0 +1,1024 @@
+{
+ "how": "王大同（s03）學生分析頁「針對弱點出題」demo 用的題目（services/demo_practice.py）。2026-12-18 用線上的 generate_exam 照同一組設定實際出題（訪客王老師 t01），逐題檢查過答案和圖，再從題庫拿下來存成這份。要換題目：同樣用 generate_exam 出（student_id 不要帶），用 GET /api/exams/{id} 拿下來照這個格式換掉 questions，再把題庫裡那份刪掉。",
+ "student_id": "s03",
+ "concepts": {
+  "氣候圖判讀": {
+   "sections": [
+    [
+     "single",
+     "single",
+     "single",
+     2
+    ],
+    [
+     "group",
+     "single",
+     "single",
+     "soc_source_group",
+     [
+      2,
+      2
+     ]
+    ]
+   ],
+   "result": {
+    "skipped": [],
+    "flagged": [],
+    "verification": {
+     "ok": 6,
+     "issue": 0,
+     "unchecked": 0,
+     "na": 0,
+     "total": 6,
+     "checked": 6,
+     "checked_by": [
+      "claude-haiku-5-5（付費）"
+     ],
+     "made_by": [
+      "gpt-6-luna（付費）"
+     ],
+     "unchecked_reasons": [],
+     "leak_judged": 4,
+     "leak_unjudged": 0,
+     "leak_unjudged_reason": "",
+     "message": "6 題都由 claude-haiku-5-5（付費） 另外驗算過；題組 4 題另外由 Gemini 判斷過有沒有洩題",
+     "zh_reviewed": 0,
+     "zh_unreviewed": 0,
+     "zh_dropped": 0,
+     "overlap_unchecked": 0
+    },
+    "units": [
+     {
+      "unit_id": "so-1a-geo-l5",
+      "label": "地理 第5課 臺灣的氣候"
+     }
+    ],
+    "scope_chars": 11265
+   },
+   "questions": [
+    {
+     "title": "[單選題] 下圖是甲地的氣候圖，長條表示各月降水量。…",
+     "subject": "社會",
+     "grade": "國一",
+     "topic": "氣候圖判讀",
+     "question_count": 6,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "下圖是甲地的氣候圖，長條表示各月降水量。依長條的分布判斷，甲地降水量最多的是哪一季？",
+     "options_data": [
+      "A. 夏季",
+      "B. 春季",
+      "C. 秋季",
+      "D. 冬季"
+     ],
+     "answer_text": "A",
+     "answers_data": null,
+     "explanation_text": "以3～5月為春季、6～8月為夏季、9～11月為秋季、12月至隔年2月為冬季，觀察並加總各季的降水量長條，可得春季410毫米、夏季1,279毫米、秋季397毫米、冬季115毫米。夏季總量最高，因此選A。B的春季、C的秋季與D的冬季降水總量都低於夏季；不能只看單一月份，須比較各季月份的合計。",
+     "points": 2,
+     "is_valid": true,
+     "batch_order": 1,
+     "content": {
+      "stem": "下圖是甲地的氣候圖，長條表示各月降水量。依長條的分布判斷，甲地降水量最多的是哪一季？",
+      "type": "單選題",
+      "answer": "A",
+      "figure": {
+       "h": 260,
+       "w": 340,
+       "kind": "chart",
+       "chart": {
+        "stations": [
+         {
+          "name": "甲地",
+          "rains": [
+           34,
+           41,
+           51,
+           116,
+           243,
+           376,
+           485,
+           418,
+           228,
+           115,
+           54,
+           40
+          ],
+          "temps": [
+           14.2,
+           12.7,
+           14.5,
+           16.6,
+           19.8,
+           22.8,
+           25.0,
+           27.0,
+           25.2,
+           23.1,
+           19.6,
+           16.9
+          ]
+         }
+        ]
+       },
+       "facts": "甲地：月均溫 1月14.2、2月12.7、3月14.5、4月16.6、5月19.8、6月22.8、7月25、8月27、9月25.2、10月23.1、11月19.6、12月16.9（°C）；月雨量 1月34、2月41、3月51、4月116、5月243、6月376、7月485、8月418、9月228、10月115、11月54、12月40（mm）。程式算的：最暖 8 月 27°C、最冷 2 月 12.7°C、年溫差 14.3°C、年均溫 19.8°C；年雨量 2201 mm、最多雨 7 月 485 mm、最少雨 1 月 34 mm、5～10 月的雨量占全年 85%；各季雨量 春 410 mm、夏 1279 mm、秋 397 mm、冬 115 mm，最多雨的季節是夏季。",
+       "image": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSczNDAnIGhlaWdodD0nMjYwJyB2aWV3Qm94PScwIDAgMzQwIDI2MCcgZm9udC1mYW1pbHk9J05vdG8gU2FucyBUQywgTWljcm9zb2Z0IEpoZW5nSGVpLCBQaW5nRmFuZyBUQywgc2Fucy1zZXJpZic+PHJlY3Qgd2lkdGg9JzM0MCcgaGVpZ2h0PScyNjAnIGZpbGw9J3doaXRlJy8+PHRleHQgeD0nMTcwJyB5PScxOCcgZm9udC1zaXplPScxNCcgdGV4dC1hbmNob3I9J21pZGRsZScgZm9udC13ZWlnaHQ9J2JvbGQnPueUsuWcsDwvdGV4dD48bGluZSB4MT0nNDYnIHkxPScyMjYuMCcgeDI9JzI5NCcgeTI9JzIyNi4wJyBzdHJva2U9JyNkZGQnLz48dGV4dCB4PSc0MScgeT0nMjMwLjAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdlbmQnIGZpbGw9JyNjMDM5MmInPjA8L3RleHQ+PHRleHQgeD0nMjk5JyB5PScyMzAuMCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+MDwvdGV4dD48bGluZSB4MT0nNDYnIHkxPScxOTQuMCcgeDI9JzI5NCcgeTI9JzE5NC4wJyBzdHJva2U9JyNkZGQnLz48dGV4dCB4PSc0MScgeT0nMTk4LjAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdlbmQnIGZpbGw9JyNjMDM5MmInPjU8L3RleHQ+PHRleHQgeD0nMjk5JyB5PScxOTguMCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+MTAwPC90ZXh0PjxsaW5lIHgxPSc0NicgeTE9JzE2Mi4wJyB4Mj0nMjk0JyB5Mj0nMTYyLjAnIHN0cm9rZT0nI2RkZCcvPjx0ZXh0IHg9JzQxJyB5PScxNjYuMCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J2VuZCcgZmlsbD0nI2MwMzkyYic+MTA8L3RleHQ+PHRleHQgeD0nMjk5JyB5PScxNjYuMCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+MjAwPC90ZXh0PjxsaW5lIHgxPSc0NicgeTE9JzEzMC4wJyB4Mj0nMjk0JyB5Mj0nMTMwLjAnIHN0cm9rZT0nI2RkZCcvPjx0ZXh0IHg9JzQxJyB5PScxMzQuMCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J2VuZCcgZmlsbD0nI2MwMzkyYic+MTU8L3RleHQ+PHRleHQgeD0nMjk5JyB5PScxMzQuMCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+MzAwPC90ZXh0PjxsaW5lIHgxPSc0NicgeTE9Jzk4LjAnIHgyPScyOTQnIHkyPSc5OC4wJyBzdHJva2U9JyNkZGQnLz48dGV4dCB4PSc0MScgeT0nMTAyLjAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdlbmQnIGZpbGw9JyNjMDM5MmInPjIwPC90ZXh0Pjx0ZXh0IHg9JzI5OScgeT0nMTAyLjAnIGZvbnQtc2l6ZT0nMTAnIGZpbGw9JyMyNDcxYTMnPjQwMDwvdGV4dD48bGluZSB4MT0nNDYnIHkxPSc2Ni4wJyB4Mj0nMjk0JyB5Mj0nNjYuMCcgc3Ryb2tlPScjZGRkJy8+PHRleHQgeD0nNDEnIHk9JzcwLjAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdlbmQnIGZpbGw9JyNjMDM5MmInPjI1PC90ZXh0Pjx0ZXh0IHg9JzI5OScgeT0nNzAuMCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+NTAwPC90ZXh0PjxsaW5lIHgxPSc0NicgeTE9JzM0LjAnIHgyPScyOTQnIHkyPSczNC4wJyBzdHJva2U9JyNkZGQnLz48dGV4dCB4PSc0MScgeT0nMzguMCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J2VuZCcgZmlsbD0nI2MwMzkyYic+MzA8L3RleHQ+PHRleHQgeD0nMjk5JyB5PSczOC4wJyBmb250LXNpemU9JzEwJyBmaWxsPScjMjQ3MWEzJz42MDA8L3RleHQ+PHRleHQgeD0nNDEnIHk9JzI0JyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nZW5kJyBmaWxsPScjYzAzOTJiJz7CsEM8L3RleHQ+PHRleHQgeD0nMjk5JyB5PScyNCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+bW08L3RleHQ+PHJlY3QgeD0nNDkuMScgeT0nMjE1LjEnIHdpZHRoPScxNC41JyBoZWlnaHQ9JzEwLjknIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PSc1Ni4zJyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjE8L3RleHQ+PHJlY3QgeD0nNjkuOCcgeT0nMjEyLjknIHdpZHRoPScxNC41JyBoZWlnaHQ9JzEzLjEnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PSc3Ny4wJyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjI8L3RleHQ+PHJlY3QgeD0nOTAuNCcgeT0nMjA5LjcnIHdpZHRoPScxNC41JyBoZWlnaHQ9JzE2LjMnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PSc5Ny43JyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjM8L3RleHQ+PHJlY3QgeD0nMTExLjEnIHk9JzE4OC45JyB3aWR0aD0nMTQuNScgaGVpZ2h0PSczNy4xJyBmaWxsPScjN2ZiM2Q1Jy8+PHRleHQgeD0nMTE4LjMnIHk9JzI0MCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+NDwvdGV4dD48cmVjdCB4PScxMzEuOCcgeT0nMTQ4LjInIHdpZHRoPScxNC41JyBoZWlnaHQ9Jzc3LjgnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PScxMzkuMCcgeT0nMjQwJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz41PC90ZXh0PjxyZWN0IHg9JzE1Mi40JyB5PScxMDUuNycgd2lkdGg9JzE0LjUnIGhlaWdodD0nMTIwLjMnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PScxNTkuNycgeT0nMjQwJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz42PC90ZXh0PjxyZWN0IHg9JzE3My4xJyB5PSc3MC44JyB3aWR0aD0nMTQuNScgaGVpZ2h0PScxNTUuMicgZmlsbD0nIzdmYjNkNScvPjx0ZXh0IHg9JzE4MC4zJyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjc8L3RleHQ+PHJlY3QgeD0nMTkzLjgnIHk9JzkyLjInIHdpZHRoPScxNC41JyBoZWlnaHQ9JzEzMy44JyBmaWxsPScjN2ZiM2Q1Jy8+PHRleHQgeD0nMjAxLjAnIHk9JzI0MCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+ODwvdGV4dD48cmVjdCB4PScyMTQuNCcgeT0nMTUzLjAnIHdpZHRoPScxNC41JyBoZWlnaHQ9JzczLjAnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PScyMjEuNycgeT0nMjQwJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz45PC90ZXh0PjxyZWN0IHg9JzIzNS4xJyB5PScxODkuMicgd2lkdGg9JzE0LjUnIGhlaWdodD0nMzYuOCcgZmlsbD0nIzdmYjNkNScvPjx0ZXh0IHg9JzI0Mi4zJyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjEwPC90ZXh0PjxyZWN0IHg9JzI1NS44JyB5PScyMDguNycgd2lkdGg9JzE0LjUnIGhlaWdodD0nMTcuMycgZmlsbD0nIzdmYjNkNScvPjx0ZXh0IHg9JzI2My4wJyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjExPC90ZXh0PjxyZWN0IHg9JzI3Ni40JyB5PScyMTMuMicgd2lkdGg9JzE0LjUnIGhlaWdodD0nMTIuOCcgZmlsbD0nIzdmYjNkNScvPjx0ZXh0IHg9JzI4My43JyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjEyPC90ZXh0Pjx0ZXh0IHg9JzE3MCcgeT0nMjU2JyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz7mnIg8L3RleHQ+PHBvbHlsaW5lIHBvaW50cz0nNTYuMywxMzUuMSA3Ny4wLDE0NC43IDk3LjcsMTMzLjIgMTE4LjMsMTE5LjggMTM5LjAsOTkuMyAxNTkuNyw4MC4xIDE4MC4zLDY2LjAgMjAxLjAsNTMuMiAyMjEuNyw2NC43IDI0Mi4zLDc4LjIgMjYzLjAsMTAwLjYgMjgzLjcsMTE3LjgnIGZpbGw9J25vbmUnIHN0cm9rZT0nI2MwMzkyYicgc3Ryb2tlLXdpZHRoPScyJy8+PGNpcmNsZSBjeD0nNTYuMycgY3k9JzEzNS4xJyByPScyLjUnIGZpbGw9JyNjMDM5MmInLz48Y2lyY2xlIGN4PSc3Ny4wJyBjeT0nMTQ0LjcnIHI9JzIuNScgZmlsbD0nI2MwMzkyYicvPjxjaXJjbGUgY3g9Jzk3LjcnIGN5PScxMzMuMicgcj0nMi41JyBmaWxsPScjYzAzOTJiJy8+PGNpcmNsZSBjeD0nMTE4LjMnIGN5PScxMTkuOCcgcj0nMi41JyBmaWxsPScjYzAzOTJiJy8+PGNpcmNsZSBjeD0nMTM5LjAnIGN5PSc5OS4zJyByPScyLjUnIGZpbGw9JyNjMDM5MmInLz48Y2lyY2xlIGN4PScxNTkuNycgY3k9JzgwLjEnIHI9JzIuNScgZmlsbD0nI2MwMzkyYicvPjxjaXJjbGUgY3g9JzE4MC4zJyBjeT0nNjYuMCcgcj0nMi41JyBmaWxsPScjYzAzOTJiJy8+PGNpcmNsZSBjeD0nMjAxLjAnIGN5PSc1My4yJyByPScyLjUnIGZpbGw9JyNjMDM5MmInLz48Y2lyY2xlIGN4PScyMjEuNycgY3k9JzY0LjcnIHI9JzIuNScgZmlsbD0nI2MwMzkyYicvPjxjaXJjbGUgY3g9JzI0Mi4zJyBjeT0nNzguMicgcj0nMi41JyBmaWxsPScjYzAzOTJiJy8+PGNpcmNsZSBjeD0nMjYzLjAnIGN5PScxMDAuNicgcj0nMi41JyBmaWxsPScjYzAzOTJiJy8+PGNpcmNsZSBjeD0nMjgzLjcnIGN5PScxMTcuOCcgcj0nMi41JyBmaWxsPScjYzAzOTJiJy8+PHJlY3QgeD0nNDYnIHk9JzM0JyB3aWR0aD0nMjQ4JyBoZWlnaHQ9JzE5MicgZmlsbD0nbm9uZScgc3Ryb2tlPScjNTU1Jy8+PC9zdmc+",
+       "chart_kind": "climate",
+       "description": "程式依資料畫的氣候圖"
+      },
+      "options": [
+       "A. 夏季",
+       "B. 春季",
+       "C. 秋季",
+       "D. 冬季"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題（對照課本）",
+       "note": "",
+       "status": "ok",
+       "made_by": "gpt-6-luna（付費）",
+       "program": "程式依圖算過：雨量最多（降水最集中）的季節是 A（夏季），和答案一樣"
+      },
+      "syllabus": {
+       "code": "地Ac-Ⅳ-1",
+       "text": "天氣與氣候。",
+       "focus": "氣候圖判讀：由雨量長條判斷降水集中的季節"
+      },
+      "_balanced": true,
+      "_sub_type": "single",
+      "explanation": "以3～5月為春季、6～8月為夏季、9～11月為秋季、12月至隔年2月為冬季，觀察並加總各季的降水量長條，可得春季410毫米、夏季1,279毫米、秋季397毫米、冬季115毫米。夏季總量最高，因此選A。B的春季、C的秋季與D的冬季降水總量都低於夏季；不能只看單一月份，須比較各季月份的合計。",
+      "section_order": 1,
+      "section_title": "一、單選題"
+     }
+    },
+    {
+     "title": "[單選題] 下圖是位於同一半球、海拔相同且周遭環境相…",
+     "subject": "社會",
+     "grade": "國一",
+     "topic": "氣候圖判讀",
+     "question_count": 6,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "下圖是位於同一半球、海拔相同且周遭環境相近的甲、乙兩地氣候圖，曲線表示各月月均溫。根據氣溫曲線判斷，哪一地的緯度較高？",
+     "options_data": [
+      "A. 兩地緯度相同",
+      "B. 乙地",
+      "C. 甲地",
+      "D. 無法從氣溫判斷"
+     ],
+     "answer_text": "C",
+     "answers_data": null,
+     "explanation_text": "甲地各月月均溫均低於乙地。在同一半球、海拔相同且周遭環境相近的條件下，緯度較高的地點通常氣溫較低，因此選甲地。乙地各月較暖，故B錯誤；兩地氣溫曲線並不相同，故A錯誤；題目已控制海拔與周遭環境等條件，可以依氣溫比較推判緯度，故D錯誤。",
+     "points": 2,
+     "is_valid": true,
+     "batch_order": 2,
+     "content": {
+      "stem": "下圖是位於同一半球、海拔相同且周遭環境相近的甲、乙兩地氣候圖，曲線表示各月月均溫。根據氣溫曲線判斷，哪一地的緯度較高？",
+      "type": "單選題",
+      "answer": "C",
+      "figure": {
+       "h": 260,
+       "w": 680,
+       "kind": "chart",
+       "chart": {
+        "stations": [
+         {
+          "name": "甲地",
+          "rains": [
+           68,
+           58,
+           78,
+           131,
+           252,
+           377,
+           459,
+           399,
+           233,
+           123,
+           77,
+           72
+          ],
+          "temps": [
+           13.4,
+           15.0,
+           17.2,
+           20.0,
+           23.2,
+           25.1,
+           26.5,
+           25.2,
+           22.7,
+           20.2,
+           17.1,
+           15.0
+          ]
+         },
+         {
+          "name": "乙地",
+          "rains": [
+           352,
+           405,
+           252,
+           188,
+           131,
+           131,
+           127,
+           108,
+           147,
+           177,
+           266,
+           352
+          ],
+          "temps": [
+           16.9,
+           18.3,
+           20.4,
+           23.0,
+           25.9,
+           28.0,
+           29.7,
+           28.2,
+           26.3,
+           23.1,
+           20.2,
+           18.5
+          ]
+         }
+        ]
+       },
+       "facts": "甲地：月均溫 1月13.4、2月15、3月17.2、4月20、5月23.2、6月25.1、7月26.5、8月25.2、9月22.7、10月20.2、11月17.1、12月15（°C）；月雨量 1月68、2月58、3月78、4月131、5月252、6月377、7月459、8月399、9月233、10月123、11月77、12月72（mm）。程式算的：最暖 7 月 26.5°C、最冷 1 月 13.4°C、年溫差 13.1°C、年均溫 20.1°C；年雨量 2327 mm、最多雨 7 月 459 mm、最少雨 2 月 58 mm、5～10 月的雨量占全年 79%；各季雨量 春 461 mm、夏 1235 mm、秋 433 mm、冬 198 mm，最多雨的季節是夏季。\n乙地：月均溫 1月16.9、2月18.3、3月20.4、4月23、5月25.9、6月28、7月29.7、8月28.2、9月26.3、10月23.1、11月20.2、12月18.5（°C）；月雨量 1月352、2月405、3月252、4月188、5月131、6月131、7月127、8月108、9月147、10月177、11月266、12月352（mm）。程式算的：最暖 7 月 29.7°C、最冷 1 月 16.9°C、年溫差 12.8°C、年均溫 23.2°C；年雨量 2636 mm、最多雨 2 月 405 mm、最少雨 8 月 108 mm、5～10 月的雨量占全年 31%；各季雨量 春 571 mm、夏 366 mm、秋 590 mm、冬 1109 mm，最多雨的季節是冬季。\n比較：年溫差較大的是甲地；年雨量較多的是乙地；冬季（12～2 月）雨量 甲地 198 mm、乙地 1109 mm。",
+       "image": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSc2ODAnIGhlaWdodD0nMjYwJyB2aWV3Qm94PScwIDAgNjgwIDI2MCcgZm9udC1mYW1pbHk9J05vdG8gU2FucyBUQywgTWljcm9zb2Z0IEpoZW5nSGVpLCBQaW5nRmFuZyBUQywgc2Fucy1zZXJpZic+PHJlY3Qgd2lkdGg9JzY4MCcgaGVpZ2h0PScyNjAnIGZpbGw9J3doaXRlJy8+PHRleHQgeD0nMTcwJyB5PScxOCcgZm9udC1zaXplPScxNCcgdGV4dC1hbmNob3I9J21pZGRsZScgZm9udC13ZWlnaHQ9J2JvbGQnPueUsuWcsDwvdGV4dD48bGluZSB4MT0nNDYnIHkxPScyMjYuMCcgeDI9JzI5NCcgeTI9JzIyNi4wJyBzdHJva2U9JyNkZGQnLz48dGV4dCB4PSc0MScgeT0nMjMwLjAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdlbmQnIGZpbGw9JyNjMDM5MmInPjA8L3RleHQ+PHRleHQgeD0nMjk5JyB5PScyMzAuMCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+MDwvdGV4dD48bGluZSB4MT0nNDYnIHkxPScxOTQuMCcgeDI9JzI5NCcgeTI9JzE5NC4wJyBzdHJva2U9JyNkZGQnLz48dGV4dCB4PSc0MScgeT0nMTk4LjAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdlbmQnIGZpbGw9JyNjMDM5MmInPjU8L3RleHQ+PHRleHQgeD0nMjk5JyB5PScxOTguMCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+MTAwPC90ZXh0PjxsaW5lIHgxPSc0NicgeTE9JzE2Mi4wJyB4Mj0nMjk0JyB5Mj0nMTYyLjAnIHN0cm9rZT0nI2RkZCcvPjx0ZXh0IHg9JzQxJyB5PScxNjYuMCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J2VuZCcgZmlsbD0nI2MwMzkyYic+MTA8L3RleHQ+PHRleHQgeD0nMjk5JyB5PScxNjYuMCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+MjAwPC90ZXh0PjxsaW5lIHgxPSc0NicgeTE9JzEzMC4wJyB4Mj0nMjk0JyB5Mj0nMTMwLjAnIHN0cm9rZT0nI2RkZCcvPjx0ZXh0IHg9JzQxJyB5PScxMzQuMCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J2VuZCcgZmlsbD0nI2MwMzkyYic+MTU8L3RleHQ+PHRleHQgeD0nMjk5JyB5PScxMzQuMCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+MzAwPC90ZXh0PjxsaW5lIHgxPSc0NicgeTE9Jzk4LjAnIHgyPScyOTQnIHkyPSc5OC4wJyBzdHJva2U9JyNkZGQnLz48dGV4dCB4PSc0MScgeT0nMTAyLjAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdlbmQnIGZpbGw9JyNjMDM5MmInPjIwPC90ZXh0Pjx0ZXh0IHg9JzI5OScgeT0nMTAyLjAnIGZvbnQtc2l6ZT0nMTAnIGZpbGw9JyMyNDcxYTMnPjQwMDwvdGV4dD48bGluZSB4MT0nNDYnIHkxPSc2Ni4wJyB4Mj0nMjk0JyB5Mj0nNjYuMCcgc3Ryb2tlPScjZGRkJy8+PHRleHQgeD0nNDEnIHk9JzcwLjAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdlbmQnIGZpbGw9JyNjMDM5MmInPjI1PC90ZXh0Pjx0ZXh0IHg9JzI5OScgeT0nNzAuMCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+NTAwPC90ZXh0PjxsaW5lIHgxPSc0NicgeTE9JzM0LjAnIHgyPScyOTQnIHkyPSczNC4wJyBzdHJva2U9JyNkZGQnLz48dGV4dCB4PSc0MScgeT0nMzguMCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J2VuZCcgZmlsbD0nI2MwMzkyYic+MzA8L3RleHQ+PHRleHQgeD0nMjk5JyB5PSczOC4wJyBmb250LXNpemU9JzEwJyBmaWxsPScjMjQ3MWEzJz42MDA8L3RleHQ+PHRleHQgeD0nNDEnIHk9JzI0JyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nZW5kJyBmaWxsPScjYzAzOTJiJz7CsEM8L3RleHQ+PHRleHQgeD0nMjk5JyB5PScyNCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+bW08L3RleHQ+PHJlY3QgeD0nNDkuMScgeT0nMjA0LjInIHdpZHRoPScxNC41JyBoZWlnaHQ9JzIxLjgnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PSc1Ni4zJyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjE8L3RleHQ+PHJlY3QgeD0nNjkuOCcgeT0nMjA3LjQnIHdpZHRoPScxNC41JyBoZWlnaHQ9JzE4LjYnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PSc3Ny4wJyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjI8L3RleHQ+PHJlY3QgeD0nOTAuNCcgeT0nMjAxLjAnIHdpZHRoPScxNC41JyBoZWlnaHQ9JzI1LjAnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PSc5Ny43JyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjM8L3RleHQ+PHJlY3QgeD0nMTExLjEnIHk9JzE4NC4xJyB3aWR0aD0nMTQuNScgaGVpZ2h0PSc0MS45JyBmaWxsPScjN2ZiM2Q1Jy8+PHRleHQgeD0nMTE4LjMnIHk9JzI0MCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+NDwvdGV4dD48cmVjdCB4PScxMzEuOCcgeT0nMTQ1LjQnIHdpZHRoPScxNC41JyBoZWlnaHQ9JzgwLjYnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PScxMzkuMCcgeT0nMjQwJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz41PC90ZXh0PjxyZWN0IHg9JzE1Mi40JyB5PScxMDUuNCcgd2lkdGg9JzE0LjUnIGhlaWdodD0nMTIwLjYnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PScxNTkuNycgeT0nMjQwJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz42PC90ZXh0PjxyZWN0IHg9JzE3My4xJyB5PSc3OS4xJyB3aWR0aD0nMTQuNScgaGVpZ2h0PScxNDYuOScgZmlsbD0nIzdmYjNkNScvPjx0ZXh0IHg9JzE4MC4zJyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjc8L3RleHQ+PHJlY3QgeD0nMTkzLjgnIHk9Jzk4LjMnIHdpZHRoPScxNC41JyBoZWlnaHQ9JzEyNy43JyBmaWxsPScjN2ZiM2Q1Jy8+PHRleHQgeD0nMjAxLjAnIHk9JzI0MCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+ODwvdGV4dD48cmVjdCB4PScyMTQuNCcgeT0nMTUxLjQnIHdpZHRoPScxNC41JyBoZWlnaHQ9Jzc0LjYnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PScyMjEuNycgeT0nMjQwJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz45PC90ZXh0PjxyZWN0IHg9JzIzNS4xJyB5PScxODYuNicgd2lkdGg9JzE0LjUnIGhlaWdodD0nMzkuNCcgZmlsbD0nIzdmYjNkNScvPjx0ZXh0IHg9JzI0Mi4zJyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjEwPC90ZXh0PjxyZWN0IHg9JzI1NS44JyB5PScyMDEuNCcgd2lkdGg9JzE0LjUnIGhlaWdodD0nMjQuNicgZmlsbD0nIzdmYjNkNScvPjx0ZXh0IHg9JzI2My4wJyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjExPC90ZXh0PjxyZWN0IHg9JzI3Ni40JyB5PScyMDMuMCcgd2lkdGg9JzE0LjUnIGhlaWdodD0nMjMuMCcgZmlsbD0nIzdmYjNkNScvPjx0ZXh0IHg9JzI4My43JyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjEyPC90ZXh0Pjx0ZXh0IHg9JzE3MCcgeT0nMjU2JyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz7mnIg8L3RleHQ+PHBvbHlsaW5lIHBvaW50cz0nNTYuMywxNDAuMiA3Ny4wLDEzMC4wIDk3LjcsMTE1LjkgMTE4LjMsOTguMCAxMzkuMCw3Ny41IDE1OS43LDY1LjQgMTgwLjMsNTYuNCAyMDEuMCw2NC43IDIyMS43LDgwLjcgMjQyLjMsOTYuNyAyNjMuMCwxMTYuNiAyODMuNywxMzAuMCcgZmlsbD0nbm9uZScgc3Ryb2tlPScjYzAzOTJiJyBzdHJva2Utd2lkdGg9JzInLz48Y2lyY2xlIGN4PSc1Ni4zJyBjeT0nMTQwLjInIHI9JzIuNScgZmlsbD0nI2MwMzkyYicvPjxjaXJjbGUgY3g9Jzc3LjAnIGN5PScxMzAuMCcgcj0nMi41JyBmaWxsPScjYzAzOTJiJy8+PGNpcmNsZSBjeD0nOTcuNycgY3k9JzExNS45JyByPScyLjUnIGZpbGw9JyNjMDM5MmInLz48Y2lyY2xlIGN4PScxMTguMycgY3k9Jzk4LjAnIHI9JzIuNScgZmlsbD0nI2MwMzkyYicvPjxjaXJjbGUgY3g9JzEzOS4wJyBjeT0nNzcuNScgcj0nMi41JyBmaWxsPScjYzAzOTJiJy8+PGNpcmNsZSBjeD0nMTU5LjcnIGN5PSc2NS40JyByPScyLjUnIGZpbGw9JyNjMDM5MmInLz48Y2lyY2xlIGN4PScxODAuMycgY3k9JzU2LjQnIHI9JzIuNScgZmlsbD0nI2MwMzkyYicvPjxjaXJjbGUgY3g9JzIwMS4wJyBjeT0nNjQuNycgcj0nMi41JyBmaWxsPScjYzAzOTJiJy8+PGNpcmNsZSBjeD0nMjIxLjcnIGN5PSc4MC43JyByPScyLjUnIGZpbGw9JyNjMDM5MmInLz48Y2lyY2xlIGN4PScyNDIuMycgY3k9Jzk2LjcnIHI9JzIuNScgZmlsbD0nI2MwMzkyYicvPjxjaXJjbGUgY3g9JzI2My4wJyBjeT0nMTE2LjYnIHI9JzIuNScgZmlsbD0nI2MwMzkyYicvPjxjaXJjbGUgY3g9JzI4My43JyBjeT0nMTMwLjAnIHI9JzIuNScgZmlsbD0nI2MwMzkyYicvPjxyZWN0IHg9JzQ2JyB5PSczNCcgd2lkdGg9JzI0OCcgaGVpZ2h0PScxOTInIGZpbGw9J25vbmUnIHN0cm9rZT0nIzU1NScvPjx0ZXh0IHg9JzUxMCcgeT0nMTgnIGZvbnQtc2l6ZT0nMTQnIHRleHQtYW5jaG9yPSdtaWRkbGUnIGZvbnQtd2VpZ2h0PSdib2xkJz7kuZnlnLA8L3RleHQ+PGxpbmUgeDE9JzM4NicgeTE9JzIyNi4wJyB4Mj0nNjM0JyB5Mj0nMjI2LjAnIHN0cm9rZT0nI2RkZCcvPjx0ZXh0IHg9JzM4MScgeT0nMjMwLjAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdlbmQnIGZpbGw9JyNjMDM5MmInPjA8L3RleHQ+PHRleHQgeD0nNjM5JyB5PScyMzAuMCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+MDwvdGV4dD48bGluZSB4MT0nMzg2JyB5MT0nMTk0LjAnIHgyPSc2MzQnIHkyPScxOTQuMCcgc3Ryb2tlPScjZGRkJy8+PHRleHQgeD0nMzgxJyB5PScxOTguMCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J2VuZCcgZmlsbD0nI2MwMzkyYic+NTwvdGV4dD48dGV4dCB4PSc2MzknIHk9JzE5OC4wJyBmb250LXNpemU9JzEwJyBmaWxsPScjMjQ3MWEzJz4xMDA8L3RleHQ+PGxpbmUgeDE9JzM4NicgeTE9JzE2Mi4wJyB4Mj0nNjM0JyB5Mj0nMTYyLjAnIHN0cm9rZT0nI2RkZCcvPjx0ZXh0IHg9JzM4MScgeT0nMTY2LjAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdlbmQnIGZpbGw9JyNjMDM5MmInPjEwPC90ZXh0Pjx0ZXh0IHg9JzYzOScgeT0nMTY2LjAnIGZvbnQtc2l6ZT0nMTAnIGZpbGw9JyMyNDcxYTMnPjIwMDwvdGV4dD48bGluZSB4MT0nMzg2JyB5MT0nMTMwLjAnIHgyPSc2MzQnIHkyPScxMzAuMCcgc3Ryb2tlPScjZGRkJy8+PHRleHQgeD0nMzgxJyB5PScxMzQuMCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J2VuZCcgZmlsbD0nI2MwMzkyYic+MTU8L3RleHQ+PHRleHQgeD0nNjM5JyB5PScxMzQuMCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+MzAwPC90ZXh0PjxsaW5lIHgxPSczODYnIHkxPSc5OC4wJyB4Mj0nNjM0JyB5Mj0nOTguMCcgc3Ryb2tlPScjZGRkJy8+PHRleHQgeD0nMzgxJyB5PScxMDIuMCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J2VuZCcgZmlsbD0nI2MwMzkyYic+MjA8L3RleHQ+PHRleHQgeD0nNjM5JyB5PScxMDIuMCcgZm9udC1zaXplPScxMCcgZmlsbD0nIzI0NzFhMyc+NDAwPC90ZXh0PjxsaW5lIHgxPSczODYnIHkxPSc2Ni4wJyB4Mj0nNjM0JyB5Mj0nNjYuMCcgc3Ryb2tlPScjZGRkJy8+PHRleHQgeD0nMzgxJyB5PSc3MC4wJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nZW5kJyBmaWxsPScjYzAzOTJiJz4yNTwvdGV4dD48dGV4dCB4PSc2MzknIHk9JzcwLjAnIGZvbnQtc2l6ZT0nMTAnIGZpbGw9JyMyNDcxYTMnPjUwMDwvdGV4dD48bGluZSB4MT0nMzg2JyB5MT0nMzQuMCcgeDI9JzYzNCcgeTI9JzM0LjAnIHN0cm9rZT0nI2RkZCcvPjx0ZXh0IHg9JzM4MScgeT0nMzguMCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J2VuZCcgZmlsbD0nI2MwMzkyYic+MzA8L3RleHQ+PHRleHQgeD0nNjM5JyB5PSczOC4wJyBmb250LXNpemU9JzEwJyBmaWxsPScjMjQ3MWEzJz42MDA8L3RleHQ+PHRleHQgeD0nMzgxJyB5PScyNCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J2VuZCcgZmlsbD0nI2MwMzkyYic+wrBDPC90ZXh0Pjx0ZXh0IHg9JzYzOScgeT0nMjQnIGZvbnQtc2l6ZT0nMTAnIGZpbGw9JyMyNDcxYTMnPm1tPC90ZXh0PjxyZWN0IHg9JzM4OS4xJyB5PScxMTMuNCcgd2lkdGg9JzE0LjUnIGhlaWdodD0nMTEyLjYnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PSczOTYuMycgeT0nMjQwJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz4xPC90ZXh0PjxyZWN0IHg9JzQwOS44JyB5PSc5Ni40JyB3aWR0aD0nMTQuNScgaGVpZ2h0PScxMjkuNicgZmlsbD0nIzdmYjNkNScvPjx0ZXh0IHg9JzQxNy4wJyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjI8L3RleHQ+PHJlY3QgeD0nNDMwLjQnIHk9JzE0NS40JyB3aWR0aD0nMTQuNScgaGVpZ2h0PSc4MC42JyBmaWxsPScjN2ZiM2Q1Jy8+PHRleHQgeD0nNDM3LjcnIHk9JzI0MCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+MzwvdGV4dD48cmVjdCB4PSc0NTEuMScgeT0nMTY1LjgnIHdpZHRoPScxNC41JyBoZWlnaHQ9JzYwLjInIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PSc0NTguMycgeT0nMjQwJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz40PC90ZXh0PjxyZWN0IHg9JzQ3MS44JyB5PScxODQuMScgd2lkdGg9JzE0LjUnIGhlaWdodD0nNDEuOScgZmlsbD0nIzdmYjNkNScvPjx0ZXh0IHg9JzQ3OS4wJyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjU8L3RleHQ+PHJlY3QgeD0nNDkyLjQnIHk9JzE4NC4xJyB3aWR0aD0nMTQuNScgaGVpZ2h0PSc0MS45JyBmaWxsPScjN2ZiM2Q1Jy8+PHRleHQgeD0nNDk5LjcnIHk9JzI0MCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+NjwvdGV4dD48cmVjdCB4PSc1MTMuMScgeT0nMTg1LjQnIHdpZHRoPScxNC41JyBoZWlnaHQ9JzQwLjYnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PSc1MjAuMycgeT0nMjQwJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz43PC90ZXh0PjxyZWN0IHg9JzUzMy44JyB5PScxOTEuNCcgd2lkdGg9JzE0LjUnIGhlaWdodD0nMzQuNicgZmlsbD0nIzdmYjNkNScvPjx0ZXh0IHg9JzU0MS4wJyB5PScyNDAnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjg8L3RleHQ+PHJlY3QgeD0nNTU0LjQnIHk9JzE3OS4wJyB3aWR0aD0nMTQuNScgaGVpZ2h0PSc0Ny4wJyBmaWxsPScjN2ZiM2Q1Jy8+PHRleHQgeD0nNTYxLjcnIHk9JzI0MCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+OTwvdGV4dD48cmVjdCB4PSc1NzUuMScgeT0nMTY5LjQnIHdpZHRoPScxNC41JyBoZWlnaHQ9JzU2LjYnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PSc1ODIuMycgeT0nMjQwJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz4xMDwvdGV4dD48cmVjdCB4PSc1OTUuOCcgeT0nMTQwLjknIHdpZHRoPScxNC41JyBoZWlnaHQ9Jzg1LjEnIGZpbGw9JyM3ZmIzZDUnLz48dGV4dCB4PSc2MDMuMCcgeT0nMjQwJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz4xMTwvdGV4dD48cmVjdCB4PSc2MTYuNCcgeT0nMTEzLjQnIHdpZHRoPScxNC41JyBoZWlnaHQ9JzExMi42JyBmaWxsPScjN2ZiM2Q1Jy8+PHRleHQgeD0nNjIzLjcnIHk9JzI0MCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+MTI8L3RleHQ+PHRleHQgeD0nNTEwJyB5PScyNTYnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPuaciDwvdGV4dD48cG9seWxpbmUgcG9pbnRzPSczOTYuMywxMTcuOCA0MTcuMCwxMDguOSA0MzcuNyw5NS40IDQ1OC4zLDc4LjggNDc5LjAsNjAuMiA0OTkuNyw0Ni44IDUyMC4zLDM1LjkgNTQxLjAsNDUuNSA1NjEuNyw1Ny43IDU4Mi4zLDc4LjIgNjAzLjAsOTYuNyA2MjMuNywxMDcuNicgZmlsbD0nbm9uZScgc3Ryb2tlPScjYzAzOTJiJyBzdHJva2Utd2lkdGg9JzInLz48Y2lyY2xlIGN4PSczOTYuMycgY3k9JzExNy44JyByPScyLjUnIGZpbGw9JyNjMDM5MmInLz48Y2lyY2xlIGN4PSc0MTcuMCcgY3k9JzEwOC45JyByPScyLjUnIGZpbGw9JyNjMDM5MmInLz48Y2lyY2xlIGN4PSc0MzcuNycgY3k9Jzk1LjQnIHI9JzIuNScgZmlsbD0nI2MwMzkyYicvPjxjaXJjbGUgY3g9JzQ1OC4zJyBjeT0nNzguOCcgcj0nMi41JyBmaWxsPScjYzAzOTJiJy8+PGNpcmNsZSBjeD0nNDc5LjAnIGN5PSc2MC4yJyByPScyLjUnIGZpbGw9JyNjMDM5MmInLz48Y2lyY2xlIGN4PSc0OTkuNycgY3k9JzQ2LjgnIHI9JzIuNScgZmlsbD0nI2MwMzkyYicvPjxjaXJjbGUgY3g9JzUyMC4zJyBjeT0nMzUuOScgcj0nMi41JyBmaWxsPScjYzAzOTJiJy8+PGNpcmNsZSBjeD0nNTQxLjAnIGN5PSc0NS41JyByPScyLjUnIGZpbGw9JyNjMDM5MmInLz48Y2lyY2xlIGN4PSc1NjEuNycgY3k9JzU3LjcnIHI9JzIuNScgZmlsbD0nI2MwMzkyYicvPjxjaXJjbGUgY3g9JzU4Mi4zJyBjeT0nNzguMicgcj0nMi41JyBmaWxsPScjYzAzOTJiJy8+PGNpcmNsZSBjeD0nNjAzLjAnIGN5PSc5Ni43JyByPScyLjUnIGZpbGw9JyNjMDM5MmInLz48Y2lyY2xlIGN4PSc2MjMuNycgY3k9JzEwNy42JyByPScyLjUnIGZpbGw9JyNjMDM5MmInLz48cmVjdCB4PSczODYnIHk9JzM0JyB3aWR0aD0nMjQ4JyBoZWlnaHQ9JzE5MicgZmlsbD0nbm9uZScgc3Ryb2tlPScjNTU1Jy8+PC9zdmc+",
+       "chart_kind": "climate",
+       "description": "程式依資料畫的氣候圖"
+      },
+      "options": [
+       "A. 兩地緯度相同",
+       "B. 乙地",
+       "C. 甲地",
+       "D. 無法從氣溫判斷"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題（對照課本）",
+       "note": "",
+       "status": "ok",
+       "made_by": "gpt-6-luna（付費）"
+      },
+      "syllabus": {
+       "code": "地Ac-Ⅳ-1",
+       "text": "天氣與氣候。",
+       "focus": "氣候圖判讀：比較兩測站的氣溫判斷誰的緯度或海拔較高"
+      },
+      "_balanced": true,
+      "_sub_type": "single",
+      "explanation": "甲地各月月均溫均低於乙地。在同一半球、海拔相同且周遭環境相近的條件下，緯度較高的地點通常氣溫較低，因此選甲地。乙地各月較暖，故B錯誤；兩地氣溫曲線並不相同，故A錯誤；題目已控制海拔與周遭環境等條件，可以依氣溫比較推判緯度，故D錯誤。",
+      "section_order": 1,
+      "section_title": "一、單選題"
+     }
+    },
+    {
+     "title": "[單選題] 比較兩地在12月至翌年2月，以及6月至8…",
+     "subject": "社會",
+     "grade": "國一",
+     "topic": "氣候圖判讀",
+     "question_count": 6,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "比較兩地在12月至翌年2月，以及6月至8月的降水量，哪一地呈現冬季降水較多的特徵？",
+     "options_data": [
+      "A. 甲、乙兩地都是",
+      "B. 只有乙地",
+      "C. 只有甲地",
+      "D. 甲、乙兩地都不是"
+     ],
+     "answer_text": "C",
+     "answers_data": null,
+     "explanation_text": "甲地12月至翌年2月的降水量合計370毫米，高於6月至8月的90毫米；乙地則分別為60毫米與490毫米。因此只有甲地呈現冬季降水較多的特徵。",
+     "points": 2,
+     "is_valid": true,
+     "batch_order": 3,
+     "content": {
+      "stem": "比較兩地在12月至翌年2月，以及6月至8月的降水量，哪一地呈現冬季降水較多的特徵？",
+      "type": "single",
+      "answer": "C",
+      "options": [
+       "A. 甲、乙兩地都是",
+       "B. 只有乙地",
+       "C. 只有甲地",
+       "D. 甲、乙兩地都不是"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題（對照課本）",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "a245a021-89c2-407d-a409-220bddf1d960",
+      "syllabus": {
+       "code": "地Ac-Ⅳ-1",
+       "text": "天氣與氣候。",
+       "focus": "氣候圖判讀：比較兩測站雨量判斷冬雨或夏雨"
+      },
+      "_balanced": true,
+      "group_size": 2,
+      "explanation": "甲地12月至翌年2月的降水量合計370毫米，高於6月至8月的90毫米；乙地則分別為60毫米與490毫米。因此只有甲地呈現冬季降水較多的特徵。",
+      "group_index": 1,
+      "group_label": "資料判讀題組",
+      "group_order": 1,
+      "group_context": "某校將甲、乙兩地的長期月平均降水量整理成文字資料，供學生練習判讀氣候圖。單位為毫米（mm）。\n月份｜12月｜1月｜2月｜6月｜7月｜8月\n甲地｜120｜140｜110｜30｜25｜35\n乙地｜20｜15｜25｜150｜180｜160\n（改寫）",
+      "section_order": 2,
+      "section_title": "二、題組題"
+     }
+    },
+    {
+     "title": "[單選題] 若乙地要安排連續兩個月的戶外活動，僅依題…",
+     "subject": "社會",
+     "grade": "國一",
+     "topic": "氣候圖判讀",
+     "question_count": 6,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "若乙地要安排連續兩個月的戶外活動，僅依題材所列的月平均降水量判斷，下列哪一段期間的降水量合計最少？",
+     "options_data": [
+      "A. 7月至8月",
+      "B. 1月至2月",
+      "C. 6月至7月",
+      "D. 12月至翌年1月"
+     ],
+     "answer_text": "D",
+     "answers_data": null,
+     "explanation_text": "乙地12月與翌年1月的降水量合計為20＋15＝35毫米；1月至2月為40毫米，6月至7月為330毫米，7月至8月為340毫米。四段期間中，以12月至翌年1月最少。",
+     "points": 2,
+     "is_valid": true,
+     "batch_order": 4,
+     "content": {
+      "stem": "若乙地要安排連續兩個月的戶外活動，僅依題材所列的月平均降水量判斷，下列哪一段期間的降水量合計最少？",
+      "type": "single",
+      "answer": "D",
+      "options": [
+       "A. 7月至8月",
+       "B. 1月至2月",
+       "C. 6月至7月",
+       "D. 12月至翌年1月"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題（對照課本）",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "a245a021-89c2-407d-a409-220bddf1d960",
+      "syllabus": {
+       "code": "地Ac-Ⅳ-1",
+       "text": "天氣與氣候。",
+       "focus": "氣候圖判讀：比較兩測站雨量判斷冬雨或夏雨"
+      },
+      "_balanced": true,
+      "group_size": 2,
+      "explanation": "乙地12月與翌年1月的降水量合計為20＋15＝35毫米；1月至2月為40毫米，6月至7月為330毫米，7月至8月為340毫米。四段期間中，以12月至翌年1月最少。",
+      "group_index": 1,
+      "group_label": "資料判讀題組",
+      "group_order": 2,
+      "group_context": "某校將甲、乙兩地的長期月平均降水量整理成文字資料，供學生練習判讀氣候圖。單位為毫米（mm）。\n月份｜12月｜1月｜2月｜6月｜7月｜8月\n甲地｜120｜140｜110｜30｜25｜35\n乙地｜20｜15｜25｜150｜180｜160\n（改寫）",
+      "section_order": 2,
+      "section_title": "二、題組題"
+     }
+    },
+    {
+     "title": "[單選題] 農場想選一個月份在戶外晾製果乾，希望天氣…",
+     "subject": "社會",
+     "grade": "國一",
+     "topic": "氣候圖判讀",
+     "question_count": 6,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "農場想選一個月份在戶外晾製果乾，希望天氣較暖，且較少受到降雨影響。僅依共用題材的長期平均資料判斷，哪個月份最適合？",
+     "options_data": [
+      "A. 1月",
+      "B. 4月",
+      "C. 7月",
+      "D. 10月"
+     ],
+     "answer_text": "D",
+     "answers_data": null,
+     "explanation_text": "10月月均溫為26℃、月降水量為45 mm，在選項中兼具較暖與較少雨的條件。1月雖少雨，但月均溫僅18℃；7月雖較熱，月降水量卻達350 mm。",
+     "points": 2,
+     "is_valid": true,
+     "batch_order": 5,
+     "content": {
+      "stem": "農場想選一個月份在戶外晾製果乾，希望天氣較暖，且較少受到降雨影響。僅依共用題材的長期平均資料判斷，哪個月份最適合？",
+      "type": "single",
+      "answer": "D",
+      "options": [
+       "A. 1月",
+       "B. 4月",
+       "C. 7月",
+       "D. 10月"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題（對照課本）",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "efa89ffe-ccf4-4874-80ac-22452db3fc97",
+      "syllabus": {
+       "code": "地Ac-Ⅳ-1",
+       "text": "天氣與氣候。",
+       "focus": "氣候圖判讀：由氣候資料推論適合的生活或農業安排"
+      },
+      "group_size": 2,
+      "explanation": "10月月均溫為26℃、月降水量為45 mm，在選項中兼具較暖與較少雨的條件。1月雖少雨，但月均溫僅18℃；7月雖較熱，月降水量卻達350 mm。",
+      "group_index": 2,
+      "group_label": "資料判讀題組",
+      "group_order": 1,
+      "group_context": "某地農場整理一處測站的長期月平均資料，討論果乾製作與作物栽培的時間安排。以下數值為教學情境設計，並非實際測站紀錄。（改寫）\n月份｜1月｜2月｜3月｜4月｜5月｜6月｜7月｜8月｜9月｜10月｜11月｜12月\n月均溫（℃）｜18｜19｜21｜24｜27｜29｜30｜29｜28｜26｜23｜19\n月降水量（mm）｜35｜40｜55｜110｜210｜320｜350｜330｜220｜45｜40｜35",
+      "section_order": 2,
+      "section_title": "二、題組題"
+     }
+    },
+    {
+     "title": "[單選題] 農場另有一種作物，適合在月均溫低於22℃…",
+     "subject": "社會",
+     "grade": "國一",
+     "topic": "氣候圖判讀",
+     "question_count": 6,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "農場另有一種作物，適合在月均溫低於22℃的月份生長。若希望連續栽培三個月，僅依共用題材的長期平均資料判斷，應選擇哪段期間？",
+     "options_data": [
+      "A. 3月至5月",
+      "B. 1月至3月",
+      "C. 9月至11月",
+      "D. 10月至12月"
+     ],
+     "answer_text": "B",
+     "answers_data": null,
+     "explanation_text": "1月至3月的月均溫依序為18℃、19℃、21℃，三個月都低於22℃。其餘選項各有月份的月均溫達到或超過22℃。",
+     "points": 2,
+     "is_valid": true,
+     "batch_order": 6,
+     "content": {
+      "stem": "農場另有一種作物，適合在月均溫低於22℃的月份生長。若希望連續栽培三個月，僅依共用題材的長期平均資料判斷，應選擇哪段期間？",
+      "type": "single",
+      "answer": "B",
+      "options": [
+       "A. 3月至5月",
+       "B. 1月至3月",
+       "C. 9月至11月",
+       "D. 10月至12月"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題（對照課本）",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "efa89ffe-ccf4-4874-80ac-22452db3fc97",
+      "syllabus": {
+       "code": "地Ac-Ⅳ-1",
+       "text": "天氣與氣候。",
+       "focus": "氣候圖判讀：由氣候資料推論適合的生活或農業安排"
+      },
+      "_balanced": true,
+      "group_size": 2,
+      "explanation": "1月至3月的月均溫依序為18℃、19℃、21℃，三個月都低於22℃。其餘選項各有月份的月均溫達到或超過22℃。",
+      "group_index": 2,
+      "group_label": "資料判讀題組",
+      "group_order": 2,
+      "group_context": "某地農場整理一處測站的長期月平均資料，討論果乾製作與作物栽培的時間安排。以下數值為教學情境設計，並非實際測站紀錄。（改寫）\n月份｜1月｜2月｜3月｜4月｜5月｜6月｜7月｜8月｜9月｜10月｜11月｜12月\n月均溫（℃）｜18｜19｜21｜24｜27｜29｜30｜29｜28｜26｜23｜19\n月降水量（mm）｜35｜40｜55｜110｜210｜320｜350｜330｜220｜45｜40｜35",
+      "section_order": 2,
+      "section_title": "二、題組題"
+     }
+    }
+   ]
+  },
+  "等高線判讀": {
+   "sections": [
+    [
+     "single",
+     "single",
+     "single",
+     2
+    ],
+    [
+     "group",
+     "single",
+     "single",
+     "soc_source_group",
+     [
+      2,
+      2
+     ]
+    ]
+   ],
+   "result": {
+    "skipped": [],
+    "flagged": [],
+    "verification": {
+     "ok": 6,
+     "issue": 0,
+     "unchecked": 0,
+     "na": 0,
+     "total": 6,
+     "checked": 6,
+     "checked_by": [
+      "claude-haiku-5-5（付費）"
+     ],
+     "made_by": [
+      "gpt-6-luna（付費）"
+     ],
+     "unchecked_reasons": [],
+     "leak_judged": 4,
+     "leak_unjudged": 0,
+     "leak_unjudged_reason": "",
+     "message": "6 題都由 claude-haiku-5-5（付費） 另外驗算過；題組 4 題另外由 Gemini 判斷過有沒有洩題",
+     "zh_reviewed": 0,
+     "zh_unreviewed": 0,
+     "zh_dropped": 0,
+     "overlap_unchecked": 0
+    },
+    "units": [
+     {
+      "unit_id": "so-1a-geo-l3",
+      "label": "地理 第3課 臺灣的地形"
+     }
+    ],
+    "scope_chars": 10046
+   },
+   "questions": [
+    {
+     "title": "[單選題] 下圖是某山區的等高線地形圖，標示甲、乙、…",
+     "subject": "社會",
+     "grade": "國一",
+     "topic": "等高線判讀",
+     "question_count": 6,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "下圖是某山區的等高線地形圖，標示甲、乙、丙三地。若只比較三地附近山坡的坡度，哪一地最陡？",
+     "options_data": [
+      "A. 三地相同",
+      "B. 乙地",
+      "C. 丙地",
+      "D. 甲地"
+     ],
+     "answer_text": "D",
+     "answers_data": null,
+     "explanation_text": "在同一張等高線地形圖上，等高線愈密集，表示相同水平距離內的高度變化愈大，坡度愈陡。甲地附近的等高線比乙、丙兩地密集，因此甲地最陡。乙地雖然海拔較高，但海拔高不代表坡度最陡；丙地附近的等高線較疏，坡度較緩；三地的等高線疏密不同，坡度並不相同。",
+     "points": 2,
+     "is_valid": true,
+     "batch_order": 1,
+     "content": {
+      "stem": "下圖是某山區的等高線地形圖，標示甲、乙、丙三地。若只比較三地附近山坡的坡度，哪一地最陡？",
+      "type": "單選題",
+      "answer": "D",
+      "figure": {
+       "h": 462,
+       "w": 440,
+       "kind": "chart",
+       "chart": {
+        "base": 100.0,
+        "river": [],
+        "points": [
+         {
+          "x": 58.0,
+          "y": 64.0,
+          "name": "甲"
+         },
+         {
+          "x": 16.0,
+          "y": 88.0,
+          "name": "丙"
+         },
+         {
+          "x": 43.0,
+          "y": 19.0,
+          "name": "乙"
+         }
+        ],
+        "features": [
+         {
+          "x": 44.84778675872878,
+          "y": 45.001133897131,
+          "kind": "山",
+          "angle": 90.88868589488675,
+          "height": 377.31877757604764,
+          "radius": 38.12578629560238,
+          "stretch": 1.7066062713764831
+         },
+         {
+          "x": 59.41386458072721,
+          "y": 59.02515537333797,
+          "kind": "窪地",
+          "angle": 43.91382607746862,
+          "height": 114.83129206652679,
+          "radius": 10.37315384012783,
+          "stretch": 3.085057588155817
+         },
+         {
+          "x": 40.561158692696225,
+          "y": 24.083332768820863,
+          "kind": "山",
+          "angle": 258.41887240384153,
+          "height": 95.06703327404229,
+          "radius": 9.183310086738759,
+          "stretch": 3.404481083546089
+         }
+        ],
+        "interval": 50.0
+       },
+       "facts": "甲（x=58, y=64）：海拔約 272 公尺，介於 250～300 公尺的等高線之間（圖上只讀得出這個範圍）；地形：山坡\n丙（x=16, y=88）：海拔 150 公尺（剛好在 150 公尺等高線上）；地形：山坡\n乙（x=43, y=19）：海拔約 442 公尺，介於 400～450 公尺的等高線之間（圖上只讀得出這個範圍）；地形：山坡\n坡度由陡到緩（附近等高線由密到疏）：甲＞乙＞丙\n海拔由高到低：乙＞甲＞丙\n甲→丙 高度差約 122 公尺、圖上距離 48；甲→乙 高度差約 169 公尺、圖上距離 47；丙→乙 高度差約 292 公尺、圖上距離 74\n地圖上方是北方，等高距 50 公尺",
+       "image": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSc0NDAnIGhlaWdodD0nNDYyJyB2aWV3Qm94PScwIDAgNDQwIDQ2MicgZm9udC1mYW1pbHk9J05vdG8gU2FucyBUQywgTWljcm9zb2Z0IEpoZW5nSGVpLCBQaW5nRmFuZyBUQywgc2Fucy1zZXJpZic+PHJlY3Qgd2lkdGg9JzQ0MCcgaGVpZ2h0PSc0NjInIGZpbGw9J3doaXRlJy8+PHJlY3QgeD0nMjAnIHk9JzIwJyB3aWR0aD0nNDAwJyBoZWlnaHQ9JzQwMCcgZmlsbD0nbm9uZScgc3Ryb2tlPScjNTU1Jy8+PHBhdGggZD0nTTkwLjAgNDIwLjBMODcuMiA0MTUuMEw4NS4wIDQxMC44TDg0LjYgNDEwLjBMODIuMSA0MDUuMEw4MC4wIDQwMC42TDc5LjcgNDAwLjBMNzcuNCAzOTUuMEw3NS4zIDM5MC4wTDc1LjAgMzg5LjJMNzMuMiAzODUuMEw3MS4zIDM4MC4wTDcwLjAgMzc2LjVMNjkuNCAzNzUuMEw2Ny42IDM3MC4wTDY2LjAgMzY1LjBMNjUuMCAzNjEuOUw2NC40IDM2MC4wTDYyLjggMzU1LjBMNjEuNCAzNTAuMEw2MC4xIDM0NS4wTDYwLjAgMzQ0LjhMNTguNyAzNDAuMEw1Ny41IDMzNS4wTDU2LjMgMzMwLjBMNTUuMyAzMjUuMEw1NS4wIDMyMy43TDU0LjIgMzIwLjBMNTMuMiAzMTUuMEw1Mi4zIDMxMC4wTDUxLjUgMzA1LjBMNTAuNyAzMDAuMEw1MC4xIDI5NS4wTDUwLjAgMjk0LjVMNDkuNCAyOTAuMEw0OC44IDI4NS4wTDQ4LjIgMjgwLjBMNDcuNyAyNzUuMEw0Ny4zIDI3MC4wTDQ3LjAgMjY1LjBMNDYuNyAyNjAuMEw0Ni40IDI1NS4wTDQ2LjIgMjUwLjBMNDYuMSAyNDUuMEw0Ni4wIDI0MC4wTDQ2LjAgMjM1LjBMNDYuMCAyMzAuMEw0Ni4xIDIyNS4wTDQ2LjMgMjIwLjBMNDYuNSAyMTUuMEw0Ni43IDIxMC4wTDQ3LjAgMjA1LjBMNDcuNCAyMDAuMEw0Ny44IDE5NS4wTDQ4LjMgMTkwLjBMNDguOSAxODUuMEw0OS41IDE4MC4wTDUwLjAgMTc2LjZMNTAuMiAxNzUuMEw1MC45IDE3MC4wTDUxLjcgMTY1LjBMNTIuNSAxNjAuMEw1My41IDE1NS4wTDU0LjUgMTUwLjBMNTUuMCAxNDcuN0w1NS42IDE0NS4wTDU2LjcgMTQwLjBMNTcuOCAxMzUuMEw1OS4xIDEzMC4wTDYwLjAgMTI2LjlMNjAuNSAxMjUuMEw2MS45IDEyMC4wTDYzLjQgMTE1LjBMNjUuMCAxMTAuMUw2NS4wIDExMC4wTDY2LjYgMTA1LjBMNjguNCAxMDAuMEw3MC4wIDk1LjhMNzAuMyA5NS4wTDcyLjIgOTAuMEw3NC4zIDg1LjBMNzUuMCA4My4zTDc2LjQgODAuMEw3OC43IDc1LjBMODAuMCA3Mi4zTDgxLjEgNzAuMEw4My42IDY1LjBMODUuMCA2Mi40TDg2LjMgNjAuMEw4OS4xIDU1LjBMOTAuMCA1My40TDkyLjAgNTAuMEw5NS4wIDQ1LjNMOTUuMiA0NS4wTDk4LjUgNDAuMEwxMDAuMCAzNy44TDEwMi4wIDM1LjBMMTA1LjAgMzEuMEwxMDUuOCAzMC4wTDEwOS44IDI1LjBMMTEwLjAgMjQuOEwxMTQuMiAyMC4wJyBmaWxsPSdub25lJyBzdHJva2U9JyM4ZDZlNjMnIHN0cm9rZS13aWR0aD0nMS4yJy8+PHBhdGggZD0nTTMxMi41IDQyMC4wTDMxNS4wIDQxNS4zTDMxNS4xIDQxNS4wTDMxNy43IDQxMC4wTDMyMC4wIDQwNS4xTDMyMC4wIDQwNS4wTDMyMi40IDQwMC4wTDMyNC41IDM5NS4wTDMyNS4wIDM5My44TDMyNi42IDM5MC4wTDMyOC41IDM4NS4wTDMzMC4wIDM4MC45TDMzMC4zIDM4MC4wTDMzMi4xIDM3NS4wTDMzMy44IDM3MC4wTDMzNS4wIDM2Ni4xTDMzNS40IDM2NS4wTDMzNi45IDM2MC4wTDMzOC4zIDM1NS4wTDMzOS42IDM1MC4wTDM0MC4wIDM0OC41TDM0MC45IDM0NS4wTDM0Mi4xIDM0MC4wTDM0My4zIDMzNS4wTDM0NC4zIDMzMC4wTDM0NS4wIDMyNi4zTDM0NS4zIDMyNS4wTDM0Ni4yIDMyMC4wTDM0Ny4xIDMxNS4wTDM0Ny45IDMxMC4wTDM0OC42IDMwNS4wTDM0OS4zIDMwMC4wTDM0OS44IDI5NS4wTDM1MC4wIDI5My42TDM1MC40IDI5MC4wTDM1MC45IDI4NS4wTDM1MS40IDI4MC4wTDM1MS43IDI3NS4wTDM1Mi4xIDI3MC4wTDM1Mi4zIDI2NS4wTDM1Mi41IDI2MC4wTDM1Mi43IDI1NS4wTDM1Mi44IDI1MC4wTDM1Mi44IDI0NS4wTDM1Mi44IDI0MC4wTDM1Mi43IDIzNS4wTDM1Mi42IDIzMC4wTDM1Mi40IDIyNS4wTDM1Mi4xIDIyMC4wTDM1MS44IDIxNS4wTDM1MS40IDIxMC4wTDM1MS4wIDIwNS4wTDM1MC40IDIwMC4wTDM1MC4wIDE5Ni41TDM0OS44IDE5NS4wTDM0OS4xIDE5MC4wTDM0OC4zIDE4NS4wTDM0Ny4yIDE4MC4wTDM0NS43IDE3NS4wTDM0NS4wIDE3My4xTDM0My43IDE3MC4wTDM0MC43IDE2NS4wTDM0MC4wIDE2NC4yTDMzNS4xIDE2MC4wTDMzNS4wIDE1OS45TDMzMC4wIDE1Ny45TDMyNS4wIDE1Ny4wTDMyMC4wIDE1Ni43TDMxNS4wIDE1Ni44TDMxMC4wIDE1Ni45TDMwNS4wIDE1Ni45TDMwMC4wIDE1Ni4xTDI5Ny43IDE1NS4wTDI5NS4wIDE1MS40TDI5NC42IDE1MC4wTDI5NC43IDE0NS4wTDI5NS4wIDE0My45TDI5Ni4wIDE0MC4wTDI5Ny44IDEzNS4wTDI5OS44IDEzMC4wTDMwMC4wIDEyOS40TDMwMi4wIDEyNS4wTDMwNC4yIDEyMC4wTDMwNS4wIDExNy45TDMwNi4zIDExNS4wTDMwOC4zIDExMC4wTDMxMC4wIDEwNS4yTDMxMC4xIDEwNS4wTDMxMS43IDEwMC4wTDMxMi45IDk1LjBMMzEzLjcgOTAuMEwzMTQuMSA4NS4wTDMxNC4wIDgwLjBMMzEzLjMgNzUuMEwzMTIuMSA3MC4wTDMxMC40IDY1LjBMMzEwLjAgNjQuMUwzMDguMiA2MC4wTDMwNS42IDU1LjBMMzA1LjAgNTMuOUwzMDIuNyA1MC4wTDMwMC4wIDQ1LjdMMjk5LjYgNDUuMEwyOTYuMiA0MC4wTDI5NS4wIDM4LjNMMjkyLjYgMzUuMEwyOTAuMCAzMS42TDI4OC43IDMwLjBMMjg1LjAgMjUuNUwyODQuNiAyNS4wTDI4MC4xIDIwLjAnIGZpbGw9J25vbmUnIHN0cm9rZT0nIzhkNmU2Mycgc3Ryb2tlLXdpZHRoPScxLjInLz48cGF0aCBkPSdNMTMwLjYgNDIwLjBMMTMwLjAgNDE4LjlMMTI3LjUgNDE1LjBMMTI1LjAgNDEwLjhMMTI0LjUgNDEwLjBMMTIxLjQgNDA1LjBMMTIwLjAgNDAyLjVMMTE4LjUgNDAwLjBMMTE1LjYgMzk1LjBMMTE1LjAgMzk0LjBMMTEyLjcgMzkwLjBMMTEwLjAgMzg1LjBMMTEwLjAgMzg1LjBMMTA3LjQgMzgwLjBMMTA1LjAgMzc1LjJMMTA0LjkgMzc1LjBMMTAyLjUgMzcwLjBMMTAwLjMgMzY1LjBMMTAwLjAgMzY0LjNMOTguMiAzNjAuMEw5Ni4yIDM1NS4wTDk1LjAgMzUxLjhMOTQuMyAzNTAuMEw5Mi42IDM0NS4wTDkwLjkgMzQwLjBMOTAuMCAzMzcuMUw4OS4zIDMzNS4wTDg3LjkgMzMwLjBMODYuNSAzMjUuMEw4NS4yIDMyMC4wTDg1LjAgMzE5LjFMODQuMCAzMTUuMEw4Mi44IDMxMC4wTDgxLjggMzA1LjBMODAuOCAzMDAuMEw4MC4wIDI5NS4yTDgwLjAgMjk1LjBMNzkuMSAyOTAuMEw3OC40IDI4NS4wTDc3LjcgMjgwLjBMNzcuMSAyNzUuMEw3Ni42IDI3MC4wTDc2LjIgMjY1LjBMNzUuOSAyNjAuMEw3NS42IDI1NS4wTDc1LjMgMjUwLjBMNzUuMiAyNDUuMEw3NS4xIDI0MC4wTDc1LjEgMjM1LjBMNzUuMSAyMzAuMEw3NS4zIDIyNS4wTDc1LjUgMjIwLjBMNzUuNyAyMTUuMEw3Ni4wIDIxMC4wTDc2LjQgMjA1LjBMNzYuOSAyMDAuMEw3Ny40IDE5NS4wTDc4LjEgMTkwLjBMNzguOCAxODUuMEw3OS42IDE4MC4wTDgwLjAgMTc3LjVMODAuNCAxNzUuMEw4MS4zIDE3MC4wTDgyLjMgMTY1LjBMODMuNSAxNjAuMEw4NC43IDE1NS4wTDg1LjAgMTUzLjdMODUuOSAxNTAuMEw4Ny4zIDE0NS4wTDg4LjggMTQwLjBMOTAuMCAxMzYuMUw5MC4zIDEzNS4wTDkyLjAgMTMwLjBMOTMuOCAxMjUuMEw5NS4wIDEyMS44TDk1LjcgMTIwLjBMOTcuNyAxMTUuMEw5OS45IDExMC4wTDEwMC4wIDEwOS43TDEwMi4yIDEwNS4wTDEwNC42IDEwMC4wTDEwNS4wIDk5LjNMMTA3LjIgOTUuMEwxMTAuMCA5MC4wTDExMC4wIDkwLjBMMTEzLjAgODUuMEwxMTUuMCA4MS44TDExNi4yIDgwLjBMMTE5LjYgNzUuMEwxMjAuMCA3NC41TDEyMy40IDcwLjBMMTI1LjAgNjcuOUwxMjcuNCA2NS4wTDEzMC4wIDYyLjBMMTMxLjkgNjAuMEwxMzUuMCA1Ni43TDEzNi44IDU1LjBMMTQwLjAgNTIuMEwxNDIuMyA1MC4wTDE0NS4wIDQ3LjdMMTQ4LjYgNDUuMEwxNTAuMCA0NC4wTDE1NS4wIDQwLjZMMTU2LjEgNDAuMEwxNjAuMCAzNy43TDE2NS4wIDM1LjJMMTY1LjUgMzUuMEwxNzAuMCAzMy4xTDE3NS4wIDMxLjRMMTgwLjAgMzAuMEwxODAuMCAzMC4wTDE4NS4wIDI5LjBMMTkwLjAgMjguM0wxOTUuMCAyOC4wTDIwMC4wIDI4LjBMMjA1LjAgMjguM0wyMTAuMCAyOS4wTDIxNC41IDMwLjBMMjE1LjAgMzAuMUwyMjAuMCAzMS41TDIyNS4wIDMzLjNMMjI5LjEgMzUuMEwyMzAuMCAzNS40TDIzNS4wIDM3LjlMMjM4LjYgNDAuMEwyNDAuMCA0MC44TDI0NS4wIDQ0LjFMMjQ2LjIgNDUuMEwyNTAuMCA0Ny44TDI1Mi42IDUwLjBMMjU1LjAgNTIuMEwyNTguMiA1NS4wTDI2MC4wIDU2LjdMMjYzLjIgNjAuMEwyNjUuMCA2MS45TDI2Ny44IDY1LjBMMjcwLjAgNjcuNkwyNzEuOSA3MC4wTDI3NS4wIDc0LjJMMjc1LjYgNzUuMEwyNzguOCA4MC4wTDI4MC4wIDgyLjBMMjgxLjYgODUuMEwyODMuOCA5MC4wTDI4NS4wIDkzLjVMMjg1LjQgOTUuMEwyODYuNCAxMDAuMEwyODYuNyAxMDUuMEwyODYuNSAxMTAuMEwyODUuOCAxMTUuMEwyODUuMCAxMTguN0wyODQuNyAxMjAuMEwyODMuNCAxMjUuMEwyODEuNyAxMzAuMEwyODAuMCAxMzQuN0wyNzkuOSAxMzUuMEwyNzguMSAxNDAuMEwyNzYuMiAxNDUuMEwyNzUuMCAxNDguMUwyNzQuMyAxNTAuMEwyNzIuNyAxNTUuMEwyNzEuNCAxNjAuMEwyNzAuNCAxNjUuMEwyNzAuNSAxNzAuMEwyNzIuNSAxNzUuMEwyNzUuMCAxNzcuM0wyODAuMCAxNzkuNEwyODMuMSAxODAuMEwyODUuMCAxODAuM0wyOTAuMCAxODAuN0wyOTUuMCAxODEuMEwzMDAuMCAxODEuN0wzMDUuMCAxODIuOUwzMDkuNSAxODUuMEwzMTAuMCAxODUuM0wzMTQuOSAxOTAuMEwzMTUuMCAxOTAuMUwzMTcuNyAxOTUuMEwzMTkuNSAyMDAuMEwzMjAuMCAyMDEuOEwzMjAuOCAyMDUuMEwzMjEuNyAyMTAuMEwzMjIuMyAyMTUuMEwzMjIuOCAyMjAuMEwzMjMuMiAyMjUuMEwzMjMuNCAyMzAuMEwzMjMuNiAyMzUuMEwzMjMuNyAyNDAuMEwzMjMuNyAyNDUuMEwzMjMuNyAyNTAuMEwzMjMuNSAyNTUuMEwzMjMuNCAyNjAuMEwzMjMuMSAyNjUuMEwzMjIuOCAyNzAuMEwzMjIuNCAyNzUuMEwzMjEuOSAyODAuMEwzMjEuMyAyODUuMEwzMjAuNyAyOTAuMEwzMjAuMCAyOTQuOEwzMjAuMCAyOTUuMEwzMTkuMiAzMDAuMEwzMTguNCAzMDUuMEwzMTcuNCAzMTAuMEwzMTYuNCAzMTUuMEwzMTUuMyAzMjAuMEwzMTUuMCAzMjEuM0wzMTQuMSAzMjUuMEwzMTIuOSAzMzAuMEwzMTEuNSAzMzUuMEwzMTAuMCAzNDAuMEwzMTAuMCAzNDAuMEwzMDguNSAzNDUuMEwzMDYuOCAzNTAuMEwzMDUuMCAzNTQuOUwzMDUuMCAzNTUuMEwzMDMuMSAzNjAuMEwzMDEuMSAzNjUuMEwzMDAuMCAzNjcuNUwyOTguOSAzNzAuMEwyOTYuNiAzNzUuMEwyOTUuMCAzNzguM0wyOTQuMiAzODAuMEwyOTEuNiAzODUuMEwyOTAuMCAzODcuOEwyODguOCAzOTAuMEwyODUuOCAzOTUuMEwyODUuMCAzOTYuM0wyODIuNiA0MDAuMEwyODAuMCA0MDMuOEwyNzkuMSA0MDUuMEwyNzUuNCA0MTAuMEwyNzUuMCA0MTAuNUwyNzEuNCA0MTUuMEwyNzAuMCA0MTYuNkwyNjYuOSA0MjAuMCcgZmlsbD0nbm9uZScgc3Ryb2tlPScjOGQ2ZTYzJyBzdHJva2Utd2lkdGg9JzEuMicvPjxwYXRoIGQ9J00xNTguNCA0MjAuMEwxNTUuMCA0MTcuM0wxNTIuOCA0MTUuMEwxNTAuMCA0MTEuN0wxNDguOCA0MTAuMEwxNDUuNiA0MDUuMEwxNDUuMCA0MDQuMEwxNDIuNyA0MDAuMEwxNDAuMiAzOTUuMEwxNDAuMCAzOTQuNkwxMzcuNyAzOTAuMEwxMzUuNCAzODUuMEwxMzUuMCAzODQuMUwxMzMuMCAzODAuMEwxMzAuNyAzNzUuMEwxMzAuMCAzNzMuNEwxMjguNCAzNzAuMEwxMjYuMCAzNjUuMEwxMjUuMCAzNjIuN0wxMjMuNyAzNjAuMEwxMjEuNCAzNTUuMEwxMjAuMCAzNTEuOEwxMTkuMiAzNTAuMEwxMTcuMSAzNDUuMEwxMTUuMSAzNDAuMEwxMTUuMCAzMzkuOEwxMTMuMiAzMzUuMEwxMTEuNCAzMzAuMEwxMTAuMCAzMjUuOUwxMDkuNyAzMjUuMEwxMDguMSAzMjAuMEwxMDYuNyAzMTUuMEwxMDUuMyAzMTAuMEwxMDUuMCAzMDguOEwxMDQuMCAzMDUuMEwxMDIuOCAzMDAuMEwxMDEuNyAyOTUuMEwxMDAuNyAyOTAuMEwxMDAuMCAyODUuOUw5OS44IDI4NS4wTDk5LjAgMjgwLjBMOTguMyAyNzUuMEw5Ny43IDI3MC4wTDk3LjEgMjY1LjBMOTYuNyAyNjAuMEw5Ni4zIDI1NS4wTDk2LjEgMjUwLjBMOTUuOSAyNDUuMEw5NS44IDI0MC4wTDk1LjggMjM1LjBMOTUuOSAyMzAuMEw5Ni4wIDIyNS4wTDk2LjMgMjIwLjBMOTYuNiAyMTUuMEw5Ny4wIDIxMC4wTDk3LjUgMjA1LjBMOTguMSAyMDAuMEw5OC43IDE5NS4wTDk5LjUgMTkwLjBMMTAwLjAgMTg3LjNMMTAwLjQgMTg1LjBMMTAxLjMgMTgwLjBMMTAyLjQgMTc1LjBMMTAzLjYgMTcwLjBMMTA0LjggMTY1LjBMMTA1LjAgMTY0LjRMMTA2LjIgMTYwLjBMMTA3LjcgMTU1LjBMMTA5LjMgMTUwLjBMMTEwLjAgMTQ4LjFMMTExLjEgMTQ1LjBMMTEzLjAgMTQwLjBMMTE1LjAgMTM1LjBMMTE1LjAgMTM1LjBMMTE3LjIgMTMwLjBMMTE5LjYgMTI1LjBMMTIwLjAgMTI0LjFMMTIyLjEgMTIwLjBMMTI0LjkgMTE1LjBMMTI1LjAgMTE0LjhMMTI3LjkgMTEwLjBMMTMwLjAgMTA2LjdMMTMxLjIgMTA1LjBMMTM0LjcgMTAwLjBMMTM1LjAgOTkuN0wxMzguNyA5NS4wTDE0MC4wIDkzLjRMMTQzLjEgOTAuMEwxNDUuMCA4OC4wTDE0OC4xIDg1LjBMMTUwLjAgODMuMkwxNTMuOCA4MC4wTDE1NS4wIDc5LjBMMTYwLjAgNzUuNEwxNjAuNiA3NS4wTDE2NS4wIDcyLjNMMTY5LjQgNzAuMEwxNzAuMCA2OS43TDE3NS4wIDY3LjVMMTgwLjAgNjUuOEwxODMuMyA2NS4wTDE4NS4wIDY0LjZMMTkwLjAgNjMuN0wxOTUuMCA2My4zTDIwMC4wIDYzLjNMMjA1LjAgNjMuN0wyMTAuMCA2NC41TDIxMi4wIDY1LjBMMjE1LjAgNjUuN0wyMjAuMCA2Ny40TDIyNS4wIDY5LjVMMjI2LjAgNzAuMEwyMzAuMCA3Mi4xTDIzNC45IDc1LjBMMjM1LjAgNzUuMUwyNDAuMCA3OC42TDI0MS43IDgwLjBMMjQ1LjAgODIuN0wyNDcuNSA4NS4wTDI1MC4wIDg3LjRMMjUyLjUgOTAuMEwyNTUuMCA5Mi44TDI1Ni44IDk1LjBMMjYwLjAgOTkuNUwyNjAuMyAxMDAuMEwyNjMuMiAxMDUuMEwyNjUuMCAxMDkuM0wyNjUuMyAxMTAuMEwyNjYuNiAxMTUuMEwyNjcuMiAxMjAuMEwyNjcuMiAxMjUuMEwyNjYuNyAxMzAuMEwyNjUuOCAxMzUuMEwyNjUuMCAxMzguMkwyNjQuNiAxNDAuMEwyNjMuMSAxNDUuMEwyNjEuNiAxNTAuMEwyNjAuMCAxNTQuOEwyNTkuOSAxNTUuMEwyNTguMyAxNjAuMEwyNTYuOCAxNjUuMEwyNTUuNSAxNzAuMEwyNTUuMCAxNzIuNkwyNTQuNSAxNzUuMEwyNTQuMSAxODAuMEwyNTQuNiAxODUuMEwyNTUuMCAxODYuMUwyNTcuMSAxOTAuMEwyNjAuMCAxOTIuNUwyNjUuMCAxOTQuOUwyNjUuNCAxOTUuMEwyNzAuMCAxOTYuMUwyNzUuMCAxOTYuOUwyODAuMCAxOTcuOUwyODUuMCAxOTkuMkwyODcuMSAyMDAuMEwyOTAuMCAyMDEuNUwyOTQuNCAyMDUuMEwyOTUuMCAyMDUuOEwyOTcuNyAyMTAuMEwyOTkuNyAyMTUuMEwzMDAuMCAyMTYuMEwzMDEuMCAyMjAuMEwzMDEuOCAyMjUuMEwzMDIuNCAyMzAuMEwzMDIuNyAyMzUuMEwzMDIuOSAyNDAuMEwzMDIuOSAyNDUuMEwzMDIuOSAyNTAuMEwzMDIuOCAyNTUuMEwzMDIuNSAyNjAuMEwzMDIuMiAyNjUuMEwzMDEuOCAyNzAuMEwzMDEuMyAyNzUuMEwzMDAuNyAyODAuMEwzMDAuMCAyODUuMEwzMDAuMCAyODUuMUwyOTkuMyAyOTAuMEwyOTguNCAyOTUuMEwyOTcuNCAzMDAuMEwyOTYuNCAzMDUuMEwyOTUuMiAzMTAuMEwyOTUuMCAzMTAuOEwyOTQuMCAzMTUuMEwyOTIuNiAzMjAuMEwyOTEuMSAzMjUuMEwyOTAuMCAzMjguM0wyODkuNSAzMzAuMEwyODcuNyAzMzUuMEwyODUuOCAzNDAuMEwyODUuMCAzNDIuMEwyODMuOCAzNDUuMEwyODEuNiAzNTAuMEwyODAuMCAzNTMuNEwyNzkuMiAzNTUuMEwyNzYuNyAzNjAuMEwyNzUuMCAzNjMuMEwyNzMuOSAzNjUuMEwyNzAuOSAzNzAuMEwyNzAuMCAzNzEuNEwyNjcuNiAzNzUuMEwyNjUuMCAzNzguN0wyNjQuMCAzODAuMEwyNjAuMSAzODUuMEwyNjAuMCAzODUuMUwyNTUuNyAzOTAuMEwyNTUuMCAzOTAuN0wyNTAuNyAzOTUuMEwyNTAuMCAzOTUuN0wyNDUuMCA0MDAuMEwyNDUuMCA0MDAuMEwyNDAuMCA0MDMuOEwyMzguMiA0MDUuMEwyMzUuMCA0MDcuMEwyMzAuMCA0MDkuOEwyMjkuNiA0MTAuMEwyMjUuMCA0MTIuMUwyMjAuMCA0MTQuMUwyMTcuMiA0MTUuMEwyMTUuMCA0MTUuN0wyMTAuMCA0MTcuMkwyMDUuMCA0MTguNEwyMDAuMCA0MTkuN0wxOTguNyA0MjAuMCcgZmlsbD0nbm9uZScgc3Ryb2tlPScjOGQ2ZTYzJyBzdHJva2Utd2lkdGg9JzEuMicvPjxwYXRoIGQ9J00xNjUuMCA0MDAuOEwxNjQuMCA0MDAuMEwxNjAuMCAzOTYuOEwxNTguNSAzOTUuMEwxNTUuMCAzOTAuM0wxNTQuOCAzOTAuMEwxNTIuMCAzODUuMEwxNTAuMCAzODAuOEwxNDkuNyAzODAuMEwxNDcuNSAzNzUuMEwxNDUuNyAzNzAuMEwxNDUuMCAzNjguMUwxNDMuOCAzNjUuMEwxNDIuMCAzNjAuMEwxNDAuNCAzNTUuMEwxNDAuMCAzNTMuOUwxMzguNiAzNTAuMEwxMzYuOCAzNDUuMEwxMzUuMSAzNDAuMEwxMzUuMCAzMzkuNkwxMzMuMyAzMzUuMEwxMzEuNiAzMzAuMEwxMzAuMCAzMjUuM0wxMjkuOSAzMjUuMEwxMjguMiAzMjAuMEwxMjYuNiAzMTUuMEwxMjUuMSAzMTAuMEwxMjUuMCAzMDkuNkwxMjMuNyAzMDUuMEwxMjIuMyAzMDAuMEwxMjEuMCAyOTUuMEwxMjAuMCAyOTAuOEwxMTkuOCAyOTAuMEwxMTguNyAyODUuMEwxMTcuNyAyODAuMEwxMTYuNyAyNzUuMEwxMTUuOSAyNzAuMEwxMTUuMyAyNjUuMEwxMTUuMCAyNjIuOEwxMTQuNyAyNjAuMEwxMTQuMiAyNTUuMEwxMTMuOSAyNTAuMEwxMTMuNiAyNDUuMEwxMTMuNSAyNDAuMEwxMTMuNSAyMzUuMEwxMTMuNiAyMzAuMEwxMTMuOCAyMjUuMEwxMTQuMSAyMjAuMEwxMTQuNSAyMTUuMEwxMTUuMCAyMTAuMEwxMTUuMCAyMDkuOUwxMTUuNiAyMDUuMEwxMTYuMyAyMDAuMEwxMTcuMiAxOTUuMEwxMTguMSAxOTAuMEwxMTkuMiAxODUuMEwxMjAuMCAxODEuNkwxMjAuNCAxODAuMEwxMjEuNyAxNzUuMEwxMjMuMiAxNzAuMEwxMjQuOCAxNjUuMEwxMjUuMCAxNjQuNEwxMjYuNiAxNjAuMEwxMjguNSAxNTUuMEwxMzAuMCAxNTEuNUwxMzAuNiAxNTAuMEwxMzMuMCAxNDUuMEwxMzUuMCAxNDEuMEwxMzUuNSAxNDAuMEwxMzguNCAxMzUuMEwxNDAuMCAxMzIuM0wxNDEuNSAxMzAuMEwxNDQuOSAxMjUuMEwxNDUuMCAxMjQuOUwxNDguOCAxMjAuMEwxNTAuMCAxMTguNkwxNTMuMyAxMTUuMEwxNTUuMCAxMTMuMkwxNTguNCAxMTAuMEwxNjAuMCAxMDguNUwxNjQuNSAxMDUuMEwxNjUuMCAxMDQuNkwxNzAuMCAxMDEuNEwxNzIuNSAxMDAuMEwxNzUuMCA5OC43TDE4MC4wIDk2LjZMMTg1LjAgOTUuMEwxODUuMiA5NS4wTDE5MC4wIDk0LjBMMTk1LjAgOTMuNEwyMDAuMCA5My40TDIwNS4wIDkzLjlMMjEwLjAgOTQuOEwyMTAuNyA5NS4wTDIxNS4wIDk2LjNMMjIwLjAgOTguMkwyMjMuNSAxMDAuMEwyMjUuMCAxMDAuOEwyMzAuMCAxMDMuOUwyMzEuNSAxMDUuMEwyMzUuMCAxMDcuN0wyMzcuNSAxMTAuMEwyNDAuMCAxMTIuNUwyNDIuMSAxMTUuMEwyNDUuMCAxMTguOUwyNDUuNyAxMjAuMEwyNDguMSAxMjUuMEwyNDkuNyAxMzAuMEwyNTAuMCAxMzEuN0wyNTAuNCAxMzUuMEwyNTAuNSAxNDAuMEwyNTAuMSAxNDUuMEwyNTAuMCAxNDUuNUwyNDkuMyAxNTAuMEwyNDguMSAxNTUuMEwyNDYuOSAxNjAuMEwyNDUuNSAxNjUuMEwyNDUuMCAxNjYuOUwyNDQuMSAxNzAuMEwyNDIuOCAxNzUuMEwyNDEuNyAxODAuMEwyNDAuOSAxODUuMEwyNDAuNSAxOTAuMEwyNDAuOCAxOTUuMEwyNDIuNSAyMDAuMEwyNDUuMCAyMDMuNkwyNDYuNiAyMDUuMEwyNTAuMCAyMDcuMUwyNTUuMCAyMDkuMEwyNTguNiAyMTAuMEwyNjAuMCAyMTAuNEwyNjUuMCAyMTEuOEwyNzAuMCAyMTMuNkwyNzIuOCAyMTUuMEwyNzUuMCAyMTYuNUwyNzguNSAyMjAuMEwyODAuMCAyMjIuMkwyODEuNCAyMjUuMEwyODMuMSAyMzAuMEwyODQuMSAyMzUuMEwyODQuNyAyNDAuMEwyODQuOSAyNDUuMEwyODUuMCAyNDkuM0wyODUuMCAyNTAuMEwyODUuMCAyNTAuNEwyODQuOSAyNTUuMEwyODQuNyAyNjAuMEwyODQuMyAyNjUuMEwyODMuOCAyNzAuMEwyODMuMiAyNzUuMEwyODIuNSAyODAuMEwyODEuNiAyODUuMEwyODAuNyAyOTAuMEwyODAuMCAyOTMuMUwyNzkuNiAyOTUuMEwyNzguNCAzMDAuMEwyNzcuMSAzMDUuMEwyNzUuNiAzMTAuMEwyNzUuMCAzMTEuOUwyNzQuMCAzMTUuMEwyNzIuMiAzMjAuMEwyNzAuMyAzMjUuMEwyNzAuMCAzMjUuNkwyNjguMSAzMzAuMEwyNjUuOCAzMzUuMEwyNjUuMCAzMzYuNkwyNjMuMiAzNDAuMEwyNjAuNCAzNDUuMEwyNjAuMCAzNDUuN0wyNTcuMyAzNTAuMEwyNTUuMCAzNTMuNEwyNTMuOCAzNTUuMEwyNTAuMCAzNjAuMEwyNTAuMCAzNjAuMEwyNDUuNiAzNjUuMEwyNDUuMCAzNjUuNkwyNDAuNSAzNzAuMEwyNDAuMCAzNzAuNUwyMzUuMCAzNzQuNkwyMzQuNSAzNzUuMEwyMzAuMCAzNzguMkwyMjcuMiAzODAuMEwyMjUuMCAzODEuM0wyMjAuMCAzODQuMUwyMTguMiAzODUuMEwyMTUuMCAzODYuNkwyMTAuMCAzODkuMEwyMDguMCAzOTAuMEwyMDUuMCAzOTEuNUwyMDAuMCAzOTQuMEwxOTguMCAzOTUuMEwxOTUuMCAzOTYuNUwxOTAuMCAzOTguOUwxODcuMyA0MDAuMEwxODUuMCA0MDEuMEwxODAuMCA0MDIuNUwxNzUuMCA0MDMuMkwxNzAuMCA0MDIuN0wxNjUuMCA0MDAuOCcgZmlsbD0nbm9uZScgc3Ryb2tlPScjOGQ2ZTYzJyBzdHJva2Utd2lkdGg9JzEuMicvPjxwYXRoIGQ9J00xNzAuMCAzODIuOEwxNjYuMiAzODAuMEwxNjUuMCAzNzkuMEwxNjIuMCAzNzUuMEwxNjAuMCAzNzEuOUwxNTkuMCAzNzAuMEwxNTYuOCAzNjUuMEwxNTUuMCAzNjAuMEwxNTUuMCAzNjAuMEwxNTMuNCAzNTUuMEwxNTEuOSAzNTAuMEwxNTAuNiAzNDUuMEwxNTAuMCAzNDIuNEwxNDkuNCAzNDAuMEwxNDguMSAzMzUuMEwxNDcuMCAzMzAuMEwxNDUuOCAzMjUuMEwxNDUuMCAzMjEuMEwxNDQuOCAzMjAuMEwxNDMuNiAzMTUuMEwxNDIuNSAzMTAuMEwxNDEuNCAzMDUuMEwxNDAuNCAzMDAuMEwxNDAuMCAyOTguMUwxMzkuMyAyOTUuMEwxMzguMiAyOTAuMEwxMzcuMSAyODUuMEwxMzYuMCAyODAuMEwxMzUuMCAyNzUuMUwxMzUuMCAyNzUuMEwxMzQuMCAyNzAuMEwxMzMuMSAyNjUuMEwxMzIuMyAyNjAuMEwxMzEuNyAyNTUuMEwxMzEuMSAyNTAuMEwxMzAuOCAyNDUuMEwxMzAuNSAyNDAuMEwxMzAuNSAyMzUuMEwxMzAuNSAyMzAuMEwxMzAuNyAyMjUuMEwxMzEuMSAyMjAuMEwxMzEuNiAyMTUuMEwxMzIuMiAyMTAuMEwxMzMuMCAyMDUuMEwxMzMuOSAyMDAuMEwxMzUuMCAxOTUuMEwxMzUuMCAxOTQuOUwxMzYuMiAxOTAuMEwxMzcuNiAxODUuMEwxMzkuMiAxODAuMEwxNDAuMCAxNzcuN0wxNDEuMCAxNzUuMEwxNDMuMCAxNzAuMEwxNDUuMCAxNjUuNEwxNDUuMiAxNjUuMEwxNDcuNyAxNjAuMEwxNTAuMCAxNTUuOUwxNTAuNSAxNTUuMEwxNTMuNyAxNTAuMEwxNTUuMCAxNDguMUwxNTcuNCAxNDUuMEwxNjAuMCAxNDEuOEwxNjEuNiAxNDAuMEwxNjUuMCAxMzYuNUwxNjYuNyAxMzUuMEwxNzAuMCAxMzIuMkwxNzMuMiAxMzAuMEwxNzUuMCAxMjguOEwxODAuMCAxMjYuMUwxODIuNiAxMjUuMEwxODUuMCAxMjQuMUwxOTAuMCAxMjIuN0wxOTUuMCAxMjIuMEwyMDAuMCAxMjEuOUwyMDUuMCAxMjIuNEwyMTAuMCAxMjMuNUwyMTQuMSAxMjUuMEwyMTUuMCAxMjUuM0wyMjAuMCAxMjguMEwyMjIuOCAxMzAuMEwyMjUuMCAxMzEuN0wyMjguMSAxMzUuMEwyMzAuMCAxMzcuNUwyMzEuNCAxNDAuMEwyMzMuMyAxNDUuMEwyMzQuMyAxNTAuMEwyMzQuNiAxNTUuMEwyMzQuMiAxNjAuMEwyMzMuNSAxNjUuMEwyMzIuNiAxNzAuMEwyMzEuNiAxNzUuMEwyMzAuNSAxODAuMEwyMzAuMCAxODIuM0wyMjkuNCAxODUuMEwyMjguNSAxOTAuMEwyMjcuOSAxOTUuMEwyMjcuNyAyMDAuMEwyMjguMiAyMDUuMEwyMjkuNSAyMTAuMEwyMzAuMCAyMTEuMEwyMzIuNiAyMTUuMEwyMzUuMCAyMTcuM0wyMzkuMCAyMjAuMEwyNDAuMCAyMjAuNkwyNDUuMCAyMjIuOEwyNTAuMCAyMjQuN0wyNTAuOCAyMjUuMEwyNTUuMCAyMjcuMEwyNTkuNCAyMzAuMEwyNjAuMCAyMzAuNkwyNjMuNSAyMzUuMEwyNjUuMCAyMzguM0wyNjUuNyAyNDAuMEwyNjYuOCAyNDUuMEwyNjcuNCAyNTAuMEwyNjcuNSAyNTUuMEwyNjcuNCAyNjAuMEwyNjcuMCAyNjUuMEwyNjYuNSAyNzAuMEwyNjUuOCAyNzUuMEwyNjUuMCAyNzkuMkwyNjQuOSAyODAuMEwyNjMuOCAyODUuMEwyNjIuNiAyOTAuMEwyNjEuMiAyOTUuMEwyNjAuMCAyOTguOEwyNTkuNiAzMDAuMEwyNTcuOCAzMDUuMEwyNTUuOCAzMTAuMEwyNTUuMCAzMTEuOUwyNTMuNiAzMTUuMEwyNTEuMSAzMjAuMEwyNTAuMCAzMjIuMUwyNDguMyAzMjUuMEwyNDUuMiAzMzAuMEwyNDUuMCAzMzAuM0wyNDEuNiAzMzUuMEwyNDAuMCAzMzcuMUwyMzcuNiAzNDAuMEwyMzUuMCAzNDIuOUwyMzMuMCAzNDUuMEwyMzAuMCAzNDcuOUwyMjcuNyAzNTAuMEwyMjUuMCAzNTIuM0wyMjEuOCAzNTUuMEwyMjAuMCAzNTYuNUwyMTUuNiAzNjAuMEwyMTUuMCAzNjAuNEwyMTAuMCAzNjQuNEwyMDkuMiAzNjUuMEwyMDUuMCAzNjguM0wyMDMuMCAzNzAuMEwyMDAuMCAzNzIuM0wxOTYuNCAzNzUuMEwxOTUuMCAzNzYuMEwxOTAuMCAzNzkuM0wxODguNyAzODAuMEwxODUuMCAzODIuMEwxODAuMCAzODMuN0wxNzUuMCAzODQuMUwxNzAuMCAzODIuOCcgZmlsbD0nbm9uZScgc3Ryb2tlPScjOGQ2ZTYzJyBzdHJva2Utd2lkdGg9JzEuMicvPjxwYXRoIGQ9J00xNzUuMCAzNjUuMkwxNzQuNyAzNjUuMEwxNzAuMCAzNjEuOEwxNjguNiAzNjAuMEwxNjUuNSAzNTUuMEwxNjUuMCAzNTQuMEwxNjMuNCAzNTAuMEwxNjEuOCAzNDUuMEwxNjAuNCAzNDAuMEwxNjAuMCAzMzguMUwxNTkuMyAzMzUuMEwxNTguMyAzMzAuMEwxNTcuNSAzMjUuMEwxNTYuOCAzMjAuMEwxNTYuMiAzMTUuMEwxNTUuNiAzMTAuMEwxNTUuMiAzMDUuMEwxNTUuMCAzMDIuOEwxNTQuOCAzMDAuMEwxNTQuNCAyOTUuMEwxNTQuMSAyOTAuMEwxNTMuNyAyODUuMEwxNTMuNCAyODAuMEwxNTMuMSAyNzUuMEwxNTIuNiAyNzAuMEwxNTIuMSAyNjUuMEwxNTEuNSAyNjAuMEwxNTAuOSAyNTUuMEwxNTAuMyAyNTAuMEwxNTAuMCAyNDcuNkwxNDkuNyAyNDUuMEwxNDkuMyAyNDAuMEwxNDkuMCAyMzUuMEwxNDkuMCAyMzAuMEwxNDkuMSAyMjUuMEwxNDkuNSAyMjAuMEwxNTAuMCAyMTUuM0wxNTAuMCAyMTUuMEwxNTAuOSAyMTAuMEwxNTEuOSAyMDUuMEwxNTMuMiAyMDAuMEwxNTQuNiAxOTUuMEwxNTUuMCAxOTQuMEwxNTYuNSAxOTAuMEwxNTguNiAxODUuMEwxNjAuMCAxODEuOUwxNjEuMCAxODAuMEwxNjMuOSAxNzUuMEwxNjUuMCAxNzMuMkwxNjcuMyAxNzAuMEwxNzAuMCAxNjYuNkwxNzEuNSAxNjUuMEwxNzUuMCAxNjEuNUwxNzYuOCAxNjAuMEwxODAuMCAxNTcuNkwxODQuNSAxNTUuMEwxODUuMCAxNTQuN0wxOTAuMCAxNTIuOEwxOTUuMCAxNTEuOEwyMDAuMCAxNTEuN0wyMDUuMCAxNTIuOEwyMDkuNiAxNTUuMEwyMTAuMCAxNTUuM0wyMTQuMyAxNjAuMEwyMTUuMCAxNjEuMkwyMTYuNCAxNjUuMEwyMTcuMyAxNzAuMEwyMTcuNCAxNzUuMEwyMTcuMiAxODAuMEwyMTYuNiAxODUuMEwyMTYuMCAxOTAuMEwyMTUuMyAxOTUuMEwyMTUuMCAxOTguM0wyMTQuOCAyMDAuMEwyMTQuNSAyMDUuMEwyMTQuNiAyMTAuMEwyMTUuMCAyMTMuMEwyMTUuMyAyMTUuMEwyMTYuOCAyMjAuMEwyMTkuNiAyMjUuMEwyMjAuMCAyMjUuNkwyMjQuMSAyMzAuMEwyMjUuMCAyMzAuOUwyMzAuMCAyMzQuNkwyMzAuNyAyMzUuMEwyMzUuMCAyMzcuOUwyMzguMiAyNDAuMEwyNDAuMCAyNDEuNkwyNDMuNCAyNDUuMEwyNDUuMCAyNDcuNUwyNDYuMyAyNTAuMEwyNDcuNyAyNTUuMEwyNDguMyAyNjAuMEwyNDguMiAyNjUuMEwyNDcuOCAyNzAuMEwyNDcuMCAyNzUuMEwyNDUuOSAyODAuMEwyNDUuMCAyODMuMkwyNDQuNSAyODUuMEwyNDIuOCAyOTAuMEwyNDAuOSAyOTUuMEwyNDAuMCAyOTcuMUwyMzguNyAzMDAuMEwyMzYuMiAzMDUuMEwyMzUuMCAzMDcuMUwyMzMuNCAzMTAuMEwyMzAuMiAzMTUuMEwyMzAuMCAzMTUuM0wyMjYuOCAzMjAuMEwyMjUuMCAzMjIuNEwyMjMuMSAzMjUuMEwyMjAuMCAzMjguOUwyMTkuMiAzMzAuMEwyMTUuMSAzMzUuMEwyMTUuMCAzMzUuMUwyMTEuMCAzNDAuMEwyMTAuMCAzNDEuMUwyMDYuNyAzNDUuMEwyMDUuMCAzNDYuOEwyMDIuMSAzNTAuMEwyMDAuMCAzNTIuMkwxOTcuMiAzNTUuMEwxOTUuMCAzNTcuMUwxOTEuNSAzNjAuMEwxOTAuMCAzNjEuMkwxODUuMCAzNjQuMkwxODIuMiAzNjUuMEwxODAuMCAzNjUuN0wxNzUuMCAzNjUuMicgZmlsbD0nbm9uZScgc3Ryb2tlPScjOGQ2ZTYzJyBzdHJva2Utd2lkdGg9JzEuMicvPjxwYXRoIGQ9J00xODAuMCAzNDUuOEwxNzguNSAzNDUuMEwxNzUuMCAzNDIuN0wxNzMuMyAzNDAuMEwxNzAuOCAzMzUuMEwxNzAuMCAzMzIuOUwxNjkuMiAzMzAuMEwxNjguMSAzMjUuMEwxNjcuMyAzMjAuMEwxNjYuNyAzMTUuMEwxNjYuMyAzMTAuMEwxNjYuMSAzMDUuMEwxNjYuMCAzMDAuMEwxNjYuMSAyOTUuMEwxNjYuNCAyOTAuMEwxNjYuOCAyODUuMEwxNjcuMyAyODAuMEwxNjcuOSAyNzUuMEwxNjguNyAyNzAuMEwxNjkuNiAyNjUuMEwxNzAuMCAyNjIuNUwxNzAuNSAyNjAuMEwxNzEuNSAyNTUuMEwxNzIuNSAyNTAuMEwxNzMuNCAyNDUuMEwxNzQuMyAyNDAuMEwxNzUuMCAyMzUuN0wxNzUuMSAyMzUuMEwxNzYuMCAyMzAuMEwxNzYuOCAyMjUuMEwxNzcuNyAyMjAuMEwxNzguOCAyMTUuMEwxODAuMCAyMTAuOEwxODAuNSAyMTAuMEwxODMuOCAyMDUuMEwxODUuMCAyMDMuNUwxOTAuMCAyMDMuNUwxOTAuNiAyMDUuMEwxOTEuOSAyMTAuMEwxOTIuOSAyMTUuMEwxOTQuNSAyMjAuMEwxOTUuMCAyMjEuMEwxOTYuNCAyMjUuMEwxOTkuNiAyMzAuMEwyMDAuMCAyMzAuNEwyMDMuNyAyMzUuMEwyMDUuMCAyMzYuMUwyMDguOCAyNDAuMEwyMTAuMCAyNDEuMEwyMTQuMiAyNDUuMEwyMTUuMCAyNDUuOEwyMTkuMCAyNTAuMEwyMjAuMCAyNTEuM0wyMjIuNyAyNTUuMEwyMjUuMCAyNjAuMEwyMjUuMCAyNjAuMEwyMjYuMiAyNjUuMEwyMjYuNSAyNzAuMEwyMjYuMiAyNzUuMEwyMjUuMyAyODAuMEwyMjUuMCAyODEuMEwyMjQuMCAyODUuMEwyMjIuNCAyOTAuMEwyMjAuNSAyOTUuMEwyMjAuMCAyOTYuMUwyMTguNCAzMDAuMEwyMTYuMCAzMDUuMEwyMTUuMCAzMDYuOUwyMTMuNSAzMTAuMEwyMTAuNyAzMTUuMEwyMTAuMCAzMTYuMkwyMDcuOCAzMjAuMEwyMDUuMCAzMjQuNEwyMDQuNiAzMjUuMEwyMDEuMiAzMzAuMEwyMDAuMCAzMzEuNkwxOTcuMyAzMzUuMEwxOTUuMCAzMzcuN0wxOTIuNSAzNDAuMEwxOTAuMCAzNDIuNEwxODUuNSAzNDUuMEwxODUuMCAzNDUuM0wxODAuMCAzNDUuOCcgZmlsbD0nbm9uZScgc3Ryb2tlPScjOGQ2ZTYzJyBzdHJva2Utd2lkdGg9JzEuMicvPjxwYXRoIGQ9J00xODUuMCAzMTkuOUwxODAuNCAzMTUuMEwxODAuMCAzMTQuM0wxNzkuMCAzMTAuMEwxNzguMyAzMDUuMEwxNzguMSAzMDAuMEwxNzguMyAyOTUuMEwxNzguOCAyOTAuMEwxNzkuNiAyODUuMEwxODAuMCAyODMuNEwxODEuMCAyODAuMEwxODIuOSAyNzUuMEwxODUuMCAyNzAuM0wxODUuMiAyNzAuMEwxODkuMyAyNjUuMEwxOTAuMCAyNjQuMkwxOTUuMCAyNjIuMEwyMDAuMCAyNjMuMUwyMDIuMiAyNjUuMEwyMDUuMCAyNjguOEwyMDUuNSAyNzAuMEwyMDYuNyAyNzUuMEwyMDYuOSAyODAuMEwyMDYuNCAyODUuMEwyMDUuNCAyOTAuMEwyMDUuMCAyOTEuNUwyMDMuOSAyOTUuMEwyMDIuMCAzMDAuMEwyMDAuMCAzMDQuN0wxOTkuOSAzMDUuMEwxOTYuOSAzMTAuMEwxOTUuMCAzMTMuMUwxOTMuMiAzMTUuMEwxOTAuMCAzMTguNEwxODUuMCAzMTkuOScgZmlsbD0nbm9uZScgc3Ryb2tlPScjOGQ2ZTYzJyBzdHJva2Utd2lkdGg9JzEuMicvPjx0ZXh0IHg9JzEyMC4wJyB5PSc0MDYuMCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZScgZmlsbD0nIzVkNDAzNycgc3Ryb2tlPSd3aGl0ZScgc3Ryb2tlLXdpZHRoPSczJyBwYWludC1vcmRlcj0nc3Ryb2tlJz4yMDA8L3RleHQ+PHRleHQgeD0nMTI1LjAnIHk9JzM2Ni4yJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJyBmaWxsPScjNWQ0MDM3JyBzdHJva2U9J3doaXRlJyBzdHJva2Utd2lkdGg9JzMnIHBhaW50LW9yZGVyPSdzdHJva2UnPjI1MDwvdGV4dD48dGV4dCB4PScxNjAuMCcgeT0nNDAwLjMnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnIGZpbGw9JyM1ZDQwMzcnIHN0cm9rZT0nd2hpdGUnIHN0cm9rZS13aWR0aD0nMycgcGFpbnQtb3JkZXI9J3N0cm9rZSc+MzAwPC90ZXh0Pjx0ZXh0IHg9JzE0NS44JyB5PSczMjguNScgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZScgZmlsbD0nIzVkNDAzNycgc3Ryb2tlPSd3aGl0ZScgc3Ryb2tlLXdpZHRoPSczJyBwYWludC1vcmRlcj0nc3Ryb2tlJz4zNTA8L3RleHQ+PHRleHQgeD0nMTUzLjQnIHk9JzI4My41JyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJyBmaWxsPScjNWQ0MDM3JyBzdHJva2U9J3doaXRlJyBzdHJva2Utd2lkdGg9JzMnIHBhaW50LW9yZGVyPSdzdHJva2UnPjQwMDwvdGV4dD48dGV4dCB4PSczMjIuNCcgeT0nNDAzLjUnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnIGZpbGw9JyM1ZDQwMzcnIHN0cm9rZT0nd2hpdGUnIHN0cm9rZS13aWR0aD0nMycgcGFpbnQtb3JkZXI9J3N0cm9rZSc+MTUwPC90ZXh0Pjx0ZXh0IHg9JzE3My40JyB5PScyNDguNScgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZScgZmlsbD0nIzVkNDAzNycgc3Ryb2tlPSd3aGl0ZScgc3Ryb2tlLXdpZHRoPSczJyBwYWludC1vcmRlcj0nc3Ryb2tlJz40NTA8L3RleHQ+PHRleHQgeD0nMjA1LjUnIHk9JzI3My41JyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJyBmaWxsPScjNWQ0MDM3JyBzdHJva2U9J3doaXRlJyBzdHJva2Utd2lkdGg9JzMnIHBhaW50LW9yZGVyPSdzdHJva2UnPjUwMDwvdGV4dD48Y2lyY2xlIGN4PScyNTIuMCcgY3k9JzE2NC4wJyByPSczLjUnIGZpbGw9JyMxMTEnLz48dGV4dCB4PScyNTguMCcgeT0nMTU5LjAnIGZvbnQtc2l6ZT0nMTQnIGZvbnQtd2VpZ2h0PSdib2xkJyBzdHJva2U9J3doaXRlJyBzdHJva2Utd2lkdGg9JzMnIHBhaW50LW9yZGVyPSdzdHJva2UnPueUsjwvdGV4dD48Y2lyY2xlIGN4PSc4NC4wJyBjeT0nNjguMCcgcj0nMy41JyBmaWxsPScjMTExJy8+PHRleHQgeD0nOTAuMCcgeT0nNjMuMCcgZm9udC1zaXplPScxNCcgZm9udC13ZWlnaHQ9J2JvbGQnIHN0cm9rZT0nd2hpdGUnIHN0cm9rZS13aWR0aD0nMycgcGFpbnQtb3JkZXI9J3N0cm9rZSc+5LiZPC90ZXh0PjxjaXJjbGUgY3g9JzE5Mi4wJyBjeT0nMzQ0LjAnIHI9JzMuNScgZmlsbD0nIzExMScvPjx0ZXh0IHg9JzE5OC4wJyB5PSczMzkuMCcgZm9udC1zaXplPScxNCcgZm9udC13ZWlnaHQ9J2JvbGQnIHN0cm9rZT0nd2hpdGUnIHN0cm9rZS13aWR0aD0nMycgcGFpbnQtb3JkZXI9J3N0cm9rZSc+5LmZPC90ZXh0Pjx0ZXh0IHg9JzQxNicgeT0nMzYnIGZvbnQtc2l6ZT0nMTInIHRleHQtYW5jaG9yPSdlbmQnPk7ihpE8L3RleHQ+PHRleHQgeD0nMjAnIHk9JzQ1MicgZm9udC1zaXplPScxMic+562J6auY6LedIDUwIOWFrOWwuu+8iOWWruS9je+8muWFrOWwuu+8iTwvdGV4dD48L3N2Zz4=",
+       "chart_kind": "contour",
+       "description": "程式依資料畫的等高線地形圖"
+      },
+      "options": [
+       "A. 三地相同",
+       "B. 乙地",
+       "C. 丙地",
+       "D. 甲地"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題（對照課本）",
+       "note": "",
+       "status": "ok",
+       "made_by": "gpt-6-luna（付費）",
+       "program": "程式依圖算過：坡度最陡的地點是 D（甲地），和答案一樣"
+      },
+      "syllabus": {
+       "code": "地Ab-Ⅳ-1",
+       "text": "地形與海岸的分類。",
+       "focus": "等高線判讀：由等高線疏密判斷坡度陡緩"
+      },
+      "_balanced": true,
+      "_sub_type": "single",
+      "explanation": "在同一張等高線地形圖上，等高線愈密集，表示相同水平距離內的高度變化愈大，坡度愈陡。甲地附近的等高線比乙、丙兩地密集，因此甲地最陡。乙地雖然海拔較高，但海拔高不代表坡度最陡；丙地附近的等高線較疏，坡度較緩；三地的等高線疏密不同，坡度並不相同。",
+      "section_order": 1,
+      "section_title": "一、單選題"
+     }
+    },
+    {
+     "title": "[單選題] 下圖是另一山區的等高線地形圖，標示甲、乙…",
+     "subject": "社會",
+     "grade": "國一",
+     "topic": "等高線判讀",
+     "question_count": 6,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "下圖是另一山區的等高線地形圖，標示甲、乙、丙三地。若要沿著山谷尋找可能匯集雨水的地形，應前往哪一地？",
+     "options_data": [
+      "A. 甲地",
+      "B. 乙地",
+      "C. 丙地",
+      "D. 三地皆是"
+     ],
+     "answer_text": "B",
+     "answers_data": null,
+     "explanation_text": "山谷附近的等高線呈V字形彎曲，尖端指向海拔較高處。圖中乙地符合此特徵，因此應前往乙地。甲地位於一般山坡，沒有山谷的V字形特徵；丙地的等高線向低處凸出，屬於山脊；因此三地並非都位於山谷。",
+     "points": 2,
+     "is_valid": true,
+     "batch_order": 2,
+     "content": {
+      "stem": "下圖是另一山區的等高線地形圖，標示甲、乙、丙三地。若要沿著山谷尋找可能匯集雨水的地形，應前往哪一地？",
+      "type": "單選題",
+      "answer": "B",
+      "figure": {
+       "h": 462,
+       "w": 440,
+       "kind": "chart",
+       "chart": {
+        "base": 150.0,
+        "river": [],
+        "points": [
+         {
+          "x": 61.9,
+          "y": 31.9,
+          "name": "乙"
+         },
+         {
+          "x": 72.0,
+          "y": 66.9,
+          "name": "丙"
+         },
+         {
+          "x": 30.0,
+          "y": 62.0,
+          "name": "甲"
+         }
+        ],
+        "features": [
+         {
+          "x": 54.69222685087401,
+          "y": 49.03301519623209,
+          "kind": "山",
+          "angle": 49.87995352406526,
+          "height": 480.07411004761036,
+          "radius": 37.7652404424618,
+          "stretch": 1.0349346878455568
+         },
+         {
+          "x": 63.060109333514944,
+          "y": 28.9682084103803,
+          "kind": "窪地",
+          "angle": 292.6382235988899,
+          "height": 146.2662997009213,
+          "radius": 10.970031967691206,
+          "stretch": 3.3110775239209422
+         },
+         {
+          "x": 70.24448860939043,
+          "y": 65.05490225330539,
+          "kind": "山",
+          "angle": 45.852138999787655,
+          "height": 124.95178806545215,
+          "radius": 9.25840515586912,
+          "stretch": 3.233217448244772
+         }
+        ],
+        "interval": 50.0
+       },
+       "facts": "乙（x=61.9, y=31.9）：海拔 300 公尺（剛好在 300 公尺等高線上）；地形：山谷（等高線向高處凸出）\n丙（x=72, y=66.9）：海拔約 487 公尺，介於 450～500 公尺的等高線之間（圖上只讀得出這個範圍）；地形：山脊（等高線向低處凸出）\n甲（x=30, y=62）：海拔約 312 公尺，介於 300～350 公尺的等高線之間（圖上只讀得出這個範圍）；地形：山坡\n坡度由陡到緩（附近等高線由密到疏）：乙＞丙＞甲\n海拔由高到低：丙＞甲＞乙\n乙→丙 高度差約 187 公尺、圖上距離 36；乙→甲 高度差約 12 公尺、圖上距離 44；丙→甲 高度差約 175 公尺、圖上距離 42\n地圖上方是北方，等高距 50 公尺",
+       "image": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSc0NDAnIGhlaWdodD0nNDYyJyB2aWV3Qm94PScwIDAgNDQwIDQ2MicgZm9udC1mYW1pbHk9J05vdG8gU2FucyBUQywgTWljcm9zb2Z0IEpoZW5nSGVpLCBQaW5nRmFuZyBUQywgc2Fucy1zZXJpZic+PHJlY3Qgd2lkdGg9JzQ0MCcgaGVpZ2h0PSc0NjInIGZpbGw9J3doaXRlJy8+PHJlY3QgeD0nMjAnIHk9JzIwJyB3aWR0aD0nNDAwJyBoZWlnaHQ9JzQwMCcgZmlsbD0nbm9uZScgc3Ryb2tlPScjNTU1Jy8+PHBhdGggZD0nTTI4NS4zIDQyMC4wTDI4NS4wIDQxOC42TDI4NC4zIDQxNS4wTDI4My40IDQxMC4wTDI4Mi41IDQwNS4wTDI4MS43IDQwMC4wTDI4MS4wIDM5NS4wTDI4MC4zIDM5MC4wTDI4MC4wIDM4Ny41TDI3OS43IDM4NS4wTDI3OS4yIDM4MC4wTDI3OC44IDM3NS4wTDI3OC41IDM3MC4wTDI3OC40IDM2NS4wTDI3OC40IDM2MC4wTDI3OC43IDM1NS4wTDI3OS40IDM1MC4wTDI4MC4wIDM0Ny4yTDI4MC43IDM0NS4wTDI4My42IDM0MC4wTDI4NS4wIDMzOC41TDI5MC4wIDMzNy4xTDI5NS4wIDMzOC4yTDI5OC4zIDM0MC4wTDMwMC4wIDM0MC45TDMwNS4wIDM0NC42TDMwNS40IDM0NS4wTDMxMC4wIDM0OS4yTDMxMC45IDM1MC4wTDMxNS4wIDM1NC4zTDMxNS43IDM1NS4wTDMyMC4wIDM1OS44TDMyMC4yIDM2MC4wTDMyNC40IDM2NS4wTDMyNS4wIDM2NS44TDMyOC40IDM3MC4wTDMzMC4wIDM3Mi4yTDMzMi4zIDM3NS4wTDMzNS4wIDM3OC44TDMzNi4xIDM4MC4wTDMzOS42IDM4NS4wTDM0MC4wIDM4NS42TDM0My4zIDM5MC4wTDM0NS4wIDM5Mi44TDM0Ni44IDM5NS4wTDM1MC4wIDQwMC4wTDM1MC4wIDQwMC4wTDM1My41IDQwNS4wTDM1NS4wIDQwNy42TDM1Ni45IDQxMC4wTDM1OS45IDQxNS4wTDM2MC4wIDQxNS4yTDM2My4zIDQyMC4wJyBmaWxsPSdub25lJyBzdHJva2U9JyM4ZDZlNjMnIHN0cm9rZS13aWR0aD0nMS4yJy8+PHBhdGggZD0nTTIwNS4wIDM4NS4zTDIwMy40IDM4NS4wTDIwMC4wIDM4NC40TDE5NS4wIDM4My4zTDE5MC4wIDM4MS45TDE4NS4wIDM4MC40TDE4My44IDM4MC4wTDE4MC4wIDM3OC44TDE3NS4wIDM3Ni45TDE3MC41IDM3NS4wTDE3MC4wIDM3NC44TDE2NS4wIDM3Mi42TDE2MC4wIDM3MC4wTDE2MC4wIDM3MC4wTDE1NS4wIDM2Ny4zTDE1MS4xIDM2NS4wTDE1MC4wIDM2NC4zTDE0NS4wIDM2MS4xTDE0My40IDM2MC4wTDE0MC4wIDM1Ny42TDEzNi41IDM1NS4wTDEzNS4wIDM1My44TDEzMC40IDM1MC4wTDEzMC4wIDM0OS42TDEyNS4wIDM0NS4xTDEyNC45IDM0NS4wTDEyMC4wIDM0MC4yTDExOS45IDM0MC4wTDExNS4yIDMzNS4wTDExNS4wIDMzNC43TDExMS4wIDMzMC4wTDExMC4wIDMyOC43TDEwNy4xIDMyNS4wTDEwNS4wIDMyMi4xTDEwMy41IDMyMC4wTDEwMC4zIDMxNS4wTDEwMC4wIDMxNC42TDk3LjIgMzEwLjBMOTUuMCAzMDYuMEw5NC41IDMwNS4wTDkxLjkgMzAwLjBMOTAuMCAyOTUuOUw4OS42IDI5NS4wTDg3LjQgMjkwLjBMODUuNSAyODUuMEw4NS4wIDI4My40TDgzLjggMjgwLjBMODIuMiAyNzUuMEw4MC45IDI3MC4wTDgwLjAgMjY2LjNMNzkuNyAyNjUuMEw3OC42IDI2MC4wTDc3LjcgMjU1LjBMNzcuMCAyNTAuMEw3Ni41IDI0NS4wTDc2LjEgMjQwLjBMNzUuOCAyMzUuMEw3NS43IDIzMC4wTDc1LjggMjI1LjBMNzYuMCAyMjAuMEw3Ni4zIDIxNS4wTDc2LjggMjEwLjBMNzcuNSAyMDUuMEw3OC4zIDIwMC4wTDc5LjMgMTk1LjBMODAuMCAxOTIuMkw4MC41IDE5MC4wTDgxLjggMTg1LjBMODMuMiAxODAuMEw4NC45IDE3NS4wTDg1LjAgMTc0LjdMODYuNyAxNzAuMEw4OC43IDE2NS4wTDkwLjAgMTYyLjBMOTAuOCAxNjAuMEw5My4yIDE1NS4wTDk1LjAgMTUxLjVMOTUuOCAxNTAuMEw5OC42IDE0NS4wTDEwMC4wIDE0Mi42TDEwMS42IDE0MC4wTDEwNC45IDEzNS4wTDEwNS4wIDEzNC44TDEwOC4zIDEzMC4wTDExMC4wIDEyNy44TDExMi4xIDEyNS4wTDExNS4wIDEyMS40TDExNi4yIDEyMC4wTDEyMC4wIDExNS43TDEyMC42IDExNS4wTDEyNS4wIDExMC40TDEyNS40IDExMC4wTDEzMC4wIDEwNS41TDEzMC42IDEwNS4wTDEzNS4wIDEwMS4xTDEzNi4zIDEwMC4wTDE0MC4wIDk2LjlMMTQyLjUgOTUuMEwxNDUuMCA5My4xTDE0OS40IDkwLjBMMTUwLjAgODkuNkwxNTUuMCA4Ni4zTDE1Ny4yIDg1LjBMMTYwLjAgODMuM0wxNjUuMCA4MC41TDE2Ni4wIDgwLjBMMTcwLjAgNzcuOUwxNzUuMCA3NS41TDE3Ni4zIDc1LjBMMTgwLjAgNzMuM0wxODUuMCA3MS4zTDE4OC41IDcwLjBMMTkwLjAgNjkuNEwxOTUuMCA2Ny43TDIwMC4wIDY2LjJMMjA0LjQgNjUuMEwyMDUuMCA2NC44TDIxMC4wIDYzLjZMMjE1LjAgNjIuNkwyMjAuMCA2MS43TDIyNS4wIDYxLjBMMjMwLjAgNjAuNUwyMzUuMCA2MC4yTDIzOS41IDYwLjBMMjQwLjAgNjAuMEwyNDUuMCA1OS45TDI0OS4xIDYwLjBMMjUwLjAgNjAuMEwyNTUuMCA2MC4zTDI2MC4wIDYwLjdMMjY1LjAgNjEuMkwyNzAuMCA2MS45TDI3NS4wIDYyLjhMMjgwLjAgNjMuOUwyODQuNCA2NS4wTDI4NS4wIDY1LjFMMjkwLjAgNjYuNUwyOTUuMCA2OC4wTDMwMC4wIDY5LjhMMzAwLjcgNzAuMEwzMDUuMCA3MS41TDMxMC4wIDczLjJMMzE1LjAgNzQuOUwzMTUuNCA3NS4wTDMyMC4wIDc2LjJMMzI1LjAgNzcuMUwzMzAuMCA3Ny43TDMzNS4wIDc4LjFMMzQwLjAgNzguMkwzNDUuMCA3OC4yTDM1MC4wIDc4LjJMMzU1LjAgNzguNUwzNjAuMCA3OS4wTDM2NC4xIDgwLjBMMzY1LjAgODAuMkwzNzAuMCA4Mi40TDM3My4zIDg1LjBMMzc1LjAgODYuOEwzNzcuMSA5MC4wTDM3OS4xIDk1LjBMMzgwLjAgOTkuNUwzODAuMSAxMDAuMEwzODAuNyAxMDUuMEwzODEuMCAxMTAuMEwzODEuMSAxMTUuMEwzODEuMyAxMjAuMEwzODEuNiAxMjUuMEwzODIuMSAxMzAuMEwzODIuOSAxMzUuMEwzODQuMSAxNDAuMEwzODUuMCAxNDMuM0wzODUuNiAxNDUuMEwzODcuNCAxNTAuMEwzODkuMyAxNTUuMEwzOTAuMCAxNTcuMUwzOTEuMSAxNjAuMEwzOTIuOSAxNjUuMEwzOTQuNSAxNzAuMEwzOTUuMCAxNzEuOEwzOTYuMCAxNzUuMEwzOTcuMyAxODAuMEwzOTguNCAxODUuMEwzOTkuMyAxOTAuMEw0MDAuMCAxOTQuM0w0MDAuMSAxOTUuMEw0MDAuOCAyMDAuMEw0MDEuMyAyMDUuMEw0MDEuNiAyMTAuMEw0MDEuOCAyMTUuMEw0MDEuOCAyMjAuMEw0MDEuNyAyMjUuMEw0MDEuNCAyMzAuMEw0MDEuMCAyMzUuMEw0MDAuNCAyNDAuMEw0MDAuMCAyNDIuNEwzOTkuNiAyNDUuMEwzOTguOCAyNTAuMEwzOTcuNyAyNTUuMEwzOTYuNSAyNjAuMEwzOTUuMSAyNjUuMEwzOTUuMCAyNjUuM0wzOTMuNiAyNzAuMEwzOTEuOSAyNzUuMEwzOTAuMCAyNzkuOUwzODkuOSAyODAuMEwzODcuOSAyODUuMEwzODUuNiAyOTAuMEwzODUuMCAyOTEuM0wzODMuMiAyOTUuMEwzODAuNSAzMDAuMEwzODAuMCAzMDAuOUwzNzcuNyAzMDUuMEwzNzUuMCAzMDkuMkwzNzQuNSAzMTAuMEwzNzEuMSAzMTUuMEwzNzAuMCAzMTYuNUwzNjcuNCAzMjAuMEwzNjUuMCAzMjMuMEwzNjMuNCAzMjUuMEwzNjAuMCAzMjguN0wzNTguNyAzMzAuMEwzNTUuMCAzMzMuNUwzNTMuMSAzMzUuMEwzNTAuMCAzMzcuMkwzNDUuMCAzMzkuNkwzNDMuNyAzNDAuMEwzNDAuMCAzNDAuOUwzMzUuMCAzNDAuOUwzMzAuOCAzNDAuMEwzMzAuMCAzMzkuOUwzMjUuMCAzMzguMEwzMjAuMCAzMzUuNUwzMTkuMSAzMzUuMEwzMTUuMCAzMzIuN0wzMTAuOCAzMzAuMEwzMTAuMCAzMjkuNkwzMDUuMCAzMjYuNUwzMDIuNiAzMjUuMEwzMDAuMCAzMjMuNUwyOTUuMCAzMjAuOUwyOTIuOSAzMjAuMEwyOTAuMCAzMTguOEwyODUuMCAzMTcuOEwyODAuMCAzMTguMUwyNzYuNCAzMjAuMEwyNzUuMCAzMjEuMEwyNzIuMCAzMjUuMEwyNzAuMCAzMjguOEwyNjkuNSAzMzAuMEwyNjcuOSAzMzUuMEwyNjYuNiAzNDAuMEwyNjUuNSAzNDUuMEwyNjUuMCAzNDcuNUwyNjQuNSAzNTAuMEwyNjMuNCAzNTUuMEwyNjIuMiAzNjAuMEwyNjAuOSAzNjUuMEwyNjAuMCAzNjcuOEwyNTkuMSAzNzAuMEwyNTYuNSAzNzUuMEwyNTUuMCAzNzcuM0wyNTIuNCAzODAuMEwyNTAuMCAzODIuMUwyNDUuMCAzODQuOEwyNDQuMiAzODUuMEwyNDAuMCAzODYuM0wyMzUuMCAzODcuMUwyMzAuMCAzODcuNUwyMjUuMCAzODcuNUwyMjAuMCAzODcuMkwyMTUuMCAzODYuOEwyMTAuMCAzODYuMkwyMDUuMCAzODUuMycgZmlsbD0nbm9uZScgc3Ryb2tlPScjOGQ2ZTYzJyBzdHJva2Utd2lkdGg9JzEuMicvPjxwYXRoIGQ9J00yMDAuMCAzNTYuMEwxOTYuNyAzNTUuMEwxOTUuMCAzNTQuNUwxOTAuMCAzNTIuOUwxODUuMCAzNTEuMEwxODIuNiAzNTAuMEwxODAuMCAzNDguOUwxNzUuMCAzNDYuNUwxNzIuMSAzNDUuMEwxNzAuMCAzNDMuOUwxNjUuMCAzNDEuMEwxNjMuNSAzNDAuMEwxNjAuMCAzMzcuN0wxNTYuMiAzMzUuMEwxNTUuMCAzMzQuMkwxNTAuMCAzMzAuMkwxNDkuOCAzMzAuMEwxNDUuMCAzMjUuOEwxNDQuMSAzMjUuMEwxNDAuMCAzMjAuOUwxMzkuMSAzMjAuMEwxMzUuMCAzMTUuNEwxMzQuNiAzMTUuMEwxMzAuNiAzMTAuMEwxMzAuMCAzMDkuM0wxMjYuOSAzMDUuMEwxMjUuMCAzMDIuMkwxMjMuNSAzMDAuMEwxMjAuNSAyOTUuMEwxMjAuMCAyOTQuMEwxMTcuOCAyOTAuMEwxMTUuNCAyODUuMEwxMTUuMCAyODQuMUwxMTMuMiAyODAuMEwxMTEuMiAyNzUuMEwxMTAuMCAyNzEuNEwxMDkuNSAyNzAuMEwxMDguMCAyNjUuMEwxMDYuNyAyNjAuMEwxMDUuNiAyNTUuMEwxMDUuMCAyNTEuNUwxMDQuNyAyNTAuMEwxMDQuMCAyNDUuMEwxMDMuNSAyNDAuMEwxMDMuMSAyMzUuMEwxMDMuMCAyMzAuMEwxMDMuMCAyMjUuMEwxMDMuMiAyMjAuMEwxMDMuNiAyMTUuMEwxMDQuMiAyMTAuMEwxMDUuMCAyMDUuMkwxMDUuMCAyMDUuMEwxMDYuMCAyMDAuMEwxMDcuMSAxOTUuMEwxMDguNCAxOTAuMEwxMTAuMCAxODUuMUwxMTAuMCAxODUuMEwxMTEuNyAxODAuMEwxMTMuNyAxNzUuMEwxMTUuMCAxNzIuMUwxMTUuOSAxNzAuMEwxMTguMyAxNjUuMEwxMjAuMCAxNjEuOEwxMjEuMCAxNjAuMEwxMjMuOSAxNTUuMEwxMjUuMCAxNTMuM0wxMjcuMSAxNTAuMEwxMzAuMCAxNDUuOUwxMzAuNyAxNDUuMEwxMzQuNSAxNDAuMEwxMzUuMCAxMzkuNEwxMzguOCAxMzUuMEwxNDAuMCAxMzMuN0wxNDMuNSAxMzAuMEwxNDUuMCAxMjguNUwxNDguNyAxMjUuMEwxNTAuMCAxMjMuOEwxNTQuNSAxMjAuMEwxNTUuMCAxMTkuNkwxNjAuMCAxMTUuN0wxNjEuMCAxMTUuMEwxNjUuMCAxMTIuMkwxNjguNSAxMTAuMEwxNzAuMCAxMDkuMUwxNzUuMCAxMDYuMUwxNzcuMiAxMDUuMEwxODAuMCAxMDMuNUwxODUuMCAxMDEuMEwxODcuMyAxMDAuMEwxOTAuMCA5OC44TDE5NS4wIDk2LjdMMTk5LjggOTUuMEwyMDAuMCA5NC45TDIwNS4wIDkzLjNMMjEwLjAgOTEuOEwyMTUuMCA5MC42TDIxNy45IDkwLjBMMjIwLjAgODkuNUwyMjUuMCA4OC43TDIzMC4wIDg4LjBMMjM1LjAgODcuNkwyNDAuMCA4Ny40TDI0NS4wIDg3LjNMMjUwLjAgODcuNUwyNTUuMCA4Ny44TDI2MC4wIDg4LjNMMjY1LjAgODkuMEwyNzAuMCA5MC4wTDI3MC4xIDkwLjBMMjc1LjAgOTEuMEwyODAuMCA5Mi4yTDI4NS4wIDkzLjZMMjkwLjAgOTUuMEwyOTAuMSA5NS4wTDI5NS4wIDk2LjJMMzAwLjAgOTcuMkwzMDUuMCA5Ny45TDMxMC4wIDk4LjNMMzE1LjAgOTguNEwzMjAuMCA5OC4zTDMyNS4wIDk4LjFMMzMwLjAgOTcuOEwzMzUuMCA5Ny42TDM0MC4wIDk3LjdMMzQ1LjAgOTguMkwzNTAuMCA5OS42TDM1MC45IDEwMC4wTDM1NS4wIDEwMi41TDM1Ny4zIDEwNS4wTDM2MC4wIDEwOS45TDM2MC4xIDExMC4wTDM2MS4zIDExNS4wTDM2MS45IDEyMC4wTDM2Mi4wIDEyNS4wTDM2MS45IDEzMC4wTDM2MS44IDEzNS4wTDM2MS43IDE0MC4wTDM2MS43IDE0NS4wTDM2Mi4wIDE1MC4wTDM2Mi41IDE1NS4wTDM2My40IDE2MC4wTDM2NC42IDE2NS4wTDM2NS4wIDE2Ni42TDM2Ni4wIDE3MC4wTDM2Ny41IDE3NS4wTDM2OC45IDE4MC4wTDM3MC4wIDE4NC4yTDM3MC4yIDE4NS4wTDM3MS40IDE5MC4wTDM3Mi40IDE5NS4wTDM3My4yIDIwMC4wTDM3My44IDIwNS4wTDM3NC4yIDIxMC4wTDM3NC41IDIxNS4wTDM3NC41IDIyMC4wTDM3NC40IDIyNS4wTDM3NC4xIDIzMC4wTDM3My43IDIzNS4wTDM3My4wIDI0MC4wTDM3Mi4xIDI0NS4wTDM3MS4xIDI1MC4wTDM3MC4wIDI1NC4zTDM2OS44IDI1NS4wTDM2OC40IDI2MC4wTDM2Ni44IDI2NS4wTDM2NS4wIDI2OS44TDM2NC45IDI3MC4wTDM2Mi45IDI3NS4wTDM2MC42IDI4MC4wTDM2MC4wIDI4MS4xTDM1OC4wIDI4NS4wTDM1NS4yIDI5MC4wTDM1NS4wIDI5MC4zTDM1Mi4xIDI5NS4wTDM1MC4wIDI5OC4wTDM0OC41IDMwMC4wTDM0NS4wIDMwNC4zTDM0NC40IDMwNS4wTDM0MC4wIDMwOS40TDMzOS4zIDMxMC4wTDMzNS4wIDMxMy4xTDMzMS4yIDMxNS4wTDMzMC4wIDMxNS41TDMyNS4wIDMxNi42TDMyMC4wIDMxNi42TDMxNS4wIDMxNS43TDMxMi45IDMxNS4wTDMxMC4wIDMxNC4yTDMwNS4wIDMxMi4yTDMwMC4wIDMxMC4wTDI5OS45IDMxMC4wTDI5NS4wIDMwNy45TDI5MC4wIDMwNi4wTDI4Ni45IDMwNS4wTDI4NS4wIDMwNC41TDI4MC4wIDMwMy43TDI3NS4wIDMwNC4yTDI3My4wIDMwNS4wTDI3MC4wIDMwNi42TDI2Ni42IDMxMC4wTDI2NS4wIDMxMi4wTDI2My4zIDMxNS4wTDI2MC45IDMyMC4wTDI2MC4wIDMyMi4zTDI1OS4wIDMyNS4wTDI1Ny4yIDMzMC4wTDI1NS40IDMzNS4wTDI1NS4wIDMzNi4wTDI1My4zIDM0MC4wTDI1MC44IDM0NS4wTDI1MC4wIDM0Ni41TDI0Ny4zIDM1MC4wTDI0NS4wIDM1Mi43TDI0MS43IDM1NS4wTDI0MC4wIDM1Ni4xTDIzNS4wIDM1OC4xTDIzMC4wIDM1OS4wTDIyNS4wIDM1OS40TDIyMC4wIDM1OS4zTDIxNS4wIDM1OC45TDIxMC4wIDM1OC4xTDIwNS4wIDM1Ny4yTDIwMC4wIDM1Ni4wJyBmaWxsPSdub25lJyBzdHJva2U9JyM4ZDZlNjMnIHN0cm9rZS13aWR0aD0nMS4yJy8+PHBhdGggZD0nTTIwMC4wIDMzNi4wTDE5Ny4xIDMzNS4wTDE5NS4wIDMzNC4zTDE5MC4wIDMzMi4zTDE4NS4wIDMzMC4xTDE4NC45IDMzMC4wTDE4MC4wIDMyNy41TDE3NS43IDMyNS4wTDE3NS4wIDMyNC42TDE3MC4wIDMyMS4zTDE2OC4yIDMyMC4wTDE2NS4wIDMxNy43TDE2MS43IDMxNS4wTDE2MC4wIDMxMy41TDE1Ni4yIDMxMC4wTDE1NS4wIDMwOC44TDE1MS4zIDMwNS4wTDE1MC4wIDMwMy41TDE0Ny4xIDMwMC4wTDE0NS4wIDI5Ny4zTDE0My4zIDI5NS4wTDE0MC4wIDI5MC4yTDEzOS45IDI5MC4wTDEzNi45IDI4NS4wTDEzNS4wIDI4MS41TDEzNC4yIDI4MC4wTDEzMS44IDI3NS4wTDEzMC4wIDI3MC42TDEyOS43IDI3MC4wTDEyNy45IDI2NS4wTDEyNi40IDI2MC4wTDEyNS4xIDI1NS4wTDEyNS4wIDI1NC43TDEyNC4wIDI1MC4wTDEyMy4xIDI0NS4wTDEyMi41IDI0MC4wTDEyMi4xIDIzNS4wTDEyMS45IDIzMC4wTDEyMS45IDIyNS4wTDEyMi4xIDIyMC4wTDEyMi41IDIxNS4wTDEyMy4yIDIxMC4wTDEyNC4xIDIwNS4wTDEyNS4wIDIwMC44TDEyNS4yIDIwMC4wTDEyNi41IDE5NS4wTDEyOC4wIDE5MC4wTDEyOS44IDE4NS4wTDEzMC4wIDE4NC41TDEzMS44IDE4MC4wTDEzNC4xIDE3NS4wTDEzNS4wIDE3My4zTDEzNi43IDE3MC4wTDEzOS42IDE2NS4wTDE0MC4wIDE2NC40TDE0Mi44IDE2MC4wTDE0NS4wIDE1Ny4wTDE0Ni40IDE1NS4wTDE1MC4wIDE1MC42TDE1MC41IDE1MC4wTDE1NS4wIDE0NS4wTDE1NS4wIDE0NS4wTDE2MC4wIDE0MC4xTDE2MC4xIDE0MC4wTDE2NS4wIDEzNS43TDE2NS45IDEzNS4wTDE3MC4wIDEzMS44TDE3Mi42IDEzMC4wTDE3NS4wIDEyOC4zTDE4MC4wIDEyNS4yTDE4MC40IDEyNS4wTDE4NS4wIDEyMi40TDE4OS43IDEyMC4wTDE5MC4wIDExOS44TDE5NS4wIDExNy41TDIwMC4wIDExNS40TDIwMS4wIDExNS4wTDIwNS4wIDExMy40TDIxMC4wIDExMS43TDIxNS4wIDExMC4zTDIxNi4xIDExMC4wTDIyMC4wIDEwOS4wTDIyNS4wIDEwOC4wTDIzMC4wIDEwNy4yTDIzNS4wIDEwNi43TDI0MC4wIDEwNi40TDI0NS4wIDEwNi40TDI1MC4wIDEwNi41TDI1NS4wIDEwNi45TDI2MC4wIDEwNy41TDI2NS4wIDEwOC4zTDI3MC4wIDEwOS4yTDI3My45IDExMC4wTDI3NS4wIDExMC4yTDI4MC4wIDExMS4yTDI4NS4wIDExMi4wTDI5MC4wIDExMi42TDI5NS4wIDExMi45TDMwMC4wIDExMi45TDMwNS4wIDExMi43TDMxMC4wIDExMi4zTDMxNS4wIDExMS44TDMyMC4wIDExMS40TDMyNS4wIDExMS4yTDMzMC4wIDExMS4yTDMzNS4wIDExMS45TDM0MC4wIDExMy42TDM0Mi4xIDExNS4wTDM0NS4wIDExOC4wTDM0Ni4yIDEyMC4wTDM0Ny45IDEyNS4wTDM0OC42IDEzMC4wTDM0OC44IDEzNS4wTDM0OC42IDE0MC4wTDM0OC4zIDE0NS4wTDM0OC4wIDE1MC4wTDM0Ny43IDE1NS4wTDM0Ny43IDE2MC4wTDM0Ny44IDE2NS4wTDM0OC4zIDE3MC4wTDM0OS4wIDE3NS4wTDM0OS45IDE4MC4wTDM1MC4wIDE4MC41TDM1MS4wIDE4NS4wTDM1Mi4yIDE5MC4wTDM1My4yIDE5NS4wTDM1NC4xIDIwMC4wTDM1NC44IDIwNS4wTDM1NS4wIDIwNy40TDM1NS4zIDIxMC4wTDM1NS42IDIxNS4wTDM1NS43IDIyMC4wTDM1NS42IDIyNS4wTDM1NS4yIDIzMC4wTDM1NS4wIDIzMi4yTDM1NC43IDIzNS4wTDM1NC4wIDI0MC4wTDM1My4wIDI0NS4wTDM1MS44IDI1MC4wTDM1MC40IDI1NS4wTDM1MC4wIDI1Ni4xTDM0OC43IDI2MC4wTDM0Ni44IDI2NS4wTDM0NS4wIDI2OS4xTDM0NC42IDI3MC4wTDM0Mi4xIDI3NS4wTDM0MC4wIDI3OC43TDMzOS4zIDI4MC4wTDMzNS45IDI4NS4wTDMzNS4wIDI4Ni4yTDMzMS44IDI5MC4wTDMzMC4wIDI5MS45TDMyNi4yIDI5NS4wTDMyNS4wIDI5NS45TDMyMC4wIDI5OC40TDMxNS4wIDI5OS42TDMxMC4wIDI5OS43TDMwNS4wIDI5OS4wTDMwMC4wIDI5Ny44TDI5NS4wIDI5Ni4zTDI5MS4wIDI5NS4wTDI5MC4wIDI5NC43TDI4NS4wIDI5My4yTDI4MC4wIDI5Mi4yTDI3NS4wIDI5MS44TDI3MC4wIDI5Mi41TDI2NS4wIDI5NC44TDI2NC44IDI5NS4wTDI2MC4wIDI5OS43TDI1OS44IDMwMC4wTDI1Ni42IDMwNS4wTDI1NS4wIDMwOC4wTDI1NC4wIDMxMC4wTDI1MS42IDMxNS4wTDI1MC4wIDMxOC41TDI0OS4yIDMyMC4wTDI0Ni40IDMyNS4wTDI0NS4wIDMyNy40TDI0Mi45IDMzMC4wTDI0MC4wIDMzMy4yTDIzNy41IDMzNS4wTDIzNS4wIDMzNi43TDIzMC4wIDMzOC42TDIyNS4wIDMzOS40TDIyMC4wIDMzOS42TDIxNS4wIDMzOS4yTDIxMC4wIDMzOC41TDIwNS4wIDMzNy40TDIwMC4wIDMzNi4wJyBmaWxsPSdub25lJyBzdHJva2U9JyM4ZDZlNjMnIHN0cm9rZS13aWR0aD0nMS4yJy8+PHBhdGggZD0nTTIwNS4wIDMyMC44TDIwMi40IDMyMC4wTDIwMC4wIDMxOS4yTDE5NS4wIDMxNy4zTDE5MC4xIDMxNS4wTDE5MC4wIDMxNC45TDE4NS4wIDMxMi4yTDE4MS40IDMxMC4wTDE4MC4wIDMwOS4xTDE3NS4wIDMwNS41TDE3NC4zIDMwNS4wTDE3MC4wIDMwMS40TDE2OC41IDMwMC4wTDE2NS4wIDI5Ni42TDE2My41IDI5NS4wTDE2MC4wIDI5MS4wTDE1OS4xIDI5MC4wTDE1NS40IDI4NS4wTDE1NS4wIDI4NC40TDE1Mi4xIDI4MC4wTDE1MC4wIDI3Ni4zTDE0OS4yIDI3NS4wTDE0Ni43IDI3MC4wTDE0NS4wIDI2Ni4wTDE0NC42IDI2NS4wTDE0Mi43IDI2MC4wTDE0MS4yIDI1NS4wTDE0MC4wIDI1MC40TDEzOS45IDI1MC4wTDEzOC45IDI0NS4wTDEzOC4xIDI0MC4wTDEzNy42IDIzNS4wTDEzNy40IDIzMC4wTDEzNy40IDIyNS4wTDEzNy42IDIyMC4wTDEzOC4xIDIxNS4wTDEzOC44IDIxMC4wTDEzOS44IDIwNS4wTDE0MC4wIDIwNC4yTDE0MS4wIDIwMC4wTDE0Mi41IDE5NS4wTDE0NC4zIDE5MC4wTDE0NS4wIDE4OC4zTDE0Ni40IDE4NS4wTDE0OC44IDE4MC4wTDE1MC4wIDE3Ny43TDE1MS41IDE3NS4wTDE1NC42IDE3MC4wTDE1NS4wIDE2OS40TDE1OC4yIDE2NS4wTDE2MC4wIDE2Mi43TDE2Mi4yIDE2MC4wTDE2NS4wIDE1Ni45TDE2Ni45IDE1NS4wTDE3MC4wIDE1Mi4wTDE3Mi4zIDE1MC4wTDE3NS4wIDE0Ny43TDE3OC42IDE0NS4wTDE4MC4wIDE0NC4wTDE4NS4wIDE0MC43TDE4Ni4yIDE0MC4wTDE5MC4wIDEzNy43TDE5NS4wIDEzNS4xTDE5NS4yIDEzNS4wTDIwMC4wIDEzMi43TDIwNS4wIDEzMC41TDIwNi4zIDEzMC4wTDIxMC4wIDEyOC42TDIxNS4wIDEyNi45TDIyMC4wIDEyNS40TDIyMS42IDEyNS4wTDIyNS4wIDEyNC4yTDIzMC4wIDEyMy4yTDIzNS4wIDEyMi42TDI0MC4wIDEyMi4yTDI0NS4wIDEyMi4xTDI1MC4wIDEyMi4yTDI1NS4wIDEyMi41TDI2MC4wIDEyMy4wTDI2NS4wIDEyMy43TDI3MC4wIDEyNC4zTDI3NS4wIDEyNC44TDI3OC4yIDEyNS4wTDI4MC4wIDEyNS4xTDI4NS4wIDEyNS4yTDI4OS40IDEyNS4wTDI5MC4wIDEyNS4wTDI5NS4wIDEyNC42TDMwMC4wIDEyNC4wTDMwNS4wIDEyMy40TDMxMC4wIDEyMi44TDMxNS4wIDEyMi40TDMyMC4wIDEyMi4zTDMyNS4wIDEyMi45TDMzMC4wIDEyNC41TDMzMC43IDEyNS4wTDMzNS4wIDEyOS4zTDMzNS41IDEzMC4wTDMzNy4yIDEzNS4wTDMzNy44IDE0MC4wTDMzNy44IDE0NS4wTDMzNy41IDE1MC4wTDMzNy4xIDE1NS4wTDMzNi42IDE2MC4wTDMzNi4yIDE2NS4wTDMzNS45IDE3MC4wTDMzNS45IDE3NS4wTDMzNi4wIDE4MC4wTDMzNi41IDE4NS4wTDMzNy4xIDE5MC4wTDMzNy45IDE5NS4wTDMzOC42IDIwMC4wTDMzOS4zIDIwNS4wTDMzOS44IDIxMC4wTDM0MC4wIDIxMy41TDM0MC4xIDIxNS4wTDM0MC4yIDIyMC4wTDM0MC4xIDIyNS4wTDM0MC4wIDIyNi4zTDMzOS43IDIzMC4wTDMzOS4yIDIzNS4wTDMzOC4zIDI0MC4wTDMzNy4yIDI0NS4wTDMzNS44IDI1MC4wTDMzNS4wIDI1Mi41TDMzNC4xIDI1NS4wTDMzMi4yIDI2MC4wTDMzMC4wIDI2NC41TDMyOS44IDI2NS4wTDMyNi45IDI3MC4wTDMyNS4wIDI3Mi44TDMyMy4zIDI3NS4wTDMyMC4wIDI3OC42TDMxOC40IDI4MC4wTDMxNS4wIDI4Mi40TDMxMC4wIDI4NC42TDMwOC4xIDI4NS4wTDMwNS4wIDI4NS41TDMwMC4wIDI4NS41TDI5Ni4wIDI4NS4wTDI5NS4wIDI4NC45TDI5MC4wIDI4My44TDI4NS4wIDI4Mi43TDI4MC4wIDI4MS42TDI3NS4wIDI4MC45TDI3MC4wIDI4MC44TDI2NS4wIDI4MS44TDI2MC4wIDI4NC4zTDI1OS4yIDI4NS4wTDI1NS4wIDI4OS4xTDI1NC4zIDI5MC4wTDI1MC44IDI5NS4wTDI1MC4wIDI5Ni4zTDI0Ny45IDMwMC4wTDI0NS4wIDMwNS4wTDI0NS4wIDMwNS4xTDI0MS44IDMxMC4wTDI0MC4wIDMxMi42TDIzNy44IDMxNS4wTDIzNS4wIDMxNy44TDIzMS40IDMyMC4wTDIzMC4wIDMyMC44TDIyNS4wIDMyMi40TDIyMC4wIDMyMy4wTDIxNS4wIDMyMi44TDIxMC4wIDMyMi4wTDIwNS4wIDMyMC44JyBmaWxsPSdub25lJyBzdHJva2U9JyM4ZDZlNjMnIHN0cm9rZS13aWR0aD0nMS4yJy8+PHBhdGggZD0nTTIwNS4wIDMwNS43TDIwMy4yIDMwNS4wTDIwMC4wIDMwMy45TDE5NS4wIDMwMS42TDE5Mi4xIDMwMC4wTDE5MC4wIDI5OC44TDE4NS4wIDI5NS41TDE4NC40IDI5NS4wTDE4MC4wIDI5MS41TDE3OC4zIDI5MC4wTDE3NS4wIDI4Ni44TDE3My4zIDI4NS4wTDE3MC4wIDI4MS4yTDE2OS4xIDI4MC4wTDE2NS41IDI3NS4wTDE2NS4wIDI3NC4yTDE2Mi40IDI3MC4wTDE2MC4wIDI2NS4zTDE1OS44IDI2NS4wTDE1Ny42IDI2MC4wTDE1NS44IDI1NS4wTDE1NS4wIDI1Mi40TDE1NC4zIDI1MC4wTDE1My4xIDI0NS4wTDE1Mi4yIDI0MC4wTDE1MS42IDIzNS4wTDE1MS4zIDIzMC4wTDE1MS4yIDIyNS4wTDE1MS41IDIyMC4wTDE1Mi4wIDIxNS4wTDE1Mi44IDIxMC4wTDE1NC4wIDIwNS4wTDE1NS4wIDIwMS40TDE1NS40IDIwMC4wTDE1Ny4yIDE5NS4wTDE1OS4zIDE5MC4wTDE2MC4wIDE4OC41TDE2MS44IDE4NS4wTDE2NC43IDE4MC4wTDE2NS4wIDE3OS41TDE2OC4xIDE3NS4wTDE3MC4wIDE3Mi41TDE3Mi4xIDE3MC4wTDE3NS4wIDE2Ni45TDE3Ni45IDE2NS4wTDE4MC4wIDE2Mi4xTDE4Mi42IDE2MC4wTDE4NS4wIDE1OC4xTDE4OS41IDE1NS4wTDE5MC4wIDE1NC42TDE5NS4wIDE1MS42TDE5Ny45IDE1MC4wTDIwMC4wIDE0OC45TDIwNS4wIDE0Ni41TDIwOC4zIDE0NS4wTDIxMC4wIDE0NC4yTDIxNS4wIDE0Mi4zTDIyMC4wIDE0MC41TDIyMS44IDE0MC4wTDIyNS4wIDEzOS4xTDIzMC4wIDEzNy45TDIzNS4wIDEzNy4wTDI0MC4wIDEzNi41TDI0NS4wIDEzNi4yTDI1MC4wIDEzNi4xTDI1NS4wIDEzNi4yTDI2MC4wIDEzNi4zTDI2NS4wIDEzNi40TDI3MC4wIDEzNi40TDI3NS4wIDEzNi4zTDI4MC4wIDEzNS45TDI4NS4wIDEzNS40TDI4Ny45IDEzNS4wTDI5MC4wIDEzNC43TDI5NS4wIDEzNC4wTDMwMC4wIDEzMy4yTDMwNS4wIDEzMi43TDMxMC4wIDEzMi40TDMxNS4wIDEzMi43TDMyMC4wIDEzNC4wTDMyMS43IDEzNS4wTDMyNS4wIDEzOC4yTDMyNi4xIDE0MC4wTDMyNy42IDE0NS4wTDMyOC4wIDE1MC4wTDMyNy45IDE1NS4wTDMyNy40IDE2MC4wTDMyNi45IDE2NS4wTDMyNi4yIDE3MC4wTDMyNS43IDE3NS4wTDMyNS4yIDE4MC4wTDMyNS4wIDE4NS4wTDMyNS4wIDE4NS4wTDMyNS4wIDE5MC4wTDMyNS4wIDE5MS4xTDMyNS4xIDE5NS4wTDMyNS41IDIwMC4wTDMyNS44IDIwNS4wTDMyNi4yIDIxMC4wTDMyNi40IDIxNS4wTDMyNi41IDIyMC4wTDMyNi4zIDIyNS4wTDMyNS44IDIzMC4wTDMyNS4xIDIzNS4wTDMyNS4wIDIzNS42TDMyNC4xIDI0MC4wTDMyMi44IDI0NS4wTDMyMS4wIDI1MC4wTDMyMC4wIDI1Mi40TDMxOC44IDI1NS4wTDMxNi4wIDI2MC4wTDMxNS4wIDI2MS40TDMxMi4xIDI2NS4wTDMxMC4wIDI2Ny4wTDMwNS43IDI3MC4wTDMwNS4wIDI3MC40TDMwMC4wIDI3Mi4xTDI5NS4wIDI3Mi43TDI5MC4wIDI3Mi41TDI4NS4wIDI3MS45TDI4MC4wIDI3MS4xTDI3NS4wIDI3MC40TDI3MC4wIDI3MC4wTDI2NS4wIDI3MC4zTDI2MC4wIDI3MS41TDI1NS4wIDI3NC4yTDI1NC4wIDI3NS4wTDI1MC4wIDI3OC44TDI0OS4wIDI4MC4wTDI0NS4zIDI4NS4wTDI0NS4wIDI4NS41TDI0Mi4wIDI5MC4wTDI0MC4wIDI5My4wTDIzOC41IDI5NS4wTDIzNS4wIDI5OS40TDIzNC40IDMwMC4wTDIzMC4wIDMwMy44TDIyNy43IDMwNS4wTDIyNS4wIDMwNi4zTDIyMC4wIDMwNy40TDIxNS4wIDMwNy42TDIxMC4wIDMwNi45TDIwNS4wIDMwNS43JyBmaWxsPSdub25lJyBzdHJva2U9JyM4ZDZlNjMnIHN0cm9rZS13aWR0aD0nMS4yJy8+PHBhdGggZD0nTTIwNS4wIDI5MC43TDIwMy4yIDI5MC4wTDIwMC4wIDI4OC43TDE5NS4wIDI4Ni4wTDE5My42IDI4NS4wTDE5MC4wIDI4Mi40TDE4Ny4xIDI4MC4wTDE4NS4wIDI3OC4wTDE4Mi4xIDI3NS4wTDE4MC4wIDI3Mi41TDE3OC4xIDI3MC4wTDE3NS4wIDI2NS4zTDE3NC44IDI2NS4wTDE3Mi4xIDI2MC4wTDE3MC4wIDI1NS4yTDE2OS45IDI1NS4wTDE2OC4xIDI1MC4wTDE2Ni43IDI0NS4wTDE2NS42IDI0MC4wTDE2NS4wIDIzNS41TDE2NC45IDIzNS4wTDE2NC42IDIzMC4wTDE2NC41IDIyNS4wTDE2NC44IDIyMC4wTDE2NS4wIDIxOC40TDE2NS40IDIxNS4wTDE2Ni40IDIxMC4wTDE2Ny44IDIwNS4wTDE2OS41IDIwMC4wTDE3MC4wIDE5OC44TDE3MS43IDE5NS4wTDE3NC40IDE5MC4wTDE3NS4wIDE4OS4wTDE3Ny43IDE4NS4wTDE4MC4wIDE4MS45TDE4MS43IDE4MC4wTDE4NS4wIDE3Ni41TDE4Ni42IDE3NS4wTDE5MC4wIDE3Mi4xTDE5Mi44IDE3MC4wTDE5NS4wIDE2OC40TDIwMC4wIDE2NS4zTDIwMC40IDE2NS4wTDIwNS4wIDE2Mi41TDIxMC4wIDE2MC4wTDIxMC4wIDE2MC4wTDIxNS4wIDE1Ny44TDIyMC4wIDE1NS43TDIyMS45IDE1NS4wTDIyNS4wIDE1My45TDIzMC4wIDE1Mi4zTDIzNS4wIDE1MS4xTDI0MC4wIDE1MC4xTDI0MC42IDE1MC4wTDI0NS4wIDE0OS4zTDI1MC4wIDE0OC44TDI1NS4wIDE0OC4zTDI2MC4wIDE0Ny44TDI2NS4wIDE0Ny4zTDI3MC4wIDE0Ni43TDI3NS4wIDE0Ni4wTDI4MC4wIDE0NS4xTDI4MC43IDE0NS4wTDI4NS4wIDE0NC4yTDI5MC4wIDE0My40TDI5NS4wIDE0Mi42TDMwMC4wIDE0Mi4xTDMwNS4wIDE0Mi4xTDMxMC4wIDE0My4xTDMxMy43IDE0NS4wTDMxNS4wIDE0Ni4yTDMxNy4zIDE1MC4wTDMxOC40IDE1NS4wTDMxOC42IDE2MC4wTDMxOC4yIDE2NS4wTDMxNy42IDE3MC4wTDMxNi45IDE3NS4wTDMxNi4yIDE4MC4wTDMxNS41IDE4NS4wTDMxNS4wIDE4OS4xTDMxNC45IDE5MC4wTDMxNC41IDE5NS4wTDMxNC4yIDIwMC4wTDMxNC4wIDIwNS4wTDMxMy45IDIxMC4wTDMxMy44IDIxNS4wTDMxMy42IDIyMC4wTDMxMy4xIDIyNS4wTDMxMi41IDIzMC4wTDMxMS40IDIzNS4wTDMxMC4wIDI0MC4wTDMxMC4wIDI0MC4wTDMwNy45IDI0NS4wTDMwNS4xIDI1MC4wTDMwNS4wIDI1MC4yTDMwMC42IDI1NS4wTDMwMC4wIDI1NS41TDI5NS4wIDI1OC40TDI5MC4wIDI1OS44TDI4Ni45IDI2MC4wTDI4NS4wIDI2MC4xTDI4MS44IDI2MC4wTDI4MC4wIDI1OS45TDI3NS4wIDI1OS41TDI3MC4wIDI1OS4xTDI2NS4wIDI1OS4xTDI2MC4wIDI1OS43TDI1OC45IDI2MC4wTDI1NS4wIDI2MS4yTDI1MC4wIDI2NC4xTDI0OC44IDI2NS4wTDI0NS4wIDI2OC41TDI0My43IDI3MC4wTDI0MC4wIDI3NC41TDIzOS42IDI3NS4wTDIzNS44IDI4MC4wTDIzNS4wIDI4MS4wTDIzMS4zIDI4NS4wTDIzMC4wIDI4Ni40TDIyNS4wIDI5MC4wTDIyNS4wIDI5MC4wTDIyMC4wIDI5MS45TDIxNS4wIDI5Mi41TDIxMC4wIDI5Mi4wTDIwNS4wIDI5MC43JyBmaWxsPSdub25lJyBzdHJva2U9JyM4ZDZlNjMnIHN0cm9rZS13aWR0aD0nMS4yJy8+PHBhdGggZD0nTTIxMC4wIDI3Ni40TDIwNS4xIDI3NS4wTDIwNS4wIDI3NS4wTDIwMC4wIDI3Mi40TDE5Ni43IDI3MC4wTDE5NS4wIDI2OC42TDE5MS40IDI2NS4wTDE5MC4wIDI2My4zTDE4Ny42IDI2MC4wTDE4NS4wIDI1NS43TDE4NC42IDI1NS4wTDE4Mi40IDI1MC4wTDE4MC42IDI0NS4wTDE4MC4wIDI0Mi42TDE3OS40IDI0MC4wTDE3OC41IDIzNS4wTDE3OC4xIDIzMC4wTDE3OC4xIDIyNS4wTDE3OC42IDIyMC4wTDE3OS40IDIxNS4wTDE4MC4wIDIxMi43TDE4MC43IDIxMC4wTDE4Mi42IDIwNS4wTDE4NS4wIDIwMC4xTDE4NS4xIDIwMC4wTDE4OC4zIDE5NS4wTDE5MC4wIDE5Mi44TDE5Mi42IDE5MC4wTDE5NS4wIDE4Ny42TDE5OC4xIDE4NS4wTDIwMC4wIDE4My41TDIwNS4wIDE4MC4xTDIwNS4yIDE4MC4wTDIxMC4wIDE3Ny4zTDIxNC4yIDE3NS4wTDIxNS4wIDE3NC42TDIyMC4wIDE3Mi4xTDIyNC4zIDE3MC4wTDIyNS4wIDE2OS43TDIzMC4wIDE2Ny41TDIzNS4wIDE2NS40TDIzNi4xIDE2NS4wTDI0MC4wIDE2My42TDI0NS4wIDE2Mi4wTDI1MC4wIDE2MC43TDI1Mi41IDE2MC4wTDI1NS4wIDE1OS40TDI2MC4wIDE1OC4yTDI2NS4wIDE1Ny4wTDI3MC4wIDE1NS45TDI3My45IDE1NS4wTDI3NS4wIDE1NC44TDI4MC4wIDE1My43TDI4NS4wIDE1Mi43TDI5MC4wIDE1Mi4wTDI5NS4wIDE1MS43TDMwMC4wIDE1Mi4zTDMwNS4wIDE1NC41TDMwNS41IDE1NS4wTDMwOC4zIDE2MC4wTDMwOS4xIDE2NS4wTDMwOS4wIDE3MC4wTDMwOC41IDE3NS4wTDMwNy43IDE4MC4wTDMwNi44IDE4NS4wTDMwNS45IDE5MC4wTDMwNS4wIDE5NC45TDMwNS4wIDE5NS4wTDMwNC4xIDIwMC4wTDMwMy40IDIwNS4wTDMwMi42IDIxMC4wTDMwMS44IDIxNS4wTDMwMS4wIDIyMC4wTDMwMC4wIDIyNC42TDI5OS45IDIyNS4wTDI5OC40IDIzMC4wTDI5Ni4zIDIzNS4wTDI5NS4wIDIzNy4yTDI5Mi45IDI0MC4wTDI5MC4wIDI0Mi44TDI4Ni4zIDI0NS4wTDI4NS4wIDI0NS42TDI4MC4wIDI0Ni44TDI3NS4wIDI0Ny4zTDI3MC4wIDI0Ny41TDI2NS4wIDI0Ny43TDI2MC4wIDI0OC4xTDI1NS4wIDI0OS4xTDI1Mi4yIDI1MC4wTDI1MC4wIDI1MC44TDI0NS4wIDI1My42TDI0My4yIDI1NS4wTDI0MC4wIDI1Ny43TDIzNy43IDI2MC4wTDIzNS4wIDI2Mi45TDIzMy4wIDI2NS4wTDIzMC4wIDI2OC4zTDIyOC4xIDI3MC4wTDIyNS4wIDI3Mi43TDIyMC45IDI3NS4wTDIyMC4wIDI3NS41TDIxNS4wIDI3Ni42TDIxMC4wIDI3Ni40JyBmaWxsPSdub25lJyBzdHJva2U9JyM4ZDZlNjMnIHN0cm9rZS13aWR0aD0nMS4yJy8+PHBhdGggZD0nTTIwNS4wIDI1NS4yTDIwNC43IDI1NS4wTDIwMC4wIDI1MC4yTDE5OS45IDI1MC4wTDE5Ny4xIDI0NS4wTDE5NS4yIDI0MC4wTDE5NS4wIDIzOS4xTDE5NC4yIDIzNS4wTDE5My44IDIzMC4wTDE5NC4xIDIyNS4wTDE5NS4wIDIyMC4wTDE5NS4wIDIxOS45TDE5Ni43IDIxNS4wTDE5OS4zIDIxMC4wTDIwMC4wIDIwOC45TDIwMy4xIDIwNS4wTDIwNS4wIDIwMy4wTDIwOC40IDIwMC4wTDIxMC4wIDE5OC43TDIxNS4wIDE5NS4xTDIxNS4xIDE5NS4wTDIyMC4wIDE5MS43TDIyMi4zIDE5MC4wTDIyNS4wIDE4OC4xTDIyOS4yIDE4NS4wTDIzMC4wIDE4NC41TDIzNS4wIDE4MS4wTDIzNi40IDE4MC4wTDI0MC4wIDE3Ny43TDI0NC42IDE3NS4wTDI0NS4wIDE3NC44TDI1MC4wIDE3Mi4zTDI1NS4wIDE3MC4xTDI1NS4yIDE3MC4wTDI2MC4wIDE2OC4yTDI2NS4wIDE2Ni41TDI2OS43IDE2NS4wTDI3MC4wIDE2NC45TDI3NS4wIDE2My42TDI4MC4wIDE2Mi42TDI4NS4wIDE2Mi4xTDI5MC4wIDE2Mi4zTDI5NS4wIDE2NC4xTDI5Ni4wIDE2NS4wTDI5OC42IDE3MC4wTDI5OS4yIDE3NS4wTDI5OC44IDE4MC4wTDI5OC4xIDE4NS4wTDI5Ny4xIDE5MC4wTDI5NS45IDE5NS4wTDI5NS4wIDE5OC41TDI5NC42IDIwMC4wTDI5My4yIDIwNS4wTDI5MS43IDIxMC4wTDI5MC4wIDIxNC45TDI4OS45IDIxNS4wTDI4Ny44IDIyMC4wTDI4NS4wIDIyNC45TDI4NC45IDIyNS4wTDI4MC4yIDIzMC4wTDI4MC4wIDIzMC4yTDI3NS4wIDIzMy4wTDI3MC4wIDIzNC42TDI2OC4xIDIzNS4wTDI2NS4wIDIzNS42TDI2MC4wIDIzNi4zTDI1NS4wIDIzNy4xTDI1MC4wIDIzOC4yTDI0NS4wIDIzOS44TDI0NC41IDI0MC4wTDI0MC4wIDI0Mi4yTDIzNS42IDI0NS4wTDIzNS4wIDI0NS41TDIzMC4wIDI0OS41TDIyOS40IDI1MC4wTDIyNS4wIDI1My41TDIyMi42IDI1NS4wTDIyMC4wIDI1Ni42TDIxNS4wIDI1OC4wTDIxMC4wIDI1Ny42TDIwNS4wIDI1NS4yJyBmaWxsPSdub25lJyBzdHJva2U9JyM4ZDZlNjMnIHN0cm9rZS13aWR0aD0nMS4yJy8+PHBhdGggZD0nTTIzNS4wIDIyMi41TDIzMS4xIDIyMC4wTDIzMC40IDIxNS4wTDIzMS43IDIxMC4wTDIzNC4wIDIwNS4wTDIzNS4wIDIwMy41TDIzNi45IDIwMC4wTDI0MC4wIDE5NS43TDI0MC41IDE5NS4wTDI0NC45IDE5MC4wTDI0NS4wIDE4OS45TDI1MC4wIDE4NS40TDI1MC41IDE4NS4wTDI1NS4wIDE4MS45TDI1OC4yIDE4MC4wTDI2MC4wIDE3OS4xTDI2NS4wIDE3Ni45TDI3MC4wIDE3NS4xTDI3MC43IDE3NS4wTDI3NS4wIDE3NC4yTDI4MC4wIDE3NC4yTDI4Mi42IDE3NS4wTDI4NS4wIDE3Ni42TDI4Ni45IDE4MC4wTDI4Ny41IDE4NS4wTDI4Ni45IDE5MC4wTDI4NS44IDE5NS4wTDI4NS4wIDE5Ny43TDI4NC4yIDIwMC4wTDI4Mi4xIDIwNS4wTDI4MC4wIDIwOS4yTDI3OS41IDIxMC4wTDI3NS44IDIxNS4wTDI3NS4wIDIxNS45TDI3MC4wIDIxOS45TDI2OS43IDIyMC4wTDI2NS4wIDIyMi4xTDI2MC4wIDIyMy40TDI1NS4wIDIyNC4wTDI1MC4wIDIyNC4zTDI0NS4wIDIyNC4yTDI0MC4wIDIyMy43TDIzNS4wIDIyMi41JyBmaWxsPSdub25lJyBzdHJva2U9JyM4ZDZlNjMnIHN0cm9rZS13aWR0aD0nMS4yJy8+PHRleHQgeD0nMjAwLjAnIHk9JzM4Ny45JyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJyBmaWxsPScjNWQ0MDM3JyBzdHJva2U9J3doaXRlJyBzdHJva2Utd2lkdGg9JzMnIHBhaW50LW9yZGVyPSdzdHJva2UnPjIwMDwvdGV4dD48dGV4dCB4PScxODAuMCcgeT0nMzUyLjQnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnIGZpbGw9JyM1ZDQwMzcnIHN0cm9rZT0nd2hpdGUnIHN0cm9rZS13aWR0aD0nMycgcGFpbnQtb3JkZXI9J3N0cm9rZSc+MjUwPC90ZXh0Pjx0ZXh0IHg9JzE1Ni4yJyB5PSczMTMuNScgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZScgZmlsbD0nIzVkNDAzNycgc3Ryb2tlPSd3aGl0ZScgc3Ryb2tlLXdpZHRoPSczJyBwYWludC1vcmRlcj0nc3Ryb2tlJz4zMDA8L3RleHQ+PHRleHQgeD0nMTQ2LjcnIHk9JzI3My41JyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJyBmaWxsPScjNWQ0MDM3JyBzdHJva2U9J3doaXRlJyBzdHJva2Utd2lkdGg9JzMnIHBhaW50LW9yZGVyPSdzdHJva2UnPjM1MDwvdGV4dD48dGV4dCB4PScyMDAuMCcgeT0nMzA3LjQnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnIGZpbGw9JyM1ZDQwMzcnIHN0cm9rZT0nd2hpdGUnIHN0cm9rZS13aWR0aD0nMycgcGFpbnQtb3JkZXI9J3N0cm9rZSc+NDAwPC90ZXh0Pjx0ZXh0IHg9JzE2NC41JyB5PScyMjguNScgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZScgZmlsbD0nIzVkNDAzNycgc3Ryb2tlPSd3aGl0ZScgc3Ryb2tlLXdpZHRoPSczJyBwYWludC1vcmRlcj0nc3Ryb2tlJz40NTA8L3RleHQ+PHRleHQgeD0nMTg3LjYnIHk9JzI2My41JyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJyBmaWxsPScjNWQ0MDM3JyBzdHJva2U9J3doaXRlJyBzdHJva2Utd2lkdGg9JzMnIHBhaW50LW9yZGVyPSdzdHJva2UnPjUwMDwvdGV4dD48dGV4dCB4PScyMDUuMCcgeT0nMjA2LjUnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnIGZpbGw9JyM1ZDQwMzcnIHN0cm9rZT0nd2hpdGUnIHN0cm9rZS13aWR0aD0nMycgcGFpbnQtb3JkZXI9J3N0cm9rZSc+NTUwPC90ZXh0Pjx0ZXh0IHg9JzI4MS4wJyB5PSczOTguNScgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZScgZmlsbD0nIzVkNDAzNycgc3Ryb2tlPSd3aGl0ZScgc3Ryb2tlLXdpZHRoPSczJyBwYWludC1vcmRlcj0nc3Ryb2tlJz4xNTA8L3RleHQ+PHRleHQgeD0nMjQ1LjAnIHk9JzE5My40JyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJyBmaWxsPScjNWQ0MDM3JyBzdHJva2U9J3doaXRlJyBzdHJva2Utd2lkdGg9JzMnIHBhaW50LW9yZGVyPSdzdHJva2UnPjYwMDwvdGV4dD48Y2lyY2xlIGN4PScyNjcuNicgY3k9JzI5Mi40JyByPSczLjUnIGZpbGw9JyMxMTEnLz48dGV4dCB4PScyNzMuNicgeT0nMjg3LjQnIGZvbnQtc2l6ZT0nMTQnIGZvbnQtd2VpZ2h0PSdib2xkJyBzdHJva2U9J3doaXRlJyBzdHJva2Utd2lkdGg9JzMnIHBhaW50LW9yZGVyPSdzdHJva2UnPuS5mTwvdGV4dD48Y2lyY2xlIGN4PSczMDguMCcgY3k9JzE1Mi40JyByPSczLjUnIGZpbGw9JyMxMTEnLz48dGV4dCB4PSczMTQuMCcgeT0nMTQ3LjQnIGZvbnQtc2l6ZT0nMTQnIGZvbnQtd2VpZ2h0PSdib2xkJyBzdHJva2U9J3doaXRlJyBzdHJva2Utd2lkdGg9JzMnIHBhaW50LW9yZGVyPSdzdHJva2UnPuS4mTwvdGV4dD48Y2lyY2xlIGN4PScxNDAuMCcgY3k9JzE3Mi4wJyByPSczLjUnIGZpbGw9JyMxMTEnLz48dGV4dCB4PScxNDYuMCcgeT0nMTY3LjAnIGZvbnQtc2l6ZT0nMTQnIGZvbnQtd2VpZ2h0PSdib2xkJyBzdHJva2U9J3doaXRlJyBzdHJva2Utd2lkdGg9JzMnIHBhaW50LW9yZGVyPSdzdHJva2UnPueUsjwvdGV4dD48dGV4dCB4PSc0MTYnIHk9JzM2JyBmb250LXNpemU9JzEyJyB0ZXh0LWFuY2hvcj0nZW5kJz5O4oaRPC90ZXh0Pjx0ZXh0IHg9JzIwJyB5PSc0NTInIGZvbnQtc2l6ZT0nMTInPuetiemrmOi3nSA1MCDlhazlsLrvvIjllq7kvY3vvJrlhazlsLrvvIk8L3RleHQ+PC9zdmc+",
+       "chart_kind": "contour",
+       "description": "程式依資料畫的等高線地形圖"
+      },
+      "options": [
+       "A. 甲地",
+       "B. 乙地",
+       "C. 丙地",
+       "D. 三地皆是"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題（對照課本）",
+       "note": "",
+       "status": "ok",
+       "made_by": "gpt-6-luna（付費）"
+      },
+      "syllabus": {
+       "code": "地Ab-Ⅳ-1",
+       "text": "地形與海岸的分類。",
+       "focus": "等高線判讀：由 V 字形尖端方向分辨山谷和山脊"
+      },
+      "_sub_type": "single",
+      "explanation": "山谷附近的等高線呈V字形彎曲，尖端指向海拔較高處。圖中乙地符合此特徵，因此應前往乙地。甲地位於一般山坡，沒有山谷的V字形特徵；丙地的等高線向低處凸出，屬於山脊；因此三地並非都位於山谷。",
+      "section_order": 1,
+      "section_title": "一、單選題"
+     }
+    },
+    {
+     "title": "[單選題] 地理社想在甲、乙、丙、丁四地之中，選擇位…",
+     "subject": "社會",
+     "grade": "國一",
+     "topic": "等高線判讀",
+     "question_count": 6,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "地理社想在甲、乙、丙、丁四地之中，選擇位於山頂區域的地點，記錄四周地勢向外降低的景觀。依等高線紀錄，應選擇哪一地？",
+     "options_data": [
+      "A. 丁地",
+      "B. 乙地",
+      "C. 丙地",
+      "D. 甲地"
+     ],
+     "answer_text": "D",
+     "answers_data": null,
+     "explanation_text": "正確答案為D。這組封閉等高線由外向內依序為100、150、200、250公尺，數值逐漸增加，表示地勢向內升高，最內圈圍住的是山頂區域。甲地位於最內圈內，因此符合條件。B乙地位於200至250公尺等高線之間，往最內圈方向仍有更高的地面，屬於山坡位置；C丙地位於150至200公尺等高線之間，也在山坡上；A丁地位於100至150公尺等高線之間，位於更外側的山坡。判讀重點是封閉等高線的數值向內增加，而不是僅看到等高線封閉就判定為山頂。",
+     "points": 2,
+     "is_valid": true,
+     "batch_order": 3,
+     "content": {
+      "stem": "地理社想在甲、乙、丙、丁四地之中，選擇位於山頂區域的地點，記錄四周地勢向外降低的景觀。依等高線紀錄，應選擇哪一地？",
+      "type": "single_choice",
+      "answer": "D",
+      "options": [
+       "A. 丁地",
+       "B. 乙地",
+       "C. 丙地",
+       "D. 甲地"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題（對照課本）",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "6efdb68f-8431-4825-a88e-6c661eaca18a",
+      "syllabus": {
+       "code": "地Ab-Ⅳ-1",
+       "text": "地形與海岸的分類。",
+       "focus": "等高線判讀：由封閉等高線的數值判斷山頂或窪地"
+      },
+      "_balanced": true,
+      "group_size": 2,
+      "explanation": "正確答案為D。這組封閉等高線由外向內依序為100、150、200、250公尺，數值逐漸增加，表示地勢向內升高，最內圈圍住的是山頂區域。甲地位於最內圈內，因此符合條件。B乙地位於200至250公尺等高線之間，往最內圈方向仍有更高的地面，屬於山坡位置；C丙地位於150至200公尺等高線之間，也在山坡上；A丁地位於100至150公尺等高線之間，位於更外側的山坡。判讀重點是封閉等高線的數值向內增加，而不是僅看到等高線封閉就判定為山頂。",
+      "group_index": 1,
+      "group_label": "資料判讀題組",
+      "group_order": 1,
+      "group_context": "某校地理社進行兩處戶外踏查，將地圖資訊整理成文字紀錄：\n地點｜等高線與位置紀錄\n甲地｜位於一組封閉等高線的最內圈；這組等高線由外向內依序為100、150、200、250公尺\n乙地｜位於同一組封閉等高線的200公尺線與250公尺線之間\n丙地｜位於同一組封閉等高線的150公尺線與200公尺線之間\n丁地｜位於同一組封閉等高線的100公尺線與150公尺線之間\n另一處步道｜依序穿越海拔180公尺、210公尺、240公尺的等高線；休息處位於210公尺線與240公尺線之間，且不在等高線上。（改寫）",
+      "section_order": 2,
+      "section_title": "二、題組題"
+     }
+    },
+    {
+     "title": "[單選題] 另一處步道的休息處，海拔高度最可能是多少…",
+     "subject": "社會",
+     "grade": "國一",
+     "topic": "等高線判讀",
+     "question_count": 6,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "另一處步道的休息處，海拔高度最可能是多少？",
+     "options_data": [
+      "A. 195公尺",
+      "B. 210公尺",
+      "C. 225公尺",
+      "D. 255公尺"
+     ],
+     "answer_text": "C",
+     "answers_data": null,
+     "explanation_text": "題材指出休息處位於210公尺線與240公尺線之間，且不在等高線上，所以海拔應高於210公尺、低於240公尺。四個選項中只有225公尺符合。",
+     "points": 2,
+     "is_valid": true,
+     "batch_order": 4,
+     "content": {
+      "stem": "另一處步道的休息處，海拔高度最可能是多少？",
+      "type": "single",
+      "answer": "C",
+      "options": [
+       "A. 195公尺",
+       "B. 210公尺",
+       "C. 225公尺",
+       "D. 255公尺"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題（對照課本）",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "6efdb68f-8431-4825-a88e-6c661eaca18a",
+      "syllabus": {
+       "code": "地Ab-Ⅳ-1",
+       "text": "地形與海岸的分類。",
+       "focus": "等高線判讀：由封閉等高線的數值判斷山頂或窪地"
+      },
+      "group_size": 2,
+      "explanation": "題材指出休息處位於210公尺線與240公尺線之間，且不在等高線上，所以海拔應高於210公尺、低於240公尺。四個選項中只有225公尺符合。",
+      "group_index": 1,
+      "group_label": "資料判讀題組",
+      "group_order": 2,
+      "group_context": "某校地理社進行兩處戶外踏查，將地圖資訊整理成文字紀錄：\n地點｜等高線與位置紀錄\n甲地｜位於一組封閉等高線的最內圈；這組等高線由外向內依序為100、150、200、250公尺\n乙地｜位於同一組封閉等高線的200公尺線與250公尺線之間\n丙地｜位於同一組封閉等高線的150公尺線與200公尺線之間\n丁地｜位於同一組封閉等高線的100公尺線與150公尺線之間\n另一處步道｜依序穿越海拔180公尺、210公尺、240公尺的等高線；休息處位於210公尺線與240公尺線之間，且不在等高線上。（改寫）",
+      "section_order": 2,
+      "section_title": "二、題組題"
+     }
+    },
+    {
+     "title": "[單選題] 登山社若只比較甲、乙、丙三處山腳直達山頂…",
+     "subject": "社會",
+     "grade": "國一",
+     "topic": "等高線判讀",
+     "question_count": 6,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "登山社若只比較甲、乙、丙三處山腳直達山頂的坡度，從哪一處出發最省力？",
+     "options_data": [
+      "A. 甲",
+      "B. 丙",
+      "C. 乙",
+      "D. 三處一樣"
+     ],
+     "answer_text": "C",
+     "answers_data": null,
+     "explanation_text": "甲、乙、丙都從海拔200公尺走到600公尺，爬升高度相同；乙路線的等高線沿線間距最大，地圖距離也最長，表示坡度最緩。",
+     "points": 2,
+     "is_valid": true,
+     "batch_order": 5,
+     "content": {
+      "stem": "登山社若只比較甲、乙、丙三處山腳直達山頂的坡度，從哪一處出發最省力？",
+      "type": "single",
+      "answer": "C",
+      "options": [
+       "A. 甲",
+       "B. 丙",
+       "C. 乙",
+       "D. 三處一樣"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題（對照課本）",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "40d0ef75-629f-4ab3-aa1e-3a8e15fc9283",
+      "syllabus": {
+       "code": "地Ab-Ⅳ-1",
+       "text": "地形與海岸的分類。",
+       "focus": "等高線判讀：比較幾條路線選最省力的登山路線"
+      },
+      "_balanced": true,
+      "group_size": 2,
+      "explanation": "甲、乙、丙都從海拔200公尺走到600公尺，爬升高度相同；乙路線的等高線沿線間距最大，地圖距離也最長，表示坡度最緩。",
+      "group_index": 2,
+      "group_label": "資料判讀題組",
+      "group_order": 1,
+      "group_context": "某校登山社規畫從山腳直線走向同一座山的山頂，將地圖資料整理如下。山頂海拔為600公尺，甲、乙、丙三處山腳都位於海拔200公尺的等高線上；各路線沿途依序穿越300、400、500公尺等高線。路線｜從山腳直達山頂的地圖距離｜相鄰等高線沿路線的間距；甲｜2公分｜約0.5公分；乙｜4公分｜約1公分；丙｜3公分｜約0.75公分。三條路線均可通行，且地圖比例尺相同。（改寫）",
+      "section_order": 2,
+      "section_title": "二、題組題"
+     }
+    },
+    {
+     "title": "[單選題] 登山社另記錄一條沿山谷流經的溪流：溪流穿…",
+     "subject": "社會",
+     "grade": "國一",
+     "topic": "等高線判讀",
+     "question_count": 6,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "登山社另記錄一條沿山谷流經的溪流：溪流穿過300、400、500公尺等高線時，各條等高線在溪流處都彎成V字形，尖端朝北。若要判斷溪水流向，應選擇哪個方位？",
+     "options_data": [
+      "A. 東方",
+      "B. 南方",
+      "C. 西方",
+      "D. 北方"
+     ],
+     "answer_text": "B",
+     "answers_data": null,
+     "explanation_text": "等高線通過河谷時，V字形尖端指向地勢較高的上游。題目指出尖端朝北，因此北方是上游；溪水由高處往低處流，流向南方，故選B。A、C是東西方向，均與等高線指出的南北向高低變化不符；D是北方，誤將上游方向當成水流方向。",
+     "points": 2,
+     "is_valid": true,
+     "batch_order": 6,
+     "content": {
+      "stem": "登山社另記錄一條沿山谷流經的溪流：溪流穿過300、400、500公尺等高線時，各條等高線在溪流處都彎成V字形，尖端朝北。若要判斷溪水流向，應選擇哪個方位？",
+      "type": "單選題",
+      "answer": "B",
+      "options": [
+       "A. 東方",
+       "B. 南方",
+       "C. 西方",
+       "D. 北方"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題（對照課本）",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "40d0ef75-629f-4ab3-aa1e-3a8e15fc9283",
+      "syllabus": {
+       "code": "地Ab-Ⅳ-1",
+       "text": "地形與海岸的分類。",
+       "focus": "等高線判讀：比較幾條路線選最省力的登山路線"
+      },
+      "_balanced": true,
+      "group_size": 2,
+      "explanation": "等高線通過河谷時，V字形尖端指向地勢較高的上游。題目指出尖端朝北，因此北方是上游；溪水由高處往低處流，流向南方，故選B。A、C是東西方向，均與等高線指出的南北向高低變化不符；D是北方，誤將上游方向當成水流方向。",
+      "group_index": 2,
+      "group_label": "資料判讀題組",
+      "group_order": 2,
+      "group_context": "某校登山社規畫從山腳直線走向同一座山的山頂，將地圖資料整理如下。山頂海拔為600公尺，甲、乙、丙三處山腳都位於海拔200公尺的等高線上；各路線沿途依序穿越300、400、500公尺等高線。路線｜從山腳直達山頂的地圖距離｜相鄰等高線沿路線的間距；甲｜2公分｜約0.5公分；乙｜4公分｜約1公分；丙｜3公分｜約0.75公分。三條路線均可通行，且地圖比例尺相同。（改寫）",
+      "section_order": 2,
+      "section_title": "二、題組題"
+     }
+    }
+   ]
+  }
+ }
+}

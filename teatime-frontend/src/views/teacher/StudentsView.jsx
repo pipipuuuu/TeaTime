@@ -967,7 +967,7 @@ function ProgressCard({ s, studentId }) {
                             {practice.data.topics.length === 0 && <li className="text-[#B3B0A6]">目前沒有需要加強的觀念</li>}
                         </ul>
                     )}
-                    {practice.data && <WeakPractice key={studentId} practice={practice} />}
+                    {practice.data && <WeakPractice key={studentId} practice={practice} studentId={studentId} />}
                     </div>
                 </div>
                 </>

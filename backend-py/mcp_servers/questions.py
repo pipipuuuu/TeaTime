@@ -36,7 +36,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from models import AttemptEntity, ExamEntity, FigureCacheEntity, StudentEntity
 from schemas import ExamGenerateReq, ExamSectionEntry, FigureRef, PageImage
 from services.figure_service import FigureService, letters
-from services import syllabus_service as syl
+from services import demo_practice, syllabus_service as syl
 from services.exam_service import MAX_QUESTIONS, ExamService
 from services.prompt_service import CONTEXT_LIMIT, GROUP_MARK, ITEM_MARK
 from services.range_service import select_range
@@ -590,7 +590,7 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
                         bloom_target: Optional[str] = None, use_examples: bool = True,
                         ai_first: Optional[str] = None, figures: Optional[List[FigureRef]] = None,
                         syllabus_plan: Optional[List[dict]] = None, focus_concept: Optional[str] = None,
-                        job_id: Optional[str] = None) -> dict:
+                        job_id: Optional[str] = None, student_id: Optional[str] = None) -> dict:
     """依試卷結構（sections：每個大題的題型、題數或題組）出一整份考卷，存進題庫。
     教材來源三選一：unit_ids（課本單元，從 library 的 list_curriculum 拿，可以選好幾課）、
     document_context（老師上傳或貼上的教材文字，可再用 material_range 指定範圍）、都不給（只依科目和主題出題）。
@@ -604,7 +604,8 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
     syllabus_plan：plan_exam 對好的課綱考點（不給就出題前自己對）；每題會記下考哪一條（content.syllabus）。
     focus_concept：針對弱點出題，每一題都只考這個觀念（例如 recommend_practice 的 missing_topics「氣候圖判讀」），
     題目的主題記成這個觀念，recommend_practice 之後就找得到；這時不用出版社範例題（範例會把題目帶到單元的其他觀念）。
-    job_id：畫面自己產生的編號（8～64 個英數字或 -）。出題常要好幾分鐘，連線中途斷掉的話，用 get_exam_job 查進度、拿結果。"""
+    job_id：畫面自己產生的編號（8～64 個英數字或 -）。出題常要好幾分鐘，連線中途斷掉的話，用 get_exam_job 查進度、拿結果。
+    student_id：針對弱點出題時是哪位學生的練習（學生分析頁會帶）。"""
     with guard.check(ctx) as actor:
         total = sum(sum(s.groupSizes or []) if s.kind == "group" else max(0, s.count) for s in sections)
         if total <= 0:
@@ -617,6 +618,9 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
             raise fail(INVALID_PARAMS, "這個 job_id 已經用過了，請換一個")
         units, examples, bank, passages, context_text = [], [], [], [], document_context or ""
         focus = (focus_concept or "").strip()[:30] or None
+        prepared = demo_practice.match(student_id, focus, sections)
+        if prepared:   # 期末 demo：王大同的那組設定用事先出好、驗過的題目（services/demo_practice.py）
+            return await _demo_replay(prepared, ctx, actor.id, focus, total, job_id)
         if unit_ids:
             await ctx.report_progress(0, total, "讀取課本內容…")
             units, context_text, examples, bank, passages = await anyio.to_thread.run_sync(
@@ -676,6 +680,32 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
         if "done" not in outcome:
             raise fail(CANCELLED, "已取消出題")
     return _exam_result(outcome, total, examples, units, context_text)
+
+
+async def _demo_replay(item: dict, ctx: Context, teacher: str, focus: str, total: int, job_id: Optional[str]) -> dict:
+    """demo 那組設定：照常回報出題進度（約 2.5 秒），再把事先出好的題目存進題庫，回傳和 generate_exam 一樣的結果"""
+    _job_set(job_id, owner=teacher, status="running", current=0, total=total, message="準備出題…")
+    await ctx.report_progress(0, total, "讀取課本內容…")
+    for i in range(1, total + 1):
+        await anyio.sleep(demo_practice.SECONDS_PER_CONCEPT / total)
+        msg = f"出題中（第 {i}／{total} 題）"
+        _job_set(job_id, current=i, total=total, message=msg)
+        try:
+            await ctx.report_progress(i, total, msg)
+        except Exception:
+            pass
+
+    def save():
+        with db_session() as db:
+            return demo_practice.save(db, teacher, focus, item)
+    ids = await anyio.to_thread.run_sync(save)
+    out = demo_practice.result(item, ids, total)
+    verification = out["verification"]
+    out.update(meta("questions", model="、".join(verification.get("made_by") or []) or None,
+                    scope_chars=(item.get("result") or {}).get("scope_chars", 0), retrieval="curriculum", style_examples=0,
+                    checked_by="program+ai" if verification.get("checked") else "program"))
+    _job_set(job_id, status="done", result=out)
+    return out
 
 
 def _exam_result(outcome: dict, total: int, examples: list, units: list, context_text: str) -> dict:

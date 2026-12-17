@@ -21,12 +21,22 @@ import { defaultSections, rowCount, sectionSubject, toSections } from '../../exa
 
 const MAX_PER_CONCEPT = 30;   // 後端單次最多 30 題
 
+// 期末 demo：學生預設勾哪些觀念、題型出幾題（key 是學生 ID）。
+// 王大同（s03）：氣候圖判讀＋等高線判讀，社會單選 2 題、題組 2 組×2 題。
+// 後端 services/demo_practice.py 認得這組設定（學生、觀念、題型都一樣才算），改這裡要一起改那邊。
+const PRESETS = {
+    s03: { topics: ['氣候圖判讀', '等高線判讀'],
+           rows: { soc_single: { count: 2 }, soc_group: { unit: 2, sizes: [2, 2] }, soc_short: { count: 0 } } },
+};
+
 // 針對弱點出題的預設題型：這科的大題都先設 0，第一個單題的選擇題設 3 題；題組記下原本每組幾題（加組時用）
-const weakDefaults = (subject) => {
+// 這位學生有 PRESETS 就照它設
+const weakDefaults = (subject, preset) => {
     const rows = defaultSections(subject).map(r => ({ ...r, unit: r.sizes[0] || 3, count: 0, sizes: [] }));
     const first = rows.find(r => r.mode !== 'group' && r.type === 'single') || rows.find(r => r.mode !== 'group');
     if (first) first.count = 3;
-    return rows;
+    const set = preset?.rows || {};
+    return rows.some(r => set[r.key]) ? rows.map(r => ({ ...r, ...(set[r.key] || {}) })) : rows;
 };
 
 // 小的加減按鈕
@@ -48,14 +58,18 @@ const CHECK = {   // 題目的 AI 驗算結果（content.ai_check.status）
     na: ['不用驗算', 'text-[#B3B0A6]'],
 };
 
-export default function WeakPractice({ practice }) {
+export default function WeakPractice({ practice, studentId }) {
     const info = practice.data?.topic_info || [];
     const missing = new Set(practice.data?.missing_topics || []);
-    // 預設勾題庫還沒有題目的觀念
-    const [picked, setPicked] = useState(() => new Set(info.filter(x => missing.has(x.topic)).map(x => x.topic)));
+    const preset = PRESETS[studentId];
+    // 預設勾題庫還沒有題目的觀念（這位學生有 PRESETS 就勾它列的）
+    const [picked, setPicked] = useState(() => {
+        const want = preset ? info.filter(x => preset.topics.includes(x.topic)) : [];
+        return new Set((want.length ? want : info.filter(x => missing.has(x.topic))).map(x => x.topic));
+    });
     // 題型設定：科目 → 這科的大題（每個觀念都照這個出）
     const [cfg, setCfg] = useState(() => Object.fromEntries(
-        [...new Set(info.map(x => sectionSubject(x.subject)))].map(subj => [subj, weakDefaults(subj)])));
+        [...new Set(info.map(x => sectionSubject(x.subject)))].map(subj => [subj, weakDefaults(subj, preset)])));
     const [busy, setBusy] = useState(false);
     const [progress, setProgress] = useState(null);   // { topic, k, n, current, total, message }
     const [results, setResults] = useState([]);       // 每個觀念出題的結果
@@ -109,6 +123,7 @@ export default function WeakPractice({ practice }) {
                     // 對到課本單元：用那一課的課本內容出題（科目、年級跟著單元）；對不到就只給科目和觀念
                     ...(x.unit_ids?.length ? { unit_ids: x.unit_ids, use_examples: false } : { subject: x.subject }),
                     grade: x.grade || undefined, topic: x.topic, focus_concept: x.topic, ai_first: getAiFirst(),
+                    student_id: studentId,
                 }, {
                     signal,
                     onProgress: ({ progress: current, total, message }) =>

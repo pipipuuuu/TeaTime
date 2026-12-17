@@ -5,7 +5,8 @@
 #          整個重建成「像真的用了一個月」的樣子：每週課表、上過的課＋課堂回報、課後作業（有交卷、有錯題對話、
 #          也有還沒寫的可以現場示範）、學生記下的「下堂課要問的」、段考成績、學費、家長訊息。
 #   - 時間一律以「重設的那一刻」為準，所以任何一天重設，課表和訊息都會對齊當天。
-#   - 只動王老師（t01）和 s01–s05 的資料；Google 登入的老師、題庫、教材庫都不會動。
+#   - 只動王老師（t01）和 s01–s05 的資料；Google 登入的老師、題庫、教材庫都不會動
+#     （只有王大同「針對弱點出題」demo 存進題庫的那幾題會刪掉，見 services/demo_practice.py）。
 #   - 誰會呼叫：
 #       routers/demo.py：訪客王老師登入時（距上次重設超過 10 分鐘才重設），和「個人檔案」的「重設示範資料」按鈕
 #       scripts/seed_demo_story.py：在終端機手動重設（本機或線上資料庫）
@@ -18,6 +19,7 @@ from models import (AssignmentEntity, AttemptEntity, AuditLogEntity, ClassEntity
                     EnrollmentEntity, ExamScoreEntity, MaterialEntity, MessageEntity, PaymentEntity, StudentEntity,
                     StudentQuestionEntity, SubmissionEntity)
 from mcp_servers import seed
+from services import demo_practice
 
 TAIPEI = timezone(timedelta(hours=8))
 T = "t01"
@@ -517,6 +519,8 @@ def reset(db, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     today = now.astimezone(TAIPEI).replace(hour=0, minute=0, second=0, microsecond=0)
     wipe(db)
+    # 學生分析頁「針對弱點出題」demo 存進題庫的那幾題也刪掉，題庫回到按「出題」之前（services/demo_practice.py）
+    practice = demo_practice.clear(db, T)
     db.flush()
     classes = build_classes(now, today)
     mat = live_material(db)
@@ -556,7 +560,8 @@ def reset(db, now: datetime | None = None) -> dict:
         p.reminded_at = utc(today - timedelta(days=reminded, hours=-10)) if reminded else None
         db.add(p)
     summary = {"classes": len(classes), "held": len(sessions), "live_material": LIVE_FILE if mat is not None else None, "assignments": len(assignments), "submissions": len(subs),
-               "questions": len(questions), "parent_messages": len(parent_msgs), "exam_scores": len(exams)}
+               "questions": len(questions), "parent_messages": len(parent_msgs), "exam_scores": len(exams),
+               "practice_removed": practice}
     db.add(AuditLogEntity(at=utc(now), server="demo", tool="reset_demo_story", actor_role="teacher", actor_id=T, ok=True,
                           detail=str(summary)))
     db.commit()
