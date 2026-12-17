@@ -128,7 +128,12 @@ function Conversation({ studentId, autoDraft }) {
 
     const draft = async (period) => {
         setDrafting(true); setError(null);
-        try { setText((await callTool('notify', 'draft_parent_report', { student_id: studentId, period })).text); }
+        try {
+            // AI（先用 Gemini）讀成績、上課表現、錯題寫成給家長的訊息；AI 不能用時後端退回範本，note 寫原因
+            const r = await callTool('notify', 'draft_parent_report', { student_id: studentId, period });
+            setText(r.text);
+            if (r.note) setError({ message: r.note });
+        }
         catch (e) { setError(e); }
         finally { setDrafting(false); }
     };

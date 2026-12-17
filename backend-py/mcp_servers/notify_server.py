@@ -147,22 +147,53 @@ def mark_parent_messages_read(student_id: str, ctx: Context) -> dict:
 # 【第 9 週 P33 資料最小化】草擬報告（不會送出）。數字和 records 用同一份計算（performance.py）
 @guard.tool(mcp, roles=TEACHER)
 def draft_parent_report(student_id: str, ctx: Context, period: Literal["week", "month"] = "week") -> dict:
-    """草擬給家長的成效報告（還不會送出）。數字和 records 的 get_student_performance 一樣，
-    只算你教的科目、只帶這位學生自己的資料。numbers 欄位放報告用到的數字，方便核對。"""
+    """草擬給家長的成效報告（還不會送出）。AI（先用 Gemini）讀這位學生自己的作業分數、學校段考、上課表現、
+    錯題，寫成老師口吻、溫和具體的 LINE 訊息；AI 不能用時退回程式的範本。數字和 records 的
+    get_student_performance 一樣，只算你教的科目、只帶這位學生自己的資料。numbers 欄位放報告用到的數字，方便核對。"""
+    from services.ai_service import AIService
+    from .records_server import _student_brief
     with guard.check(ctx) as actor, db_session() as db:
         subjects = visible_subjects(db, actor, student_id)
         s = _student(db, student_id)
         p = summarize(attempts_of(db, student_id, subjects))
-        weak = "、".join(w["topic"] for w in p["weakTopics"][:2])
-        parent = s.parent_name or "家長"
-        text = (f"{parent}您好，這是{s.name}{'本週' if period == 'week' else '本月'}的學習狀況：\n"
+        brief, sources = _student_brief(db, actor.id, student_id, subjects)
+        name, parent, linked = s.name, s.parent_name or "家長", bool(s.parent_line_linked)
+    when = "本週" if period == "week" else "本月"
+    weak = "、".join(w["topic"] for w in p["weakTopics"][:2])
+    # 範本（AI 不能用時用這個；也是以前的版本）
+    template = (f"{parent}您好，這是{name}{when}的學習狀況：\n"
                 f"・平均分數 {p['average'] if p['average'] is not None else '—'} 分，{TREND_TEXT[p['trend']]}。\n"
                 + (f"・接下來會加強：{weak}。\n" if weak else "")
                 + "・在家可以請孩子打開星星助教 APP 複習錯題。\n有任何問題歡迎回覆，謝謝！")
-        return {"student_id": student_id, "to": parent, "lineLinked": bool(s.parent_line_linked), "text": text,
-                "numbers": {"average": p["average"], "trend": p["trend"], "weakTopics": p["weakTopics"][:2],
-                            "subjects": subjects},
-                **meta("notify", data_minimized=True, confidence=p["confidence"])}
+    today = to_taipei(utcnow())
+    ai = AIService()
+    text = ai._complete(PARENT_REPORT_SYSTEM.format(parent=parent, name=name, when=when,
+                                                     days=7 if period == "week" else 30),
+                        f"今天是 {today:%Y-%m-%d}。下面是{name}的學習資料（只給你看，不要整段照抄給家長）：\n{brief}"
+                        f"\n\n請寫{when}要傳給{parent}的 LINE 訊息。",
+                        None, max_tokens=2048, temperature=0.5, timeout=60, prefer="gemini")
+    text = (text or "").replace("**", "").replace("##", "").strip()
+    note = None
+    if not text.startswith(parent[:1]):   # AI 沒回、或寫成別的格式：用範本，並告訴老師為什麼
+        note = f"AI 這次沒有寫好（{ai.last_error or '格式不對'}），先用範本，可以自己改或等一下再按一次"
+        text = template
+    return {"student_id": student_id, "to": parent, "lineLinked": linked, "text": text,
+            "writtenBy": ai.last_provider if not note else "template", "note": note,
+            "numbers": {"average": p["average"], "trend": p["trend"], "weakTopics": p["weakTopics"][:2],
+                        "subjects": subjects, "sources": sources},
+            **meta("notify", data_minimized=True, confidence=p["confidence"])}
+
+
+# 家長報告的寫法：和老師看的「AI 成效分析」用同一份資料，但對家長要溫和、不分析原因、不念錯題
+PARENT_REPORT_SYSTEM = """你是國中家教老師，要用 LINE 傳{when}的學習近況給學生的家長（{parent}）。用老師自己的口吻，溫暖、具體、真誠，像平常傳訊息那樣。
+寫法：
+1. 開頭「{parent}您好，」，第一段先說{name}最近 {days} 天裡做得好、進步的地方，要具體到哪一課或哪一次（例如段考進步幾分、哪一課上課很投入、哪個單元已經很穩）。
+2. 接著委婉說接下來的方向，用「接下來會帶他／她多練習…」「下堂課會陪他／她把…再弄熟一點」這種說法。
+   不要用「卡住」「錯誤」「弱點」「問題」「不懂」「分心」「退步」這類字眼，不要分析原因，不要列出錯了幾次或哪一題答錯。
+3. 給家長一件在家做得到的小事（例如請孩子打開星星助教把作業再看一次、問問孩子今天學了什麼），不要要求家長教課業。
+4. 結尾「有任何問題歡迎回覆，謝謝！」
+規則：最多提兩個數字，而且只提好消息（例如段考分數進步）。孩子問老師的問題、和星星助教的對話是孩子的隱私，不要引用或轉述。
+只寫這位學生，不提其他學生或排名。資料裡沒有的事不要編。全文 120～200 字，繁體中文，分 2～3 段，不要 Markdown、不要條列符號、不要表情符號。只輸出訊息本身。"""
 
 
 @guard.tool(mcp, roles=TEACHER)

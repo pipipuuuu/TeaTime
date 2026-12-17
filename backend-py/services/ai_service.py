@@ -454,7 +454,12 @@ class AIService:
             if not candidates:
                 logger.error("Gemini 無 candidates")
                 return None
-            return candidates[0]["content"]["parts"][0]["text"]
+            # 長一點的回覆 Gemini 會拆成好幾段 parts，只拿第一段會被切掉（家長報告實測過）；思考過程（thought）不要
+            parts = candidates[0].get("content", {}).get("parts") or []
+            text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+            if candidates[0].get("finishReason") not in (None, "STOP"):
+                logger.warning("Gemini 沒有正常結束：%s（%d 字）", candidates[0].get("finishReason"), len(text))
+            return text or None
         except (AIQuotaError, _BadGeminiKey):
             raise
         except Exception as e:
