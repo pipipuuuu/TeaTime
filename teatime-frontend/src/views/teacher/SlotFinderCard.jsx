@@ -319,29 +319,29 @@ export default function SlotFinderCard({ data, summary, onDone, done }) {
                 <div className="text-[#8299A8] mb-0.5">讀到的行程（{data.checked}）：</div>
                 {shown.map(d => (
                     <div key={d.date} className="flex gap-2 leading-relaxed">
-                        <span className="flex-shrink-0 w-[84px] whitespace-nowrap font-medium">{d.label}</span>
-                        <span className="flex-1">
+                        <span className="flex-shrink-0 w-[76px] whitespace-nowrap font-medium">{d.label}</span>
+                        {/* 一個行程一行（窄螢幕時字自己換行，不會擠成兩欄） */}
+                        <div className="flex-1 min-w-0">
                             {d.busy.length ? [...d.busy.map(b => ({ ...b, kind: 'busy' })), ...d.travel.map(x => ({ ...x, kind: 'travel' }))]
-                                .sort((a, b) => a.from - b.from || (a.kind === 'travel' ? -1 : 1)).map((b, i) => b.kind === 'travel' ? (
-                                <span key={i} className="inline-flex items-center gap-1 mr-3" style={{ color: WARM_INK }}>
-                                    <span className="w-2 h-2 rounded-sm flex-shrink-0" style={{ backgroundColor: '#DDBBA2' }} />
-                                    {hm(b.from)}–{hm(b.to)} 交通 {b.minutes} 分<span className="opacity-80">（{b.text}）</span>
-                                </span>
-                            ) : (
-                                <span key={i} className="inline-flex items-center gap-1 mr-3">
-                                    <span className="w-2 h-2 rounded-sm flex-shrink-0" style={{ backgroundColor: b.source === 'class' ? CORAL : GRAY_EDGE }} />
-                                    {b.to - b.from >= 24 * 60 ? '整天' : `${hm(b.from)}–${hm(b.to)}`} {b.label}
-                                    <span className="text-[#8C8892]">{b.source === 'class' ? '（TeaTime）' : '（Google）'}{b.place ? ` ${b.place.length > 18 ? `${b.place.slice(0, 18)}…` : b.place}` : ''}</span>
-                                </span>
+                                .sort((a, b) => a.from - b.from || (a.kind === 'travel' ? -1 : 1)).map((b, i) => (
+                                <div key={i} className="flex items-start gap-1.5" style={b.kind === 'travel' ? { color: WARM_INK } : undefined}>
+                                    <span className="w-2 h-2 rounded-sm flex-shrink-0 mt-[5px]"
+                                          style={{ backgroundColor: b.kind === 'travel' ? '#DDBBA2' : b.source === 'class' ? CORAL : GRAY_EDGE }} />
+                                    {b.kind === 'travel'
+                                        ? <span>{hm(b.from)}–{hm(b.to)} 交通 {b.minutes} 分<span className="opacity-80">（{b.text}）</span></span>
+                                        : <span>{b.to - b.from >= 24 * 60 ? '整天' : `${hm(b.from)}–${hm(b.to)}`} {b.label}
+                                            <span className="text-[#8C8892]">{b.source === 'class' ? '（TeaTime）' : '（Google）'}{b.place ? ` ${b.place.length > 18 ? `${b.place.slice(0, 18)}…` : b.place}` : ''}</span></span>}
+                                </div>
                             )) : <span className="text-[#B3B0A6]">沒有行程</span>}
-                        </span>
+                        </div>
                     </div>
                 ))}
             </div>
 
             {/* 時段圖：每一欄一天，上到下是時間 */}
             <div className="overflow-x-auto overflow-y-hidden">
-                <div className="grid min-w-[560px] pt-1 pb-2" style={{ gridTemplateColumns: `40px repeat(${shown.length}, minmax(64px, 1fr))` }}>
+                {/* 最小寬度照天數算（每天至少 80px）：只看兩天時窄螢幕也不用左右捲；一週七天才會捲 */}
+                <div className="grid pt-1 pb-2" style={{ gridTemplateColumns: `40px repeat(${shown.length}, minmax(72px, 1fr))`, minWidth: 40 + shown.length * 80 }}>
                     <div />
                     {shown.map(d => (
                         <div key={d.date} className={`text-center text-[11.5px] pb-1 ${sel?.weekday === d.weekday ? 'font-bold' : ''}`} style={sel?.weekday === d.weekday ? { color: SLATE_INK } : undefined}>{d.label}</div>
