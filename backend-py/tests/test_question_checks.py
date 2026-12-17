@@ -7,6 +7,11 @@
 # ======================================================================
 import os as _os
 _os.environ["ATP_API_KEY"] = ""   # 測試不可以花老師的錢：清空付費 AI 金鑰（.env 不會蓋掉已經設定的值）
+# 免費的也不可以花：程式預設連線上共用的 Cloudflare Worker（和正式站同一份額度），測試一律連不出去。
+# 以前智能出題的測試會真的叫 Worker 對課綱考點，額度用完那天測試還會因此失敗
+_os.environ["WORKER_URL"] = "http://127.0.0.1:9"
+_os.environ["GEMINI_API_KEY"] = ""
+_os.environ["GEMINI_API_KEYS"] = ""
 import unittest
 from fractions import Fraction
 
@@ -1358,6 +1363,149 @@ class LeakChecksEveryType(unittest.TestCase):
         out = svc._verify(ExamGenerateReq(subject="社會", grade="國一"), "single", [raw])
         self.assertIn("海拔", out[0])
         self.assertEqual(sent, [])
+
+
+class SocialStudiesBank(unittest.TestCase):
+    """案例來自線上題庫已存的社會題（2026-12-18 用現在的程式規則重跑一次，沒叫 AI）"""
+
+    def test_numbers_with_units_keep_their_order(self):
+        """「12浬、24浬、100浬、200浬」這種數字選項照大小排是慣例，答案平均分配時不可以打亂"""
+        from services.answer_balance import can_shuffle
+        for opts in (["A. 12浬", "B. 24浬", "C. 100浬", "D. 200浬"],
+                     ["A. 西元1624年", "B. 西元1642年", "C. 西元1652年", "D. 西元1661年"],
+                     ["A. 約150公尺", "B. 250公尺", "C. 400公尺", "D. 650公尺"],
+                     ["A. 1,968毫米", "B. 2,500毫米", "C. 3,000毫米", "D. 4,800毫米"]):
+            self.assertFalse(can_shuffle(opts), opts)
+
+    # 12/18 線上歷史卷：題組寫「1723 年中部、北部、澎湖都設了新官署」，答案「彰化縣、淡水廳、澎湖廳」，
+    # 課本寫澎湖廳是 1727 年設的；驗算的 AI 只看得到題材，照題材解出同一個答案就判通過
+    _BOOK = ("清帝國將臺灣納入版圖後，設置臺灣府，府下設諸羅、臺灣、鳳山三縣。" * 20
+             + "雍正元年(1723年) 設置彰化縣、淡水廳。雍正5年(1727年) 設置澎湖廳。"
+             + "沈葆楨奏請清廷廢除渡臺禁令，鼓勵漢人來臺拓墾。" * 20
+             + "人性尊嚴是人權的核心，兒童有表達意見的權利。" * 20)
+    _GROUP = "1721年｜臺灣南部發生大規模民變。1723年｜中部平原、北部沿海與澎湖群島，分別有新的地方官署。"
+    _Q = json.dumps({"stem": "根據表中的時間與地點判斷，1723年清廷在臺灣增設的行政區，應為下列何者？", "answer": "A",
+                     "options": ["A. 彰化縣、淡水廳、澎湖廳", "B. 嘉義縣、噶瑪蘭廳、臺東直隸州",
+                                 "C. 臺北府、恆春縣、卑南廳", "D. 臺灣縣、鳳山縣、諸羅縣"]}, ensure_ascii=False)
+
+    def test_textbook_refs_pick_the_matching_passage(self):
+        svc = ExamService()
+        req = ExamGenerateReq(subject="社會", grade="國一", documentContext=self._BOOK)
+        items = [(0, "1723年清廷在臺灣增設的行政區，應為下列何者？", ["A. 彰化縣、淡水廳、澎湖廳"], "A")]
+        refs = svc._textbook_refs(req, items, self._GROUP)
+        self.assertIn("1727年) 設置澎湖廳", refs)
+        self.assertLessEqual(len(refs), ExamService.TEXTBOOK_REF_LIMIT + 20)
+        self.assertNotIn("人性尊嚴", refs)   # 不相關的段落不附
+        # 濃縮過的教材少了那一句：用出題前留下的完整教材挑
+        svc._ref_doc = self._BOOK
+        short = req.model_copy(update={"documentContext": self._BOOK.replace("雍正5年(1727年) 設置澎湖廳。", "")})
+        self.assertIn("1727年) 設置澎湖廳", svc._textbook_refs(short, items, self._GROUP))
+        # 別的科目、沒有教材：不附
+        self.assertEqual(ExamService()._textbook_refs(req.model_copy(update={"subject": "數學"}), items, ""), "")
+        self.assertEqual(ExamService()._textbook_refs(ExamGenerateReq(subject="社會", grade="國一"), items, ""), "")
+
+    def test_social_checker_sees_textbook_and_flags_wrong_fact(self):
+        svc = ExamService()
+        asked = {}
+        def fake_checker(system, user, props, required, n):
+            asked.update(system=system, user=user)
+            svc._checked_by = "claude-haiku-5-5（付費）"
+            return [{"work": "", "answer": "A", "issue": "課本寫澎湖廳是1727年設置，不是1723年", "also_correct": ""}]
+        svc._ask_checker = fake_checker
+        req = ExamGenerateReq(subject="社會", grade="國一", documentContext=self._BOOK)
+        out = svc._verify(req, "single", [self._Q], self._GROUP)
+        self.assertIn("課本相關內容", asked["user"])
+        self.assertIn("1727年) 設置澎湖廳", asked["user"])
+        self.assertIn("和課本一致", asked["system"])
+        self.assertIn("1727", out[0])   # 答案對得上題材也要擋：事實和課本不合
+        self.assertEqual(svc._vlog[self._Q]["how"], "獨立解題（對照課本）")
+        # 自然、數學不附課本（自然有自己的科學內容規則）
+        svc2 = ExamService()
+        def fake2(system, user, *a):
+            svc2._checked_by = "cloudflare"
+            return fake_checker(system, user, *a)
+        svc2._ask_checker = fake2
+        svc2._verify(ExamGenerateReq(subject="數學", grade="國一", documentContext=self._BOOK), "single", [self._Q], None)
+        self.assertNotIn("課本相關內容", asked["user"])
+
+    def test_everyday_words_do_not_stop_balancing(self):
+        """「海拔 1000 公尺以上」「單位相同皆是使用…」不是在指別的選項，答案位置照樣要打散；真的「以上皆是」才不動"""
+        from services.answer_balance import can_shuffle
+        self.assertTrue(can_shuffle(["A. 海拔 1000 公尺以上的高山", "B. 沿海的沙岸", "C. 河口的沖積平原", "D. 盆地底部"]))
+        self.assertTrue(can_shuffle(["A. 鋒面雨的雨時較短", "B. 水氣凝結成固體落下包含雪與冰雹",
+                                     "C. 地形雨是冷暖氣團勢力相當造成", "D. 降水的單位與氣溫相同皆是使用攝氏度數"]))
+        self.assertFalse(can_shuffle(["A. 沙岸", "B. 岩岸", "C. 珊瑚礁海岸", "D. 以上皆是"]))
+        self.assertFalse(can_shuffle(["A. 甲", "B. 乙", "C. 丙", "D. 甲乙都對"]))
+
+    def test_explanation_that_only_mentions_other_options_is_a_warning(self):
+        """社會的解析常順帶講到其他選項（歷史敘事、分類列舉、方向）：只提醒，不可以當錯誤——
+        generate_questions 會把有錯誤的題目從題庫刪掉，以前好的社會題因此被丟掉（白花出題額度）"""
+        cases = [
+            ("十七世紀時，某個外來政權在臺灣北部建立據點並傳播天主教，後來被另一支歐洲勢力驅離。該政權為何？",
+             ["A.西班牙", "B.荷蘭", "C.葡萄牙", "D.英國"], "A",
+             "西元1626年起，西班牙人為與荷蘭人競爭東亞貿易，進占臺灣北部，最後於1642年被荷蘭人驅離。"),
+            ("下列哪一類海岸通常具有海岸線曲折、海水較深的特點？", ["A. 沙岸", "B. 岩岸", "C. 岬灣海岸", "D. 斷層海岸"], "C",
+             "臺灣的海岸可以分為四類：沙岸、岩岸、岬灣海岸和斷層海岸。岬灣海岸海岸線曲折、海水較深。"),
+            ("等高線圖上的河流大致流向哪一個方位？", ["A. 東北", "B. 西南", "C. 正南", "D. 正西"], "A",
+             "河流由高處的乙地流向低處的甲地，河水流動的方向是由西南往東北。"),
+        ]
+        for stem, opts, ans, expl in cases:
+            r = check_question(stem, opts, ans, expl)
+            self.assertEqual(failed(r).get("解析沒有肯定未標示的選項"), "warning", stem)
+            self.assertTrue(r["valid"], (stem, failed(r)))
+
+    def test_balanced_answer_letters_in_explanation_follow_the_swap(self):
+        """12/18 線上歷史卷：答案從 B 換到 D 以後，解析還寫「D以建省為目的，不符合」（6 題錯 3 題）。
+        社會科的解析常直接寫字母（「B錯在…」「C、D都不是」），對調時也要跟著換"""
+        from services.answer_balance import AnswerBalancer
+        from services.prompt_service import is_social
+        self.assertTrue(all(is_social(s) for s in ("社會", "歷史", "地理", "公民")))
+        self.assertFalse(is_social("數學") or is_social("英文"))
+        b = AnswerBalancer()
+        b.loose_refs = True
+        b.counts.update({"A": 1, "B": 1, "C": 1})   # 最少用的是 D：答案 B 會換到 D
+        node = {"stem": "這種統治思維最符合下列何者？", "answer": "B",
+                "options": ["A. 為通商而治臺", "B. 為防臺而治臺", "C. 為開墾而治臺", "D. 為建省而治臺"],
+                "explanation": "清廷限制移民，符合「為防臺而治臺」。A以通商為目的，C以開墾為目的，D以建省為目的，均不符合。"}
+        b.balance_node(node)
+        self.assertEqual(node["answer"], "D")
+        self.assertEqual(node["options"][3], "D. 為防臺而治臺")
+        self.assertIn("B以建省為目的", node["explanation"])
+        self.assertNotIn("D以建省", node["explanation"])
+        # 國文卷（12/17 線上）：「正解為 A」這種寫法以前也不會跟著換
+        n2 = {"stem": "下列哪一項最能涵蓋文中雨勢的特色？", "answer": "A", "options": ["A. 甲", "B. 乙", "C. 丙", "D. 丁"],
+              "explanation": "正解為 A。A 將三項線索轉化為比喻，最為完整。B 誤將雨勢理解為持續時間長。"}
+        b2 = AnswerBalancer()
+        b2.loose_refs = True
+        b2.counts.update({"A": 1, "C": 1, "D": 1})   # 最少用的是 B：答案 A 換到 B
+        b2.balance_node(n2)
+        self.assertEqual(n2["answer"], "B")
+        self.assertTrue(n2["explanation"].startswith("正解為 B。B 將三項線索"), n2["explanation"])
+        self.assertIn("A 誤將雨勢", n2["explanation"])
+        # 題目裡的代號（A國、D地）不是選項，不換
+        from services.answer_balance import _swap_letters
+        self.assertEqual(_swap_letters("A國出口較多，故選D。", "A", "D", True), "A國出口較多，故選A。")
+
+    def test_syllabus_plan_sees_every_unit(self):
+        """12/18 線上：選「歷史第4課＋公民第1課」，對考點只看教材前 5000 字，公民全在後面 → 7 題全是歷史"""
+        from services import syllabus_service as syl
+        from services.ai_service import AIService
+        text = "清帝國設一府三縣，渡臺禁令限制移民。" * 300 + "人性尊嚴是人權的核心，兒童有表達意見的權利。" * 200
+        seen = {}
+        def fake(self, system, user, *a, **k):
+            seen["user"] = user
+            return None
+        from unittest import mock
+        with mock.patch.object(AIService, "_complete", fake):
+            syl.plan("社會", "國一", "歷史 第4課、公民 第1課", text, 7)
+        self.assertIn("清帝國", seen["user"])
+        self.assertIn("人性尊嚴", seen["user"])
+        self.assertLess(len(seen["user"]), 5000 + 12000)   # 還是有上限（取樣），不是整份送
+
+    def test_explanation_saying_another_option_is_also_right_is_an_error(self):
+        r = check_question("十七世紀在臺灣建立據點的歐洲國家是哪一個？", ["A. 荷蘭", "B. 西班牙", "C. 英國", "D. 法國"], "A",
+                           "荷蘭在臺灣南部建立據點，西班牙在北部建立據點也正確。")
+        self.assertEqual(failed(r).get("解析沒有肯定未標示的選項"), "error")
 
 
 if __name__ == "__main__":

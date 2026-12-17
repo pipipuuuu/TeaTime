@@ -10,6 +10,8 @@ from typing import Optional, Dict, Any, List
 
 from services.prompt_catalog import SUB_TYPES, GROUP_TYPES, READING_GROUPS, ZH_RULES
 from services.parts_service import lesson_names
+from services.zh_words import WORD_TYPES
+from services import zh_passages
 
 CONTEXT_LIMIT = 8000  # 給 AI 的教材上限（字）；exam_service 會先依「出題範圍」或濃縮縮到這以內
 
@@ -19,6 +21,13 @@ SCIENCE_WORDS = ("自然", "理化", "物理", "化學", "生物", "地科", "�
 
 def is_science(subject: Optional[str]) -> bool:
     return any(w in (subject or "") for w in SCIENCE_WORDS)
+
+
+SOCIAL_WORDS = ("社會", "歷史", "地理", "公民")
+
+
+def is_social(subject: Optional[str]) -> bool:
+    return any(w in (subject or "") for w in SOCIAL_WORDS)
 
 
 # 【System 2】自然科的題目科學內容要正確（線上實測 12/17 第2章養分的實驗題組，驗算都說通過，卻有兩個錯：
@@ -69,6 +78,24 @@ def figure_rule(figures: list) -> str:
 
 
 FIGURE_SCHEMA = {"type": "string"}
+
+# 國文單選題的考法：照出版社課次卷的單選題（字音、字形、詞義、成語、修辭、文意、手法、作者文體、課外短詩）。
+# 一批題目依序輪流，不要整批都問課文主旨（線上實測：〈夏夜〉單選題和題組各出一題「南瓜、小河還醒著→充滿生機」）
+ZH_SINGLE_WAYS = [
+    # 不給具體的例子：實測 12/17 Llama 把例子整組照抄當正確選項，答案還是錯的
+    "字音：題幹「下列各組「」中的字，何者讀音相同？」，每個選項是用「／」隔開的兩個詞語，每個詞語用「」框出一個字；"
+    "每組至少一個詞語來自課文或國字注音清單，另一個配字形或讀音相近的字；只有一個選項讀音相同（或不同），"
+    "解析逐組寫出兩個字的注音（用注音符號，不可以用漢語拼音）",
+    "字形：題幹「下列各組「」中的注音，寫成國字後何者相同？」，每個選項是用「／」隔開的兩個詞語，每個詞語用「」框出一個注音；"
+    "每組至少一個詞語來自課文或國字注音清單；只有一個選項寫成國字後相同（或不同），解析逐組寫出兩個國字",
+    "詞義：文句「」中的詞語經替換後何者意思不變，或「」中的詞語說明何者正確",
+    "成語：和課文主題或字詞相關的成語，何者運用正確（或最不恰當）",
+    "修辭：引課文的詩句或文句，問所用的修辭技巧說明何者正確（或錯誤）",
+    "文意：引課文的一段文句，問它描寫的景象、傳達的情感或用意",
+    "寫作手法：課文用到的手法（例如以聲襯靜、擬人、類疊），問哪一句課外詩文用了相同的手法",
+    "作者與文體：作者的生平、筆名、作品風格，或這種文體（新詩、古文、詞…）的特色",
+    "延伸閱讀：一首兩三行的課外短詩或一小段短文（確定是真實作品才寫作者和篇名，自己寫的標「自編」），問它描寫的對象、主旨或適合的題目",
+]
 
 
 class PromptService:
@@ -184,6 +211,42 @@ class PromptService:
     focus: str = ""      # 針對弱點出題：這次每一題都只考這個觀念（ExamService 出題前設定）
     chart: str = ""      # 針對弱點出題：這個觀念的題目附程式畫的圖（climate／contour，charts.py）；題組不附
     figures: list = []   # 讀圖出題：教材裡的圖 [{id, page, kind, description}]，有的話提示詞和 schema 多一個 figure（圖的編號）
+    word_bank: list = []   # 國文：出版社試卷的國字注音、注釋（zh_words.parse_bank），字音字形、注釋題從這裡挑
+    syllabus_choices: list = []   # 國文：不先分配課綱，AI 從這份清單挑這題考的那一條 [{code, text}]
+    zh_turn: int = 0       # 國文單選題輪到第幾種考法（ZH_SINGLE_WAYS）
+    outside_texts: list = []   # 國文閱讀題組可以用的課外文章（zh_passages），題材只能從這裡挑
+
+    def word_bank_block(self, sub_type: Optional[str]) -> str:
+        """國字注音、注釋：這一課出版社試卷的題目和標準答案（老師說：注釋考課本下方的注釋，字音字形考課本有注音、
+        有注釋的重點字，考卷上通常找得到）。存題前程式會對答案（zh_words.bad_item）"""
+        items = [b for b in (self.word_bank or []) if b.get("type") == sub_type and sub_type in WORD_TYPES]
+        if not items:
+            return ""
+        name = "國字注音" if sub_type == "zh_phonetic" else "注釋"
+        listed = "\n".join(f"‧ {b['q']}：{b['a']}" for b in items[:20])
+        return (f"\n【這一課的{name}（出版社課次卷，冒號後面是標準答案）】\n{listed}\n"
+                "題目優先從這份清單挑（可以照用清單的詞語和答案，這些就是課本的重點字，不算照抄範例；"
+                "注音題可以換方向問，例如清單是「「椰」子：ㄧㄝˊ」，也可以出「「ㄧㄝˊ」子：___」答「椰」）；"
+                "清單不夠才從課文裡有注音、有注釋的字詞出，答案要和課本一樣。清單裡有的字詞，answers 一定要和清單一樣。\n")
+
+    def zh_single_block(self, subject: str, q_type: str, sub_type: Optional[str], count: int) -> str:
+        """國文單選題：每一題指定一種考法（照課次卷），整批輪流"""
+        if "國文" not in (subject or "") or q_type != "single" or (sub_type or "single") != "single" or self.focus:
+            return ""
+        lines = []
+        for i in range(count):
+            lines.append(f"‧ 第 {i + 1} 題：{ZH_SINGLE_WAYS[(self.zh_turn + i) % len(ZH_SINGLE_WAYS)]}")
+        self.zh_turn += count
+        return ("\n【國文選擇題的考法（照出版社課次卷，每題一種，不要整批都問課文的主旨）】\n" + "\n".join(lines) + "\n"
+                "引用課文要和下面講義裡的課文一字不差；「」標的字和注音要正確；選項要同類、只有一個對。\n")
+
+    def syllabus_choices_block(self, sub_type: Optional[str] = None) -> str:
+        """國文不先分配課綱（以前照順序分配，篇章結構題被標成「5,000個常用語詞的使用」）：AI 看題目挑最符合的一條"""
+        if not self.syllabus_choices or self.assigned or sub_type in WORD_TYPES:
+            return ""
+        listed = "\n".join(f"{e['code']} {e['text']}" for e in self.syllabus_choices)
+        return ("\n【課綱代碼】syllabus 欄位填這題考的 108 課綱學習內容代碼：從下面挑最符合這一題的一條（只能用清單裡的代碼）\n"
+                + listed + "\n")
 
     def focus_block(self, chart_ok: bool = True) -> str:
         """【針對弱點出題】學生分析頁勾選的常錯觀念：範圍很小，要每題都考到它、題目之間又不能只是換數字。
@@ -315,16 +378,22 @@ class PromptService:
                      "‧ short：model_answer 為完整參考答案；scoring_points 為評分要點陣列\n"
                      "‧ 每個小題都要有 explanation，說明答案依據（引用題材中的內容）\n"
                      "‧ 小題的 stem 不要重複貼上題材全文，直接針對題材發問（可引用段落、句子或數據）\n")
+        # 國文閱讀題組：題材只能從出版社試卷選過的課外文章挑（context 寫「第幾篇」，程式換成原文）
+        pool = zh_passages.available(self.outside_texts, avoid_contexts) if group_type == "zh_reading_group" else []
         if concise:
-            parts.append("‧ 回覆長度有限：context 控制在 250 字以內，每個 explanation 控制在 60 字以內\n")
+            parts.append("‧ 回覆長度有限：" + ("" if pool else "context 控制在 250 字以內，") + "每個 explanation 控制在 60 字以內\n")
+        parts.append(zh_passages.prompt_block(pool))
         parts.append(assign_block(self.assigned))
+        parts.append(self.syllabus_choices_block())
         parts.append(self.focus_block(chart_ok=False))
         parts.append(self.avoid_block(avoid_stems))
         parts.append(self.avoid_context_block(avoid_contexts))
         parts.append(self.examples_block())
         if document_context:
             trimmed = document_context[:CONTEXT_LIMIT] + "…（節錄）" if len(document_context) > CONTEXT_LIMIT else document_context
-            parts.append(f"\n【講義內容節錄，請依此設計題材與題目】\n{trimmed}\n")
+            head = ("課本內容節錄（學生學過的課文，用來看課文的主題和寫作手法，挑相近的課外文章；題材不可以用這裡的文字）"
+                    if group_type in ("zh_reading_group", "zh_poem_group") else "講義內容節錄，請依此設計題材與題目")
+            parts.append(f"\n【{head}】\n{trimmed}\n")
         return "".join(parts)
 
     # 題組小題每種題型的答案欄位：格式裡設成必填，AI 才不會漏寫
@@ -400,9 +469,13 @@ class PromptService:
             parts.append(f"目標認知層次：{bloom_target}\n")
         parts.append(self.TYPE_SUFFIX.get(q_type, self.TYPE_SUFFIX["single"]))
         parts.append(self.sub_type_instruction(sub_type))
+        parts.append(self.word_bank_block(sub_type))
+        if not group_context:
+            parts.append(self.zh_single_block(subject, q_type, sub_type, 1))
         if not reading:   # 閱讀測驗題組的小題本來就考文章內容
             parts.append(self.english_rule(subject, doc=document_context))
         parts.append(assign_block(self.assigned))
+        parts.append(self.syllabus_choices_block(sub_type))
         parts.append(self.focus_block())
         parts.append(self.avoid_block(avoid_stems))
         parts.append(self.examples_block())
@@ -446,10 +519,13 @@ class PromptService:
             parts.append(f"目標認知層次：{bloom_target}\n")
         parts.append(batch_suffix.get(q_type, batch_suffix["single"]))
         parts.append(self.sub_type_instruction(sub_type))
+        parts.append(self.word_bank_block(sub_type))
+        parts.append(self.zh_single_block(subject, q_type, sub_type, count))
         parts.append("各題目之間題幹與選項須有明顯差異，避免重複。\n")
         if sub_type not in ("en_reading", "en_cloze"):   # 單題的閱讀、克漏字題幹自己附短文
             parts.append(self.english_rule(subject, doc=document_context))
         parts.append(assign_block(self.assigned))
+        parts.append(self.syllabus_choices_block(sub_type))
         parts.append(self.focus_block())
         parts.append(self.avoid_block(avoid_stems))
         parts.append(self.examples_block())

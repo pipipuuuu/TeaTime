@@ -123,7 +123,9 @@ class ScanService:
                 # 課本裝飾用的年表（「前770年前770年」「1279年1279年」「漢 2」這種碎片）
                 if re.fullmatch(r"(前?\d{1,4}年){1,2}", t) or re.fullmatch(r"[\u4e00-\u9fff]{1,2}\s?\d", t):
                     continue
-                if lines and t and t == lines[-1]:   # 同一行連續重複兩次（PDF 的出血版面常這樣）
+                # 同一行連續重複兩次（PDF 的出血版面常這樣）。只看三個字以上的行：直排的國文課本一個字一行，
+                # 「輕／輕」「弟／弟」是疊字，不能刪（curriculum/drive.py clean 同一條規則）
+                if lines and len(t) >= 3 and t == lines[-1]:
                     continue
                 lines.append(t)
             text = "\n".join(lines)

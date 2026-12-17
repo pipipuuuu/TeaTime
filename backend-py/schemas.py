@@ -68,6 +68,12 @@ class ExamGenerateReq(BaseModel):
     figures: Optional[List[FigureRef]] = None      # 讀圖出題：教材裡的圖（文字說明），題目可以指定附哪一張
     syllabusPlan: Optional[List[Dict[str, Any]]] = None   # 課綱考點（plan_exam 對好的 [{code, text, focus}]）；不給就出題前自己對
     focusConcept: Optional[str] = None   # 針對弱點出題：每一題都只考這個觀念（學生分析頁勾選的常錯觀念，例如「氣候圖判讀」）
+    # 國文：出版社試卷的國字注音、注釋 [{type, q, a, char, word, source}]（curriculum.store.word_bank）。
+    # 字音字形、注釋題從這裡挑，存題前程式對答案
+    wordBank: Optional[List[Dict[str, Any]]] = None
+    # 國文閱讀題組可以用的課外文章 [{text, cite, from}]（curriculum.store.outside_texts）：題材只能從這裡挑，AI 不自己寫
+    outsideTexts: Optional[List[Dict[str, Any]]] = None
+    textbook: bool = False   # 教材是課本單元（documentContext 是課本內容）：國文題組不可以拿課文當題材
 
 
 class ExamUpdateReq(BaseModel):

@@ -29,6 +29,20 @@ _GAP = re.compile(rf"[ \t]*{_MARK}(?:[ \t]*{_MARK})*[ \t]*")
 _ZH_CHAR = re.compile(rf"[{_ZH}]")
 
 
+def non_big5(text: str) -> list:
+    """臺灣課本用不到的中文字，多半是簡體字（闭、这、说）。判斷方式：Big5（臺灣的中文編碼）裡沒有這個字。
+    少數罕用異體字（峯、着）也會算進來，國中國文考卷本來就不用。
+    實測 12/17：Llama 出國文字音題寫「闔」和「闭」讀音相同，答案錯、驗算的 AI 也沒看出來。"""
+    out = []
+    for ch in dict.fromkeys(text or ""):
+        if "一" <= ch <= "鿿":
+            try:
+                ch.encode("cp950")
+            except UnicodeEncodeError:
+                out.append(ch)
+    return out
+
+
 def foreign_words(text: str) -> list:
     t = text or ""
     return list(dict.fromkeys(FOREIGN.findall(t) + [w.strip() for w in ACCENTED_IN_ZH.findall(t)]))

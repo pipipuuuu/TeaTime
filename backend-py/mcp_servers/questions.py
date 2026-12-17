@@ -51,6 +51,8 @@ from services.errors import user_message
 LETTERS = "ABCDE"
 OFF_TOPIC = re.compile(r"理解|閱讀|課文|內容|對話|故事|文章|情節")
 NEGATION = re.compile(r"不是|並非|並不|錯誤|不正確|不對|有誤|無關|不屬於|不符|而非|排除|迷思")
+# 解析明白說「也對」：未標示的選項真的也是答案
+ALSO_RIGHT = re.compile(r"(也|亦|皆|都|均|同樣)(是)?(正確|對|可以|可|符合|成立)|兩者皆|兩個都|都是答案|也是答案")
 OPTION_PREFIX = re.compile(r"^\s*[\(（]?\s*[A-Ea-e]\s*[\)）.．、:：]?\s*")
 QUOTED = re.compile(r"[「『〈《“\"]([^」』〉》”\"]{2,20})[」』〉》”\"]")
 # 選項常帶「省、市」等字尾，解析裡只寫「廣東」也要認得
@@ -348,15 +350,20 @@ def check_question(stem: str, options: List[str], answer: Union[str, List[str]],
         for s in _sentences(explanation):
             if _mentions(_flat(s), c):
                 together = any(_mentions(_flat(s), a) for a in answer_cores)
-                (mentioned if NEGATION.search(s) else affirmed).append((LETTERS[i], c, together))
+                # 真的「也算對」：這個選項和答案幾乎一樣（「交換律和結合律」⊂「加法交換律和結合律」），或解析直接說它也對
+                same = any(c in a or a in c for a in answer_cores if a)
+                (mentioned if NEGATION.search(s) else affirmed).append(
+                    (LETTERS[i], c, together, together and (same or bool(ALSO_RIGHT.search(s)))))
                 break
-    strong = [(l, c) for l, c, together in affirmed if together]
+    # 只是同一句提到（社會的解析常這樣寫：「海岸分為沙岸、岩岸、岬灣海岸和斷層海岸」「西班牙人…被荷蘭人驅離」
+    # 「由西南往東北流」）不算錯誤、只提醒；以前一律當錯誤，generate_questions 會把對的題目從題庫刪掉
+    strong = [(l, c) for l, c, _, sure in affirmed if sure]
     if strong:
         add("解析沒有肯定未標示的選項", False, "error",
             "解析把未標示的選項和答案並列：" + "、".join(f"{l}「{c}」" for l, c in strong) + "，答案可能不只一個")
     elif affirmed:
         add("解析沒有肯定未標示的選項", False, "warning",
-            "解析提到未標示的選項：" + "、".join(f"{l}「{c}」" for l, c, _ in affirmed) + "，請確認是不是也算對")
+            "解析提到未標示的選項：" + "、".join(f"{l}「{c}」" for l, c, _, _ in affirmed) + "，請確認是不是也算對")
     else:
         add("解析沒有肯定未標示的選項", True)
 
@@ -443,7 +450,7 @@ def generate_questions(ctx: Context, material_id: Optional[str] = None, range: s
         if not 1 <= count <= 20:
             raise fail(INVALID_PARAMS, "count 要在 1 到 20 之間")
         if unit_ids:
-            units, scope, examples = _unit_scope(unit_ids, use_examples)
+            units, scope, examples, _, _ = _unit_scope(unit_ids, use_examples)
             req = ExamGenerateReq(subject=subject or CORE_FOR_PROMPT.get(units[0]["subject"], units[0]["subject"]),
                                   grade=grade or units[0]["grade"], topic="、".join(u["label"] for u in units),
                                   questionCount=count, documentContext=scope, difficultyLevel=difficulty,
@@ -534,8 +541,9 @@ CORE_FOR_PROMPT = {"自然": "自然科學"}   # 出題頁的段考範本、提�
 EXAMPLES_PER_EXAM = 6
 
 
-def _unit_scope(unit_ids: List[str], use_examples: bool) -> tuple[list[dict], str, List[str]]:
-    """課本單元 → (單元清單, 合併後的課本內容, 命題範例)。會下載，所以在背景執行緒跑。"""
+def _unit_scope(unit_ids: List[str], use_examples: bool) -> tuple[list[dict], str, List[str], List[dict], List[dict]]:
+    """課本單元 → (單元清單, 合併後的課本內容, 命題範例, 國文的國字注音／注釋清單, 國文閱讀題組可用的課外文章)。
+    會下載，所以在背景執行緒跑。"""
     from curriculum import store as curriculum
     from curriculum.drive import DriveError
 
@@ -547,7 +555,7 @@ def _unit_scope(unit_ids: List[str], use_examples: bool) -> tuple[list[dict], st
         units.append(unit)
     if len({(u["subject"], u["grade"]) for u in units}) > 1:
         raise fail(INVALID_PARAMS, "一次只能選同一科、同一個年級的單元")
-    texts, examples = [], []
+    texts, examples, bank, passages = [], [], [], []
     per_unit = max(1, -(-EXAMPLES_PER_EXAM // len(units)))
     with db_session() as db:
         for u in units:
@@ -557,7 +565,11 @@ def _unit_scope(unit_ids: List[str], use_examples: bool) -> tuple[list[dict], st
                 raise fail(SOURCE_UNAVAILABLE, f"「{u['label']}」的課本下載失敗：{e}", "稍後再試一次")
             if use_examples:
                 examples += [example_prompt_text(q) for q in curriculum.exam_examples(db, u, per_unit)]
-    return units, "\n\n".join(texts), examples[:EXAMPLES_PER_EXAM]
+            # 國文的字音字形、注釋照出版社試卷的國字注音、注釋出（不算照抄範例：那些就是課本的重點字）
+            bank += curriculum.word_bank(db, u)
+            # 國文閱讀題組的題材只能用出版社試卷選過的課外文章（真實作品），AI 不自己寫
+            passages += [p for p in curriculum.outside_texts(db, u) if all(p["text"] != q["text"] for q in passages)]
+    return units, "\n\n".join(texts), examples[:EXAMPLES_PER_EXAM], bank, passages[:8]
 
 
 def example_prompt_text(q: dict) -> str:
@@ -603,11 +615,12 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
             raise fail(INVALID_PARAMS, "job_id 要是 8～64 個英數字或 -")
         if job_id and job_id in EXAM_JOBS:
             raise fail(INVALID_PARAMS, "這個 job_id 已經用過了，請換一個")
-        units, examples, context_text = [], [], document_context or ""
+        units, examples, bank, passages, context_text = [], [], [], [], document_context or ""
         focus = (focus_concept or "").strip()[:30] or None
         if unit_ids:
             await ctx.report_progress(0, total, "讀取課本內容…")
-            units, context_text, examples = await anyio.to_thread.run_sync(_unit_scope, unit_ids, use_examples and not focus)
+            units, context_text, examples, bank, passages = await anyio.to_thread.run_sync(
+                _unit_scope, unit_ids, use_examples and not focus)
             material_range = ""
         first = units[0] if units else {}
         subj = subject or CORE_FOR_PROMPT.get(first.get("subject"), first.get("subject"))
@@ -620,7 +633,8 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
             materialParts=None if unit_ids else material_parts,
             bloomTarget=bloom_target or None, sections=sections, styleExamples=examples or None,
             contextLimit=CONTEXT_LIMIT if units else None, aiFirst=ai_first,
-            figures=(figures or [])[:15] or None, syllabusPlan=(syllabus_plan or [])[:12] or None)
+            figures=(figures or [])[:15] or None, syllabusPlan=(syllabus_plan or [])[:12] or None,
+            wordBank=bank or None, outsideTexts=passages or None, textbook=bool(units))
 
         cancel = threading.Event()
         outcome: dict = {}
@@ -734,7 +748,7 @@ async def plan_exam(total: int, ctx: Context, subject: Optional[str] = None, gra
     with guard.check(ctx):
         units, context_text = [], document_context or ""
         if unit_ids:
-            units, context_text, _ = await anyio.to_thread.run_sync(_unit_scope, unit_ids, False)
+            units, context_text, _, _, _ = await anyio.to_thread.run_sync(_unit_scope, unit_ids, False)
             material_range = ""
         first = units[0] if units else {}
         subj = subject or CORE_FOR_PROMPT.get(first.get("subject"), first.get("subject")) or ""

@@ -49,6 +49,12 @@ class AtpBase(unittest.TestCase):
         atp._blocked.clear()
         atp._no_effort.clear()
         atp._no_format.clear()
+        # 別的測試（test_ai_quota、出題測試）把「額度用完」記在所有 AIService 共用的冷卻表：這裡當作還有額度，
+        # 不然一起跑全部測試時，退回免費 AI 的測試會因為免費的在冷卻中而失敗（單獨跑卻會過）
+        for table in (AIService._cooldown, AIService._cool_kind):
+            cool = mock.patch.dict(table, {}, clear=True)
+            cool.start()
+            self.addCleanup(cool.stop)
         self.spent = 0.0
         # 用量不寫進真的資料庫：記在這個測試裡
         self.p1 = mock.patch.object(atp, "_record", side_effect=lambda m, r, pt, ct, usd: setattr(self, "spent", self.spent + usd))
@@ -220,6 +226,32 @@ class Routing(AtpBase):
             reply = llm._chat_atp([{"role": "user", "content": "hi"}], [{"type": "function", "function": {"name": "x"}}])
         self.assertIs(post.call_args.kwargs["json"]["stream"], False)
         self.assertEqual((reply.tool_calls[0].name, reply.tool_calls[0].arguments), ("records.list", {"a": 1}))
+
+    def test_content_as_list_of_parts(self):
+        """12/18 線上出題全部「系統發生問題」：付費 AI 的 content 回成分段列表（思考＋文字）時，
+        程式把它當字串 .strip() 就當掉，也沒有改用免費的。現在只取文字段，思考的內容不要"""
+        parts = [{"type": "reasoning", "text": "先想一下"}, {"type": "text", "text": '{"answer":"B"}'}]
+        ai = AIService()
+        with mock.patch("services.atp.requests.post", return_value=FakeResp(body=ok_body(parts))):
+            out = ai._complete("sys", "user", {"type": "object"}, 100, 0.3, 30)
+        self.assertEqual(json.loads(out), {"answer": "B"})
+        self.assertEqual(ai.last_provider, "atp")
+        from agent import llm
+        with mock.patch("services.atp.requests.post", return_value=FakeResp(body=ok_body(parts))):
+            self.assertEqual(llm._chat_atp([{"role": "user", "content": "hi"}], []).content, '{"answer":"B"}')
+
+    def test_unexpected_paid_response_falls_back_to_free(self):
+        """付費 AI 回了看不懂的東西、或程式意外出錯：改用免費的，不可以讓整份出題當掉"""
+        ai = AIService()
+        for resp in (FakeResp(body=["not", "a", "dict"]), FakeResp(body={"choices": ["x"]})):
+            with mock.patch.object(AIService, "_call_worker", return_value='{"ok":1}'), \
+                    mock.patch("services.atp.requests.post", return_value=resp):
+                out = ai._complete("sys", "user", None, 100, 0.3, 30)
+            self.assertEqual((out, ai.last_provider), ('{"ok":1}', "cloudflare"))
+        with mock.patch.object(AIService, "_call_worker", return_value='{"ok":1}'), \
+                mock.patch("services.atp.chat", side_effect=KeyError("boom")):
+            out = ai._complete("sys", "user", None, 100, 0.3, 30)
+        self.assertEqual((out, ai.last_provider), ('{"ok":1}', "cloudflare"))
 
 
 class PostgresDecimal(unittest.TestCase):

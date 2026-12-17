@@ -60,7 +60,12 @@ def entries(subject: Optional[str], grade: Optional[str] = None) -> List[dict]:
     return items
 
 
-def lookup(code: str) -> Optional[dict]:
+def lookup(code: str, subject: Optional[str] = None) -> Optional[dict]:
+    """代碼 → 課綱條目。一定要給科目：不同科目有一樣的代碼（國文的 Ba-Ⅳ-2 是「各種描寫的作用」，
+    自然的 Ba-Ⅳ-2 是「光合作用」；以前不分科目，國文題目被標成光合作用）"""
+    code = (code or "").strip().replace("IV", "Ⅳ")
+    if subject is not None:
+        return next((e for e in entries(subject) if e["code"] == code), None)
     for items in _data().get("subjects", {}).values():
         for e in items:
             if e["code"] == code:
@@ -73,11 +78,22 @@ def _bigrams(t: str) -> set:
     return {t[i:i + 2] for i in range(len(t) - 1)}
 
 
+def _spread(text: str, limit: int) -> str:
+    """教材太長時平均取樣整份，不是只取開頭。12/18 線上實測：選「歷史第4課＋公民第1課」，濃縮後 8000 字裡
+    公民全部在 5000 字之後，對考點只看前 5000 字 → 考點全是歷史，7 題沒有一題公民（選幾課就應該每課都考到）"""
+    t = (text or "").strip()
+    if len(t) <= limit:
+        return t
+    k = max(2, min(8, len(t) // 1500))   # 分成 k 段，每段取開頭一樣多的字
+    size, step = limit // k, len(t) / k
+    return "\n…\n".join(t[int(i * step):int(i * step) + size] for i in range(k))
+
+
 def prefilter(items: List[dict], text: str, k: int = 80) -> List[dict]:
     """條目太多（自然 206 條）：先用文字重疊挑出和教材最相關的 k 條給 AI 選，提示詞才不會太長"""
     if len(items) <= k or not text:
         return items[:max(k, 60)] if not text else items
-    tb = _bigrams(text[:6000])
+    tb = _bigrams(_spread(text, 6000))
     scored = sorted(items, key=lambda e: -len(_bigrams(e["text"]) & tb))
     return scored[:k]
 
@@ -102,7 +118,7 @@ def plan(subject: str, grade: str, topic: str, text: str, total: int) -> Tuple[L
         return [], None, None
     cands = prefilter(items, f"{topic}\n{text}")
     listing = "\n".join(f"{e['code']}：{e['text']}" for e in cands)
-    material = (text or "").strip()[:5000] or f"（沒有提供教材，主題是「{topic}」）"
+    material = _spread(text, 5000) or f"（沒有提供教材，主題是「{topic}」）"
     user = (f"年級：{grade}　主題：{topic}　這次要出 {total} 題\n\n【教材】\n{material}\n\n"
             f"【課綱學習內容清單】\n{listing}")
     ai = AIService()

@@ -347,6 +347,8 @@ class CurriculumFileEntity(Base):
     text = Column(Text, nullable=True)
     chars = Column(Integer, nullable=True)
     fetched_at = Column(DateTime, default=datetime.utcnow)
+    # 抽文字的規則版本（curriculum/drive.py TEXT_VERSION）：舊版抽的（例如疊字被刪掉）下次用到時重抽
+    text_version = Column(Integer, nullable=True)
 
 
 class AiUsageEntity(Base):

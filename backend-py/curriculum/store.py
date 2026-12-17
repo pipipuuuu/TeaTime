@@ -6,6 +6,8 @@
 #   unit_text()      ：單元的課本內容。第一次用到時從出版社公開的雲端下載 PDF、抽文字，存進資料庫 curriculum_files，
 #                      之後直接讀資料庫（git 裡只有目錄，沒有課本內容）
 #   exam_examples()  ：這個單元的出版社試卷（教用版）切成一題一題，給 AI 當「命題範例」
+#   word_bank()      ：國文：出版社試卷的國字注音、注釋（題目＋標準答案），出字音字形、注釋題時用
+#   outside_texts()  ：國文：出版社試卷題組裡註明出處的課外文章，出閱讀題組時 AI 只能從這裡挑
 # 對應課程（PPT）：
 #   【第 12 週 P3】RAG 的 Retrieval：出題前先取這個單元的課本內容
 #   【第 12 週 P16 Pillar 4】來源追溯：每段內容都帶出版社、冊別、檔名
@@ -21,8 +23,9 @@ from pathlib import Path
 
 from models import CurriculumFileEntity
 from services.validation_service import missing_context, needs_figure
+from services.zh_words import parse_bank
 
-from .drive import DriveError, download, extract_text
+from .drive import TEXT_VERSION, DriveError, download, extract_text
 
 log = logging.getLogger(__name__)
 SCHOOL_YEAR = 115
@@ -75,27 +78,38 @@ def _lock(key: str) -> threading.Lock:
         return _locks.setdefault(key, threading.Lock())
 
 
-def cached_ids(db, ids: list[str]) -> set[str]:
+def cached_ids(db, ids: list[str], current: bool = False) -> set[str]:
+    """已經存在資料庫的檔案。current=True 只算用目前規則抽的（舊版抽的要重抽）。"""
     if not ids:
         return set()
-    rows = db.query(CurriculumFileEntity.drive_id).filter(CurriculumFileEntity.drive_id.in_(ids)).all()
-    return {r.drive_id for r in rows}
+    q = db.query(CurriculumFileEntity.drive_id).filter(CurriculumFileEntity.drive_id.in_(ids))
+    if current:
+        q = q.filter(CurriculumFileEntity.text_version == TEXT_VERSION)
+    return {r.drive_id for r in q.all()}
 
 
 def file_text(db, drive_id: str, kind: str, name: str = "") -> str:
     """雲端檔案的文字：資料庫有就直接用，沒有就下載、抽文字、存起來。同一個檔案同時只下載一次。"""
     row = db.get(CurriculumFileEntity, drive_id)
-    if row is not None:
+    if row is not None and row.text_version == TEXT_VERSION:
         return row.text or ""
     with _lock(drive_id):
         db.expire_all()
         row = db.get(CurriculumFileEntity, drive_id)
-        if row is not None:
+        if row is not None and row.text_version == TEXT_VERSION:
             return row.text or ""
-        log.info("下載 %s：%s", kind, name or drive_id)
-        text = extract_text(download(drive_id))
+        old = row.text if row is not None else None
+        # 舊版規則抽的文字（例如直排課本的疊字被刪掉）：重新下載、重抽一次
+        log.info("%s %s：%s", "重抽" if old is not None else "下載", kind, name or drive_id)
+        try:
+            text = extract_text(download(drive_id))
+        except DriveError as e:
+            if old is None:
+                raise
+            log.warning("重抽 %s 失敗，先用舊的文字：%s", name or drive_id, e)
+            return old
         db.merge(CurriculumFileEntity(drive_id=drive_id, kind=kind, name=name[:500], text=text, chars=len(text),
-                                      fetched_at=datetime.utcnow()))
+                                      fetched_at=datetime.utcnow(), text_version=TEXT_VERSION))
         db.commit()
         return text
 
@@ -242,3 +256,69 @@ def exam_examples(db, unit: dict, count: int = 6) -> list[dict]:
         for q in qs[::step][:per]:
             picked.append({**q, "source": f"{catalog()['publisher']}{paper.get('year', '')} {paper['series']}：{paper['name']}"})
     return picked[:count]
+
+
+def word_bank(db, unit: dict) -> list[dict]:
+    """國文：這一課出版社試卷（課次卷）的「國字注音」「注釋」大題，一題一題抓出來（題目＋標準答案）。
+    出題時列給 AI 挑（老師說：注釋考課本下方的注釋，字音字形考課本有注音、有注釋的重點字，考卷上通常都找得到），
+    存題前程式再對答案（services/zh_words.py）。不是國文、試卷讀不到就回空陣列（照原本的方式出題）。"""
+    if unit.get("subject") != "國文":
+        return []
+    out: list[dict] = []
+    for paper in unit.get("exams") or []:
+        try:
+            text = file_text(db, paper["id"], "exam", paper["name"])
+        except DriveError as e:
+            log.warning("試卷 %s 讀不到：%s", paper["name"], e)
+            continue
+        source = f"{catalog()['publisher']}{paper.get('year', '')} {paper['series']}"
+        have = {(b["type"], b["q"]) for b in out}
+        out += [b for b in parse_bank(text, source) if (b["type"], b["q"]) not in have]
+    return out
+
+
+def _book_rank(book: str) -> int:
+    """「1上」→ 0、「1下」→ 1、「2上」→ 2…（找別冊的文章時，先找年級接近的）"""
+    m = re.match(r"(\d)([上下])", book or "")
+    return (int(m.group(1)) - 1) * 2 + (m.group(2) == "下") if m else 99
+
+
+def outside_texts(db, unit: dict, limit: int = 6) -> list[dict]:
+    """國文閱讀題組可以用的課外文章：出版社試卷題組裡註明出處的真實作品（services/zh_passages.py）。
+    老師說考卷的題組都是找課外的真實作品，不會自己寫，所以 AI 只能從這裡挑。
+    先放這一課試卷的文章，不夠再找同一冊、年級接近的其他課；別課的只用已經下載過的（不為了這個另外下載）。"""
+    from services.zh_passages import parse_passages
+    if unit.get("subject") != "國文":
+        return []
+    here = _book_rank(unit.get("book"))
+    others = sorted((u for u in catalog()["units"] if u.get("subject") == "國文" and u["unit_id"] != unit["unit_id"]),
+                    key=lambda u: (abs(_book_rank(u.get("book")) - here), _book_rank(u.get("book")), u.get("order") or 0))
+    out: list[dict] = []
+
+    def add(u: dict, paper: dict, text: str) -> bool:
+        for p in parse_passages(text or ""):
+            if all(p["text"] != o["text"] for o in out):
+                out.append({**p, "from": f"{catalog()['publisher']}{paper.get('year', '')} {u['label']} {paper['series']}"})
+            if len(out) >= limit:
+                return True
+        return False
+
+    for paper in unit.get("exams") or []:
+        try:
+            text = file_text(db, paper["id"], "exam", paper["name"])
+        except DriveError as e:
+            log.warning("試卷 %s 讀不到：%s", paper["name"], e)
+            continue
+        if add(unit, paper, text):
+            return out
+    # 別課：一冊查一次資料庫（線上資料庫在 Supabase，不要一課一課查，也不要一次把全部的試卷都拿回來）
+    for book in dict.fromkeys(u.get("book") for u in others):
+        group = [u for u in others if u.get("book") == book]
+        ids = [p["id"] for u in group for p in u.get("exams") or []]
+        cached = dict(db.query(CurriculumFileEntity.drive_id, CurriculumFileEntity.text)
+                      .filter(CurriculumFileEntity.drive_id.in_(ids)).all()) if ids else {}
+        for u in group:
+            for paper in u.get("exams") or []:
+                if add(u, paper, cached.get(paper["id"])):
+                    return out
+    return out

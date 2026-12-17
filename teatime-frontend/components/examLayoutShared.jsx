@@ -513,8 +513,12 @@ export function ExamPages({ settings, selectedExams, scale = 0.68, print = false
                                 const start = starts[slot];
                                 const h = Math.min(cap(slot), (starts[slot + 1] ?? Infinity) - start);
                                 if (h <= 0) return null;
+                                // 每一頁（每一欄）都放整份考卷、往上移再裁切：選取複製時會整份複製好幾次（老師貼出來的考卷重複三次）。
+                                // 只有第一欄可以選取、給讀螢幕軟體讀，全選複製就只有一份
                                 return (
-                                    <div key={c} style={{ position: 'absolute', top: areaTop, left: mL + c * (colW + gap), width: colW, height: h, overflow: 'hidden' }}>
+                                    <div key={c} aria-hidden={slot > 0 || undefined}
+                                        style={{ position: 'absolute', top: areaTop, left: mL + c * (colW + gap), width: colW, height: h, overflow: 'hidden',
+                                            userSelect: slot > 0 ? 'none' : undefined }}>
                                         <div style={{ transform: `translateY(${-start}px)` }}>{flowJSX}</div>
                                     </div>
                                 );

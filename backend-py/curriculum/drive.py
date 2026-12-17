@@ -71,17 +71,51 @@ _NOISE = [re.compile(p) for p in (
 )]
 
 
+# 抽文字的規則改了就加 1：資料庫裡舊版抽的文字，下次用到時會重新下載、重抽（curriculum/store.py file_text）
+# 2（2026-12-17）：直排課本的疊字（輕輕、靜靜、弟弟）被當成「同一行印兩次」刪掉；直排一字一行接回同一行
+TEXT_VERSION = 2
+
+# 直排（國文課本）抽出來是一個字一行；課文旁邊的注音有時抽成同一個字（「藤藤」「蔓蔓」）
+_VCHAR = re.compile(r"^[㐀-鿿豈-﫿，。、；：？！「」『』（）《》〈〉—…．／]{1,2}$")
+_VERTICAL_MIN = 4   # 連續幾行都只有一兩個字，才算直排
+
+
+def _join_vertical(lines: list[str]) -> list[str]:
+    """直排的一字一行接回一行（一欄一行，欄和欄之間本來就有空行）。
+    兩個一樣的字在同一行（「藤藤」）是那個字加上它的注音，留一個。橫排的試卷很少連續四行都只有一兩個字，不受影響。"""
+    out, run = [], []   # run：(原本那一行, 去掉空白)
+
+    def flush():
+        if len(run) >= _VERTICAL_MIN:
+            out.append("".join(t[0] if len(t) == 2 and t[0] == t[1] else t for _, t in run))
+        else:
+            out.extend(line for line, _ in run)
+        run.clear()
+
+    for line in lines:
+        t = line.strip()
+        if _VCHAR.match(t):
+            run.append((line, t))
+            continue
+        flush()
+        out.append(line)
+    flush()
+    return out
+
+
 def clean(text: str) -> str:
     lines, prev = [], None
     for raw in (text or "").replace("\x0c", "\n").splitlines():
         line = raw.rstrip()
         if any(p.search(line) for p in _NOISE):
             continue
-        if line.strip() and line == prev:   # 同一行印了兩次（出血區）
+        # 同一行印了兩次（出血區）。只看三個字以上的行：直排課本一個字一行，「輕／輕」「弟／弟」是疊字，
+        # 以前也被當成重複刪掉，課文變成「輕地爬下來」「小弟和小妹」，AI 照著出題就引錯課文
+        if len(line.strip()) >= 3 and line == prev:
             continue
         lines.append(line)
         prev = line
-    out = re.sub(r"\n\s*\n(\s*\n)+", "\n\n", "\n".join(lines))
+    out = re.sub(r"\n\s*\n(\s*\n)+", "\n\n", "\n".join(_join_vertical(lines)))
     return out.strip()
 
 

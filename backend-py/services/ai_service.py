@@ -320,7 +320,11 @@ class AIService:
             self.last_error = str(e)
             logger.warning("付費 AI 這次不能用，改用免費的：%s", e)
             return None
-        text = (out.get("content") or "").strip()
+        except Exception as e:   # 付費 AI 的程式意外出錯：改用免費的，不可以讓整份出題變成「系統發生問題」
+            logger.exception("付費 AI 呼叫時程式出錯，改用免費的")
+            self.last_error = f"付費 AI 這次出錯（{type(e).__name__}），改用免費的"
+            return None
+        text = atp._text_of(out.get("content")).strip()
         if not text:
             self.last_error = f"付費 AI（{out.get('model')}）回了空的內容"
             return None

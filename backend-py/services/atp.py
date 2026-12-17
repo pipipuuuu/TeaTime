@@ -222,23 +222,40 @@ def _request(fam: str, model: str, messages: List[dict], max_tokens: int, temper
     return f"{base_url()}/models/{model}:generateContent", payload
 
 
+def _text_of(content) -> str:
+    """OpenAI 格式的 message.content 可能是字串，也可能是分段的列表（開了思考的模型常回
+    [{"type": "reasoning", …}, {"type": "text", "text": "…"}]）。只取文字段，思考的內容不要。
+    以前直接當字串用，列表一來就 'list' object has no attribute 'strip'，整份出題變成「系統發生問題」"""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        out = []
+        for p in content:
+            if isinstance(p, str):
+                out.append(p)
+            elif isinstance(p, dict) and p.get("type", "text") in ("text", "output_text") and isinstance(p.get("text"), str):
+                out.append(p["text"])
+        return "".join(out)
+    return ""
+
+
 def _parse(fam: str, data: dict) -> Tuple[str, list, int, int, int]:
     """回傳 (文字, 工具呼叫, 輸入 token, 輸出 token（含思考）, 思考 token)"""
     if fam == "anthropic":
-        text = "".join(b.get("text", "") for b in data.get("content") or [] if b.get("type") == "text")
+        text = "".join(b.get("text") or "" for b in data.get("content") or [] if isinstance(b, dict) and b.get("type") == "text")
         u = data.get("usage") or {}
         pt = int(u.get("input_tokens") or 0) + int(u.get("cache_read_input_tokens") or 0) + int(u.get("cache_creation_input_tokens") or 0)
         return text, [], pt, int(u.get("output_tokens") or 0), 0
     if fam == "gemini":
         parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts")) or []
-        text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+        text = "".join(p.get("text") or "" for p in parts if isinstance(p, dict) and not p.get("thought"))
         u = data.get("usageMetadata") or {}
         think = int(u.get("thoughtsTokenCount") or 0)
         return text, [], int(u.get("promptTokenCount") or 0), int(u.get("candidatesTokenCount") or 0) + think, think
     msg = ((data.get("choices") or [{}])[0].get("message")) or {}
     u = data.get("usage") or {}
     think = int(((u.get("completion_tokens_details") or {}).get("reasoning_tokens")) or 0)
-    return msg.get("content") or "", msg.get("tool_calls") or [], int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0), think
+    return _text_of(msg.get("content")), msg.get("tool_calls") or [], int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0), think
 
 
 def chat(role: str, messages: List[dict], *, max_tokens: int = 2048, temperature: float = 0.3,
@@ -313,7 +330,12 @@ def chat(role: str, messages: List[dict], *, max_tokens: int = 2048, temperature
     except ValueError:
         _last_error = "付費 AI 回的不是 JSON（可能收到串流格式）"
         raise AtpError("error", _last_error)
-    content, calls, pt, ct, thinking = _parse(fam, data)
+    try:
+        content, calls, pt, ct, thinking = _parse(fam, data)
+    except Exception as e:   # 回應格式和預期不一樣：當作這次不能用（改用免費的），不要讓整份出題當掉
+        _last_error = f"付費 AI 回應的格式看不懂（{type(e).__name__}）"
+        logger.error("付費 AI 回應格式看不懂：%s：%s", e, text)
+        raise AtpError("error", _last_error)
     usd = cost(model, pt, ct)
     _record(model, role, pt, ct, usd)
     logger.info("付費 AI %s（%s）：輸入 %d、輸出 %d（思考 %d）token，$%.5f；今天共 $%.4f",

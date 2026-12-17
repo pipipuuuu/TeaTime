@@ -26,7 +26,7 @@ from sqlalchemy.orm import sessionmaker
 from database import SessionLocal
 from models import CurriculumFileEntity
 
-from .drive import PREFETCH_MAX_BYTES, DriveError, download, extract_text
+from .drive import PREFETCH_MAX_BYTES, TEXT_VERSION, DriveError, download, extract_text
 from .store import cached_ids, units
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -49,7 +49,7 @@ def _save(session_factory, rows: list[CurriculumFileEntity]) -> None:
             with session_factory() as db:
                 for r in rows:
                     db.merge(CurriculumFileEntity(drive_id=r.drive_id, kind=r.kind, name=r.name, text=r.text,
-                                                  chars=r.chars, fetched_at=r.fetched_at))
+                                                  chars=r.chars, fetched_at=r.fetched_at, text_version=r.text_version))
                 db.commit()
             return
         except OperationalError:   # SQLite 被別的程式鎖住、線上資料庫暫時斷線：等一下再試
@@ -108,14 +108,15 @@ def main():
     jobs = list({j[0]: j for j in jobs}.values())
     ids = [j[0] for j in jobs]
 
+    # 只算用目前規則抽的（drive.TEXT_VERSION）：舊版抽的重抽
     with targets[0]() as db:
-        have = cached_ids(db, ids)
+        have = cached_ids(db, ids, current=True)
     with SessionLocal() as db:
-        local = cached_ids(db, ids)
+        local = cached_ids(db, ids, current=True)
     if args.online:
         _copy_local(targets[0], [i for i in ids if i in local and i not in have])
         with targets[0]() as db:
-            have = cached_ids(db, ids)
+            have = cached_ids(db, ids, current=True)
     todo = [j for j in jobs if j[0] not in have]
     print(f"共 {len(jobs)} 個檔案，已經有 {len(have)} 個，要下載 {len(todo)} 個", flush=True)
 
@@ -129,7 +130,7 @@ def main():
                 print(f"[{i}/{len(todo)}] {name}：{err}", flush=True)
                 continue
             row = CurriculumFileEntity(drive_id=drive_id, kind=kind, name=name[:500], text=text, chars=len(text),
-                                       fetched_at=datetime.now(timezone.utc).replace(tzinfo=None))
+                                       fetched_at=datetime.now(timezone.utc).replace(tzinfo=None), text_version=TEXT_VERSION)
             for t in targets:   # 線上、本機都存
                 _save(t, [row])
             print(f"[{i}/{len(todo)}] {name}：{len(text):,} 字", flush=True)

@@ -14,10 +14,14 @@ from typing import Optional
 LETTERS = "ABCD"
 _PREFIX = re.compile(r"^\s*[\(（]?([A-Da-d])\s*[\)）.、．:：]\s*")
 # 選項之間互相引用：對調會讓意思跑掉
-_REFERS = re.compile(r"以上|皆是|皆非|都對|都不對|都正確|都錯|[\(（][A-Da-d][\)）]|(?<![A-Za-z])[A-D]\s*[和與及、,，&]\s*[A-D](?![A-Za-z])"
+# 「以上」「皆是」只在真的指別的選項時才算（社會常有「海拔 1000 公尺以上」「單位相同皆是使用…」，以前這種題目答案都不換位置）
+_REFERS = re.compile(r"(?:以上|上述)(?:皆|都|均|各|敘述|選項|所述|三者|兩者)|(?:皆是|皆非|都對|都不對|都正確|都錯|均是|均非)\s*$"
+                     r"|[\(（][A-Da-d][\)）]|(?<![A-Za-z])[A-D]\s*[和與及、,，&]\s*[A-D](?![A-Za-z])"
                      r"|all of the above|none of the above|both\b.*\band\b", re.I)
 # 數字選項（3、5、7、9；-2；1/2；30°）照大小排是慣例，不打亂
 _NUMERIC = re.compile(r"^[\s\d\.\-−+/×÷=√π^()（）%°′″:：,，、~～xyab]*\d[\s\d\.\-−+/×÷=√π^()（）%°′″:：,，、~～xyab單位公分公尺克元度個人年月日時秒]*$")
+# 數字加上單位（社會常見：12浬、200浬、1,968毫米、西元1624年、約150公尺、北緯23.5度）也是照大小排，不打亂
+_NUM_UNIT = re.compile(r"^[約近逾超過西元民國公東南北經緯]{0,3}\s*[-−+]?\d[\d,，.]*\s*(?:%|℃|°[CF]?|[^\W\d_]{1,4})?\s*$")
 # 解析裡指到某個選項的寫法：選項 B、故選A、答案為(C)、(D)、B 選項、Option B
 _REF_PATTERNS = [
     re.compile(r"([\(（])([A-D])([\)）])"),
@@ -38,14 +42,15 @@ def can_shuffle(options) -> bool:
         return False
     if any(_REFERS.search(t) for t in texts):
         return False
-    if all(_NUMERIC.match(t) for t in texts):
+    if all(_NUMERIC.match(t) or _NUM_UNIT.match(t) for t in texts):
         return False
     return True
 
 
 # 中文解析裡單獨出現的選項字母（「B、C、D 都不是」「B 的魚類」「A搭配後」）：前後不是英文字母、數字，
-# 也不是 °C、維生素A、A型 這類。只給自然科用（英文科的解析裡「A」可能是英文單字）
-_LOOSE_REF = re.compile(r"((?<![A-Za-z0-9°℃素]))([A-D])((?![A-Za-z0-9型]))")
+# 也不是 °C、維生素A、A型 這類。只給自然、社會、國文用（英文科的解析裡「A」可能是英文單字）
+# 後面接「國、地、點…」的是題目裡的代號（A國、B地、C點），不是選項，不換（社會、國文也開了以後加的）
+_LOOSE_REF = re.compile(r"((?<![A-Za-z0-9°℃素]))([A-D])((?![A-Za-z0-9型國地市區點廠島港城君氏村鎮州]))")
 
 
 def _swap_letters(text: str, a: str, b: str, loose: bool = False) -> str:
