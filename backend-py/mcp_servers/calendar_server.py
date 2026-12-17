@@ -361,7 +361,9 @@ def _new_student_slots(teacher_id, location, mode, minutes, weeks, travel_mode, 
     places = sorted({b.place for b in busy if b.place} | ({HOME} if home else set()))
     norm = lambda s: "".join(str(s or "").split()).lower()
     dest_names = {norm(x) for x in ([dest] if isinstance(dest, str) else [dest.get("name"), dest.get("address")] if dest else []) if x}
-    same = lambda p: (p == HOME and mode == "online") or norm(home if p == HOME else p) in dest_names
+    # 同一個地方：完全一樣，或行程地點裡寫了上課地點的完整店名／地址（接新學生排的課，地點寫成「店名（地址）」）
+    same = lambda p: (p == HOME and mode == "online") or any(
+        x == n or (len(x) >= 6 and x in n) for n in [norm(home if p == HOME else p)] for x in dest_names)
     need = [p for p in places if not same(p)]   # 就在上課地點的不用問 Google 地圖
     to_dest, from_dest, maps_error = {}, {}, ""
     if dest is not None and need:
@@ -425,7 +427,12 @@ def _new_student_slots(teacher_id, location, mode, minutes, weeks, travel_mode, 
         # 畫時段圖用（AI 助理不會把這段給 AI 看）
         "chart": {"days": result["days"], "suggestions": result["suggestions"], "destination": dest_info,
                   "travelMode": how_label, "lessonMinutes": minutes, "checked": checked, "notes": notes,
-                  "mapsLink": travel.maps_link(link_from, dest, how) if link_from and dest else None},
+                  "mapsLink": travel.maps_link(link_from, dest, how) if link_from and dest else None,
+                  # 這次怎麼查的：老師在時段圖選好時間後，畫面用同樣的條件再查一次要排的那幾週（含交通）
+                  "request": {"location": location.strip(), "mode": mode, "minutes": minutes, "travel_mode": how,
+                              "weekday_earliest": weekday_earliest, "weekend_earliest": weekend_earliest, "latest": latest},
+                  "classLocation": (f"{dest_info['name']}（{dest_info['address']}）" if dest_info.get("address") and mode == "offline"
+                                    and dest_info["address"] != dest_info["name"] else location.strip() if mode == "offline" else "")},
         **meta("calendar", privacy_level="private",
                travel_source="不用算（前後沒有要移動的行程）" if not need else "估計（沒算到）" if maps_error else "Google 地圖"),
     }

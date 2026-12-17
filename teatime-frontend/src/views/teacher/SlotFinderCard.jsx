@@ -1,58 +1,242 @@
 // ======================================================================
 // 檔案：teatime-frontend/src/views/teacher/SlotFinderCard.jsx
-// 這是什麼：AI 助理回答「接新學生，哪幾天哪些時段可以」時，畫在回答下面的時段圖。
-//   資料是 MCP 工具 calendar/find_new_student_slots 回傳的 chart（後端程式算好的，AI 沒有改過）：
-//   每一天的行程（灰）、交通（橘色斜線）、可以上課的時間（淡綠）、建議的時段（深綠），
-//   上面先列每個星期幾的結論（✓ 每週都可以／△ 部分週可以／✕ 排不下），點一列會在圖上標出那幾天。
-// 顏色：綠 #4F8F5A、橘 #D08A28 用 dataviz 的 validate_palette 檢查過（色盲分得出來的程度在邊緣，
-//   所以交通另外加斜線、每一格都有字和滑鼠移上去的說明，不只靠顏色）。
+// 這是什麼：AI 助理的「接新學生」，分三步：
+//   1. NewStudentCard：先問老師每堂上多久、想排在什麼時段、在哪裡上（老師話裡講了的先填好），
+//      直接呼叫 MCP 工具 calendar/find_new_student_slots（不經過 AI：AI 額度用完也能排）。
+//   2. SlotFinderCard：時段圖。每一天的 Google 日曆行程（灰）、TeaTime 的課（玫瑰色）、交通（橘色斜線）、
+//      可以上課的時間（淡淡的 TeaTime 藍）。點圖上淡藍的地方、或上面的建議，就選好時間（只能選整點、半點）。
+//   3. AddClassForm：選好時間後填加課資料（學生、科目、主題、每週排幾週、地點），先用同樣的條件
+//      再查一次要排的那幾週（含交通），老師核准後逐堂呼叫 calendar/create_class。
+//   AI 自己呼叫 find_new_student_slots 時，回答下面也是畫這張圖（資料是後端程式算好的，AI 沒有改過）。
+// 顏色：玫瑰 #B0665E、TeaTime 藍 #8299A8、橘 #D08A28 用 dataviz 的 validate_palette 檢查過（色盲分得出來）；
+//   Google 行程用灰色當背景資訊。每一格另外有字、斜線或虛線框和滑鼠說明，不只靠顏色。
 // ======================================================================
 import { Fragment, useMemo, useState } from 'react';
-import { MapPin, ExternalLink, AlertTriangle, Check, Minus, X } from 'lucide-react';
+import { MapPin, ExternalLink, AlertTriangle, Check, Minus, X, Loader, Search, CalendarPlus, Pencil } from 'lucide-react';
+import { callTool } from '../../mcp/client.js';
+import { useTool } from '../../mcp/useTool.js';
+import { ApprovalDialog, Btn } from './ui.jsx';
+import { friendlyError } from '../../errors.js';
+import { parseNewStudentText } from './newStudentText.js';
 
-const GREEN = '#4F8F5A';
-const AMBER = '#D08A28';
+const BLUE = '#8299A8';          // TeaTime 藍：可以上課（淡）、選好的時段（實心）
+const BLUE_INK = '#56707F';      // 淡藍底上的字（對比比 #8299A8 夠）
+const ROSE = '#B0665E';          // TeaTime 已經排的課
+const AMBER = '#D08A28';         // 交通
 const INK = '#5D5963';
-const HOUR_PX = 34;
+const HOUR_PX = 36;
+const WD = '一二三四五六日';       // 後端的星期：0＝週一 … 6＝週日
 const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const toMin = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
 const HATCH = `repeating-linear-gradient(45deg, ${AMBER}55 0 4px, ${AMBER}22 4px 8px)`;
+const FREE = { backgroundColor: `${BLUE}2E`, border: `1px dashed ${BLUE}`, color: BLUE_INK };
+const dur = (m) => (m % 60 ? (m > 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m} 分鐘`) : `${m / 60} 小時`);
+const lessonText = (m) => (m === 90 ? '1.5 小時' : m === 150 ? '2.5 小時' : dur(m));
+
+// 日期（YYYY-MM-DD）的加減、顯示：用 UTC 中午算，不受電腦時區影響
+const dayObj = (s) => new Date(`${s}T12:00:00Z`);
+const addDays = (s, n) => { const d = dayObj(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const mdOf = (s) => { const d = dayObj(s); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}（${'日一二三四五六'[d.getUTCDay()]}）`; };
+const pyWeekday = (s) => (dayObj(s).getUTCDay() + 6) % 7;
+const tomorrow = () => { const d = new Date(Date.now() + 8 * 3600000); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
 
 const STATUS = {
-    all: { icon: Check, text: '每週都可以', color: GREEN, bg: '#4F8F5A14' },
-    some: { icon: Minus, text: '部分週可以', color: '#9A6A1E', bg: '#D08A2814' },
+    all: { icon: Check, text: '每週都可以', color: BLUE_INK, bg: `${BLUE}14` },
+    some: { icon: Minus, text: '部分週可以', color: '#9A6A1E', bg: `${AMBER}14` },
     none: { icon: X, text: '排不下', color: '#8C8892', bg: '#F4F4F1' },
 };
+const HALF_HOURS = Array.from({ length: 36 }, (_, i) => hm(6 * 60 + i * 30));   // 06:00 … 23:30
+const LESSONS = [60, 90, 120, 150, 180];
 
-export default function SlotFinderCard({ data }) {
+// ---------------------------------------------------------------- 第 1 步：問老師
+export function NewStudentCard({ question, onDone }) {
+    const settingsRes = useTool('calendar', 'get_travel_settings', {});
+    const s = settingsRes.data;
+    const [f, setF] = useState(() => ({
+        minutes: 90, mode: '', location: '', travel: '', weekdays: [], wdFrom: '17:00', weFrom: '09:00', latest: '22:00', weeks: 2, home: '',
+        ...parseNewStudentText(question || ''),
+    }));
+    const set = (k, v) => setF(x => ({ ...x, [k]: v }));
+    const [editHome, setEditHome] = useState(false);
+    const [open, setOpen] = useState(true);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const [result, setResult] = useState(null);
+    const travel = f.travel || s?.travelMode || 'transit';
+    const travelLabel = s?.modes?.find(x => x.id === travel)?.label || '';
+    const missing = [!f.minutes && '每堂上多久', !f.mode && '在哪裡上', f.mode === 'offline' && !f.location.trim() && '上課地點',
+        toMin(f.latest) - Math.min(toMin(f.wdFrom), toMin(f.weFrom)) < f.minutes && '時段（最早到最晚排不下一堂）'].filter(Boolean);
+
+    const search = async () => {
+        setBusy(true); setError('');
+        try {
+            if (f.home.trim()) {   // 老師填了住家地址：記在老師的帳號（只影響自己，不用核准）
+                await callTool('calendar', 'save_travel_settings', { home_address: f.home.trim() });
+                settingsRes.reload(); setEditHome(false); set('home', '');
+            }
+            const r = await callTool('calendar', 'find_new_student_slots', {
+                location: f.mode === 'offline' ? f.location.trim() : '', mode: f.mode, minutes: f.minutes, weeks: f.weeks, travel_mode: travel,
+                weekday_earliest: f.wdFrom, weekend_earliest: f.weFrom, latest: f.latest, ...(f.weekdays.length && { weekdays: f.weekdays }),
+            }, { noCache: true });
+            setResult({ ...r, key: Date.now() });
+            setOpen(false);
+        } catch (e) { setError(friendlyError(e)); }
+        setBusy(false);
+    };
+
+    const input = 'border border-[#B3B0A6] rounded-lg px-2.5 py-1.5 text-sm font-sans focus:outline-none focus:border-[#8299A8] bg-white';
+    const label = 'block text-xs font-sans text-[#8299A8] mb-1';
+    const chip = (on) => `text-xs font-sans rounded-full px-3 py-1 border ${on ? 'bg-[#8299A8] border-[#8299A8] text-white' : 'border-[#B3B0A6] text-[#5D5963] hover:bg-[#F4F4F1] bg-white'}`;
+    const toggleDay = (d) => set('weekdays', f.weekdays.includes(d) ? f.weekdays.filter(x => x !== d) : [...f.weekdays, d].sort());
+    const timeSel = (k) => (
+        <select className={input} value={f[k]} onChange={e => set(k, e.target.value)}>
+            {HALF_HOURS.map(t => <option key={t}>{t}</option>)}
+        </select>
+    );
+    const g = s?.googleCalendar;
+
+    return (
+        <div className="w-full max-w-3xl space-y-2">
+            {open ? (
+                <div className="bg-[#F4F4F1] rounded-2xl p-4 space-y-3 text-[#5D5963]">
+                    <div className="flex items-center gap-2 font-bold text-sm"><MapPin className="w-4 h-4 text-[#8299A8]" />接新學生：先告訴我這幾件事</div>
+
+                    <div>
+                        <span className={label}>每堂上多久 *</span>
+                        <div className="flex flex-wrap gap-1.5">
+                            {LESSONS.map(n => <button key={n} type="button" className={chip(f.minutes === n)} onClick={() => set('minutes', n)}>{lessonText(n)}</button>)}
+                        </div>
+                    </div>
+
+                    <div>
+                        <span className={label}>想排在什麼時段（星期幾沒選＝每天都看）</span>
+                        <div className="flex flex-wrap gap-1.5 mb-1.5">
+                            {[1, 2, 3, 4, 5, 6, 7].map(d => <button key={d} type="button" className={chip(f.weekdays.includes(d))} onClick={() => toggleDay(d)}>週{WD[d - 1]}</button>)}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            <span>平日</span>{timeSel('wdFrom')}<span>起，週末</span>{timeSel('weFrom')}<span>起，最晚</span>{timeSel('latest')}<span>要下課</span>
+                        </div>
+                    </div>
+
+                    <div>
+                        <span className={label}>在哪裡上 *</span>
+                        <div className="flex flex-wrap gap-1.5">
+                            <button type="button" className={chip(f.mode === 'offline')} onClick={() => set('mode', 'offline')}>實體（去學生家、咖啡廳…）</button>
+                            <button type="button" className={chip(f.mode === 'online')} onClick={() => set('mode', 'online')}>線上（在家開電腦上）</button>
+                        </div>
+                        {f.mode === 'offline' && <input className={`${input} w-full mt-1.5`} value={f.location} maxLength={120} onChange={e => set('location', e.target.value)}
+                                                        placeholder="地址或店名，例如：新莊 路易莎 中正門市、新北市新莊區中正路 510 號" />}
+                    </div>
+
+                    <div className="grid sm:grid-cols-2 gap-3">
+                        <div>
+                            <span className={label}>怎麼移動（算交通時間）</span>
+                            <div className="flex flex-wrap gap-1.5">
+                                {(s?.modes || []).map(x => <button key={x.id} type="button" className={chip(travel === x.id)} onClick={() => set('travel', x.id)}>{x.label}</button>)}
+                            </div>
+                        </div>
+                        <div>
+                            <span className={label}>看接下來幾週</span>
+                            <div className="flex flex-wrap gap-1.5">
+                                {[1, 2, 4].map(n => <button key={n} type="button" className={chip(f.weeks === n)} onClick={() => set('weeks', n)}>{n} 週</button>)}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="text-xs">
+                        {s && !s.homeAddress || editHome ? (
+                            <input className={`${input} w-full`} value={f.home} maxLength={200} onChange={e => set('home', e.target.value)}
+                                   placeholder="住家地址（選填，會記在您的帳號）：那天前面沒有行程時從家裡出發、線上課在家上" />
+                        ) : s?.homeAddress ? (
+                            <span className="text-[#8299A8]">住家：{s.homeAddress}<button type="button" className="ml-1.5 underline" onClick={() => setEditHome(true)}>改</button></span>
+                        ) : null}
+                    </div>
+
+                    {s && (
+                        <div className="text-xs text-[#8299A8] leading-relaxed">
+                            {g?.connected
+                                ? `會看 TeaTime 的課和 Google 日曆${g.events ? '的行程（含地點）' : '的忙碌時段'}。`
+                                : <span className="text-[#9A6A1E]">還沒連接 Google 日曆，只會看 TeaTime 的課（到「行事曆」按「連接 Google 日曆」，學校課表等行程才會算進來）。</span>}
+                            {!s.mapsReady && <span className="text-[#9A6A1E]"> Google 地圖還沒設定，交通時間會先抓 30 分鐘。</span>}
+                        </div>
+                    )}
+
+                    {error && <div className="text-xs text-[#BA8781]">{error}</div>}
+                    <div className="flex items-center justify-end gap-2">
+                        {missing.length > 0 && <span className="text-xs text-[#BA8781] mr-auto">還要選：{missing.join('、')}</span>}
+                        <Btn variant="ghost" className="!py-1.5 text-xs" disabled={busy} onClick={() => onDone(null)}>不排了</Btn>
+                        <Btn className="!py-1.5 text-xs" disabled={busy || missing.length > 0} onClick={search}>
+                            {busy ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}{busy ? '查行程、算交通中…' : '查可以排的時段'}</Btn>
+                    </div>
+                </div>
+            ) : (
+                <div className="flex flex-wrap items-center gap-x-2 text-xs text-[#8299A8]">
+                    <span>每堂 {lessonText(f.minutes)}・{f.mode === 'online' ? '線上（在家）' : f.location}・{travelLabel}
+                        ・{f.weekdays.length ? f.weekdays.map(d => `週${WD[d - 1]}`).join('、') : '每天'}（平日 {f.wdFrom} 起、週末 {f.weFrom} 起、{f.latest} 前下課）</span>
+                    <button type="button" className="inline-flex items-center gap-0.5 underline" onClick={() => setOpen(true)}><Pencil className="w-3 h-3" />改條件</button>
+                </div>
+            )}
+            {result?.chart && <SlotFinderCard key={result.key} data={result.chart} summary={result.summary} onDone={onDone} />}
+        </div>
+    );
+}
+
+// 這一天 t 開始上課行不行（後端算好的可以上課區間，開始時間都是整點、半點）
+const okAt = (d, t) => d.free.some(f => f.firstStart <= t && t <= f.lastStart);
+const startsOf = (d) => d.free.flatMap(f => Array.from({ length: (f.lastStart - f.firstStart) / 30 + 1 }, (_, i) => f.firstStart + i * 30));
+function whyNot(d, t, minutes) {
+    const e = t + minutes;
+    const hit = d.busy.filter(b => b.from < e && b.to > t);
+    if (hit.length) return `撞到 ${hit.map(b => `${hm(b.from)}–${hm(b.to)} ${b.label}`).join('、')}`;
+    if (t < d.window[0] || e > d.window[1]) return `超出想排的時段（${hm(d.window[0])}–${hm(d.window[1])}）`;
+    return '加上交通時間，趕不上前後的行程';
+}
+
+// ---------------------------------------------------------------- 第 2 步：時段圖
+export default function SlotFinderCard({ data, summary, onDone, done }) {
     const days = useMemo(() => data?.days || [], [data]);
     const suggestions = data?.suggestions || [];
-    const [pick, setPick] = useState(() => suggestions.find(s => s.rank === 1)?.weekday || null);
+    const minutes = data?.lessonMinutes || 90;
     const [week, setWeek] = useState(0);
     const [hover, setHover] = useState(null);
-
-    // 一週一頁（看 2 週以上時用分頁切換）
+    const [sel, setSel] = useState(null);   // { date, weekday, start }
     const weeks = useMemo(() => {
         const out = [];
         for (let i = 0; i < days.length; i += 7) out.push(days.slice(i, i + 7));
         return out;
     }, [days]);
+    if (!days.length) return null;
     const shown = weeks[Math.min(week, weeks.length - 1)] || [];
     // 圖的時間範圍：最早可以排的時間往前 1 小時（看得到前一個行程），到最晚下課
     const viewStart = Math.max(0, Math.floor((Math.min(...days.map(d => d.window[0])) - 60) / 60) * 60);
     const viewEnd = Math.min(24 * 60, Math.ceil(Math.max(...days.map(d => d.window[1])) / 60) * 60);
     const height = ((viewEnd - viewStart) / 60) * HOUR_PX;
     const y = (m) => ((Math.max(viewStart, Math.min(viewEnd, m)) - viewStart) / 60) * HOUR_PX;
-    const byWeekday = Object.fromEntries(suggestions.map(s => [s.weekday, s]));
-    if (!days.length) return null;
+    const byLabel = Object.fromEntries(days.map(d => [d.label, d]));
+    const top = suggestions.find(s => s.rank === 1);
+    const selDay = sel && days.find(d => d.date === sel.date);
+    const canPick = !done && !!onDone;
 
-    const block = (key, from, to, style, label, detail, extra = '') => {
-        const top = y(from), h = Math.max(2, y(to) - top);
+    const pick = (d, t) => {
+        if (!canPick) return;
+        setSel({ date: d.date, weekday: d.weekday, start: t });
+        setWeek(Math.floor(days.indexOf(d) / 7));
+    };
+    const pickSuggestion = (s) => { const d = byLabel[s.okDates?.[0]]; if (d && s.start) pick(d, toMin(s.start)); };
+    // 點淡藍的地方：點到的位置（往前取整點、半點）當開始時間，超出可以開始的範圍就靠到最近的
+    const clickFree = (d, f, e) => {
+        const col = e.currentTarget.parentElement.getBoundingClientRect();
+        const m = viewStart + ((e.clientY - col.top) / HOUR_PX) * 60;
+        pick(d, Math.max(f.firstStart, Math.min(f.lastStart, Math.floor(m / 30) * 30)));
+    };
+
+    const block = (key, from, to, style, label, detail, extra = '', onClick) => {
         if (to <= viewStart || from >= viewEnd) return null;
+        const t = y(from), h = Math.max(2, y(to) - t);
         return (
-            <div key={key} title={detail} onMouseEnter={() => setHover(detail)} onMouseLeave={() => setHover(null)}
-                 className={`absolute left-1 right-1 rounded-[4px] overflow-hidden px-1 text-[10.5px] leading-tight ${extra}`}
-                 style={{ top, height: h, ...style }}>
+            <div key={key} title={detail} onMouseEnter={() => setHover(detail)} onMouseLeave={() => setHover(null)} onClick={onClick}
+                 className={`absolute left-1 right-1 rounded-[4px] overflow-hidden px-1 text-[10.5px] leading-tight ${onClick ? 'cursor-pointer hover:brightness-95' : ''} ${extra}`}
+                 style={{ top: t, height: h, ...style }}>
                 {h >= 14 && <span className="block truncate">{label}</span>}
             </div>
         );
@@ -62,31 +246,34 @@ export default function SlotFinderCard({ data }) {
         <div className="w-full bg-white border border-[#E8E6E1] rounded-2xl p-4 space-y-3 text-[#5D5963] font-sans">
             {/* 標題：在哪裡上、怎麼過去、看了哪些行程 */}
             <div>
-                <div className="flex items-center gap-1.5 font-bold text-sm"><MapPin className="w-4 h-4 text-[#8299A8]" />新學生的上課時段</div>
+                <div className="flex items-center gap-1.5 font-bold text-sm"><MapPin className="w-4 h-4 text-[#8299A8]" />新學生可以排的時段</div>
                 <div className="text-xs text-[#8299A8] mt-1 leading-relaxed">
-                    上課地點：{data.destination?.name || '—'}{data.destination?.address ? `（${data.destination.address}）` : ''}
-                    ・{data.travelMode}・每堂 {data.lessonMinutes} 分鐘・看了{data.checked}
+                    上課地點：{data.destination?.name || '—'}{data.destination?.address && data.destination.address !== data.destination.name ? `（${data.destination.address}）` : ''}
+                    ・{data.travelMode}・每堂 {lessonText(minutes)}・看了{data.checked}
                     {data.mapsLink && <a href={data.mapsLink} target="_blank" rel="noreferrer" className="ml-1.5 inline-flex items-center gap-0.5 underline">在 Google 地圖看路線<ExternalLink className="w-3 h-3" /></a>}
                 </div>
+                {summary && <div className="text-sm mt-1.5">{summary}</div>}
             </div>
 
-            {/* 每個星期幾的結論（也是這張圖的文字版） */}
+            {/* 每個星期幾的結論（也是這張圖的文字版）；有時間的可以直接選 */}
             <div className="space-y-1">
                 {suggestions.map(s => {
                     const st = STATUS[s.status];
                     const Icon = st.icon;
-                    const on = pick === s.weekday;
+                    const on = sel && `週${WD[sel.weekday]}` === s.weekday;
+                    const can = canPick && s.start;
                     return (
-                        <button key={s.weekday} type="button" onClick={() => setPick(on ? null : s.weekday)}
-                                className={`w-full flex items-start gap-2 text-left rounded-lg px-2.5 py-1.5 text-[12.5px] border ${on ? 'border-[#4F8F5A]' : 'border-transparent'}`}
+                        <button key={s.weekday} type="button" disabled={!can} onClick={() => pickSuggestion(s)}
+                                className={`w-full flex items-start gap-2 text-left rounded-lg px-2.5 py-1.5 text-[12.5px] border ${on ? 'border-[#8299A8]' : 'border-transparent'} ${can ? 'hover:border-[#8299A880]' : 'cursor-default'}`}
                                 style={{ backgroundColor: st.bg }}>
                             <span className="flex items-center gap-1 flex-shrink-0 w-[92px] font-medium" style={{ color: st.color }}>
                                 <Icon className="w-3.5 h-3.5" />{st.text}
                             </span>
                             <span className="flex-1 leading-relaxed">
-                                {s.rank && <span className="mr-1 text-[11px] text-white rounded px-1 py-px" style={{ backgroundColor: GREEN }}>推薦 {s.rank}</span>}
+                                {s.rank && <span className="mr-1 text-[11px] text-white rounded px-1 py-px" style={{ backgroundColor: BLUE_INK }}>推薦 {s.rank}</span>}
                                 {s.text}
                             </span>
+                            {can && <span className="flex-shrink-0 text-[11px] underline" style={{ color: BLUE_INK }}>選這個</span>}
                         </button>
                     );
                 })}
@@ -108,11 +295,9 @@ export default function SlotFinderCard({ data }) {
             <div className="overflow-x-auto overflow-y-hidden">
                 <div className="grid min-w-[560px] pt-1 pb-2" style={{ gridTemplateColumns: `40px repeat(${shown.length}, minmax(64px, 1fr))` }}>
                     <div />
-                    {shown.map(d => {
-                        const wd = d.label.match(/（(.)）/)?.[1];
-                        const on = pick && pick === `週${wd}`;
-                        return <div key={d.date} className={`text-center text-[11.5px] pb-1 ${on ? 'font-bold text-[#4F8F5A]' : ''}`}>{d.label}</div>;
-                    })}
+                    {shown.map(d => (
+                        <div key={d.date} className={`text-center text-[11.5px] pb-1 ${sel?.weekday === d.weekday ? 'font-bold' : ''}`} style={sel?.weekday === d.weekday ? { color: BLUE_INK } : undefined}>{d.label}</div>
+                    ))}
                     {/* 時間軸 */}
                     <div className="relative" style={{ height }}>
                         {Array.from({ length: (viewEnd - viewStart) / 60 + 1 }, (_, i) => (
@@ -120,31 +305,38 @@ export default function SlotFinderCard({ data }) {
                         ))}
                     </div>
                     {shown.map(d => {
-                        const wd = d.label.match(/（(.)）/)?.[1];
-                        const s = byWeekday[`週${wd}`];
-                        const on = pick && pick === `週${wd}`;
-                        const sugOk = s && s.start && (s.okDates || []).includes(d.label);
+                        const mine = sel && sel.date === d.date;
+                        const sameWd = sel && !mine && sel.weekday === d.weekday;   // 每週同一時間：其他週也標出來
+                        const showTop = !sel && top?.start && (top.okDates || []).includes(d.label);
                         return (
-                            <div key={d.date} className={`relative border-l border-[#E8E6E1] ${on ? 'bg-[#4F8F5A0A]' : ''}`} style={{ height }}>
-                                {/* 每小時的格線 */}
-                                {Array.from({ length: (viewEnd - viewStart) / 60 }, (_, i) => (
-                                    <div key={i} className="absolute left-0 right-0 border-t border-[#F1EFEA]" style={{ top: i * HOUR_PX }} />
+                            <div key={d.date} className="relative border-l border-[#E8E6E1]" style={{ height, ...(sel?.weekday === d.weekday && { backgroundColor: `${BLUE}0D` }) }}>
+                                {/* 每小時、每半小時的格線 */}
+                                {Array.from({ length: (viewEnd - viewStart) / 30 }, (_, i) => (
+                                    <div key={i} className={`absolute left-0 right-0 border-t ${i % 2 ? 'border-dashed border-[#F4F2EE]' : 'border-[#ECEAE4]'}`} style={{ top: (i * HOUR_PX) / 2 }} />
                                 ))}
                                 {/* 不排課的時間（平日太早、太晚） */}
                                 {d.window[0] > viewStart && <div className="absolute left-0 right-0 bg-[#F7F6F3]" style={{ top: 0, height: y(d.window[0]) }} />}
                                 {d.window[1] < viewEnd && <div className="absolute left-0 right-0 bg-[#F7F6F3]" style={{ top: y(d.window[1]), bottom: 0 }} />}
-                                {d.free.map((f, i) => block(`f${i}`, f.from, f.to,
-                                    { backgroundColor: '#4F8F5A1F', border: `1px dashed ${GREEN}99`, color: GREEN },
-                                    '可以上課', `${d.label} ${hm(f.firstStart)}～${hm(f.lastStart)} 之間開始都可以（上到 ${hm(f.to)}）`))}
+                                {d.free.map((f, i) => block(`f${i}`, f.from, f.to, FREE, canPick ? '可以上課（點一下選）' : '可以上課',
+                                    `${d.label} ${hm(f.firstStart)}～${hm(f.lastStart)} 之間開始都可以（上到 ${hm(f.to)}）${canPick ? '，點一下選這個時間' : ''}`,
+                                    '', canPick ? (e) => clickFree(d, f, e) : undefined))}
                                 {d.busy.map((b, i) => block(`b${i}`, b.from, b.to,
-                                    { backgroundColor: '#E6E3DC', borderLeft: '3px solid #B3B0A6', color: INK },
-                                    b.label, `${d.label} ${hm(b.from)}–${hm(b.to)} ${b.label}${b.place ? `（${b.place}）` : '（沒有寫地點）'}`))}
+                                    b.source === 'class' ? { backgroundColor: `${ROSE}24`, borderLeft: `3px solid ${ROSE}`, color: INK }
+                                        : { backgroundColor: '#E6E3DC', borderLeft: '3px solid #A9A69C', color: INK },
+                                    b.label, `${d.label} ${hm(b.from)}–${hm(b.to)} ${b.label}${b.source === 'class' ? '（TeaTime 的課）' : '（Google 日曆）'}${b.place ? `・${b.place}` : '・沒有寫地點'}`))}
                                 {d.travel.map((t, i) => block(`t${i}`, t.from, t.to,
                                     { background: HATCH, borderLeft: `3px solid ${AMBER}`, color: INK },
                                     `交通 ${t.minutes} 分`, `${d.label} ${hm(t.from)}–${hm(t.to)} 交通：${t.text}`))}
-                                {sugOk && block('s', toMin(s.start), toMin(s.end),
-                                    { backgroundColor: GREEN, color: 'white', boxShadow: '0 0 0 2px white' },
-                                    `${s.start}–${s.end}`, `建議：${d.label} ${s.start}–${s.end}`, 'font-medium')}
+                                {showTop && block('top', toMin(top.start), toMin(top.end), { backgroundColor: `${BLUE}59`, border: `2px solid ${BLUE}`, color: INK },
+                                    `推薦 ${top.start}`, `推薦：${d.label} ${top.start}–${top.end}${canPick ? '，點一下選這個時間' : ''}`, 'font-medium',
+                                    canPick ? () => pick(d, toMin(top.start)) : undefined)}
+                                {mine && block('sel', sel.start, sel.start + minutes, { backgroundColor: BLUE, color: 'white', boxShadow: '0 0 0 2px white' },
+                                    `${hm(sel.start)}–${hm(sel.start + minutes)}`, `選好的時間：${d.label} ${hm(sel.start)}–${hm(sel.start + minutes)}`, 'font-medium z-10')}
+                                {sameWd && (okAt(d, sel.start)
+                                    ? block('same', sel.start, sel.start + minutes, { backgroundColor: `${BLUE}A6`, color: 'white' },
+                                        '每週同時間', `${d.label} ${hm(sel.start)}–${hm(sel.start + minutes)} 也可以（每週同一時間）`, 'z-10')
+                                    : block('same', sel.start, sel.start + minutes, { border: `2px dashed ${ROSE}`, color: ROSE, backgroundColor: 'white' },
+                                        '這天不行', `${d.label} ${hm(sel.start)}–${hm(sel.start + minutes)} 不行：${whyNot(d, sel.start, minutes)}`, 'font-medium z-10'))}
                                 {!d.free.length && d.why && (
                                     <div className="absolute left-1 right-1 bottom-1 text-[10px] text-[#8C8892] leading-tight" title={d.why}>排不下</div>
                                 )}
@@ -155,15 +347,15 @@ export default function SlotFinderCard({ data }) {
             </div>
 
             {/* 滑鼠移到格子上的說明 */}
-            <div className="min-h-[18px] text-xs text-[#5D5963]">{hover || <span className="text-[#B3B0A6]">滑鼠移到格子上看細節；點上面的星期幾，圖上會標出那幾天。</span>}</div>
+            <div className="min-h-[18px] text-xs text-[#5D5963]">{hover || <span className="text-[#B3B0A6]">滑鼠移到格子上看細節{canPick ? '；點淡藍的地方或上面的「選這個」選時間（整點、半點）' : ''}。</span>}</div>
 
             {/* 圖例 */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-                {[['#E6E3DC', null, '已經有事（TeaTime 的課、Google 日曆）'], [null, HATCH, '交通時間'], ['#4F8F5A1F', null, '可以上課'],
-                    [GREEN, null, '建議的時段'], ['#F7F6F3', null, '不排課的時間']].map(([bg, img, t]) => (
-                    <span key={t} className="flex items-center gap-1">
-                        <span className="w-3 h-3 rounded-[3px] border border-[#D9D6CF]" style={img ? { background: img } : { backgroundColor: bg }} />{t}
-                    </span>
+                {[[{ backgroundColor: '#E6E3DC', borderLeft: '3px solid #A9A69C' }, 'Google 日曆的行程'],
+                    [{ backgroundColor: `${ROSE}24`, borderLeft: `3px solid ${ROSE}` }, 'TeaTime 的課'],
+                    [{ background: HATCH }, '交通時間'], [FREE, '可以上課'], [{ backgroundColor: BLUE }, '選好的時段'],
+                    [{ backgroundColor: '#F7F6F3', border: '1px solid #D9D6CF' }, '不排課的時間']].map(([st, t]) => (
+                    <span key={t} className="flex items-center gap-1"><span className="w-3 h-3 rounded-[3px]" style={st} />{t}</span>
                 ))}
             </div>
 
@@ -176,6 +368,215 @@ export default function SlotFinderCard({ data }) {
                     ))}
                 </div>
             )}
+
+            {sel && selDay && canPick && (
+                <AddClassForm key={`${sel.weekday}`} data={data} days={days} sel={sel} selDay={selDay}
+                              onChangeStart={(t) => setSel(x => ({ ...x, start: t }))} onCancel={() => setSel(null)} onDone={onDone} />
+            )}
+        </div>
+    );
+}
+
+// ---------------------------------------------------------------- 第 3 步：填加課資料、檢查、排課
+function AddClassForm({ data, days, sel, selDay, onChangeStart, onCancel, onDone }) {
+    const studentsRes = useTool('records', 'list_students', {});
+    const all = studentsRes.data?.students || [];
+    const students = all.filter(s => s.link !== 'pending' && s.link !== 'declined');
+    const waiting = all.filter(s => s.link === 'pending');
+    const req = data.request || {};
+    const minutes = data.lessonMinutes;
+    const t = sel.start;
+    // 每週固定：從看過的日子裡第一個同一天開始
+    const firstSame = days.find(d => d.weekday === sel.weekday)?.date || sel.date;
+    const [f, setF] = useState(() => ({
+        studentId: '', subject: '', title: '', repeat: 'weekly', from: firstSame, weeks: 4, until: '',
+        mode: req.mode === 'online' ? 'online' : 'offline', location: data.classLocation || req.location || '',
+    }));
+    const set = (k, v) => setF(x => ({ ...x, [k]: v }));
+    const student = students.find(s => s.id === f.studentId);
+    const subjects = student?.subjects || [];
+    const subject = subjects.length === 1 ? subjects[0] : f.subject;   // 只上一科就直接用
+
+    const dates = useMemo(() => {
+        if (f.repeat === 'once') return [sel.date];
+        if (!f.from || pyWeekday(f.from) !== sel.weekday) return [];
+        const out = [];
+        for (let d = f.from; out.length < 52; d = addDays(d, 7)) {
+            if (f.until ? d > f.until : out.length >= f.weeks) break;
+            out.push(d);
+        }
+        return out;
+    }, [f.repeat, f.from, f.weeks, f.until, sel.date, sel.weekday]);
+
+    const [checked, setChecked] = useState(null);   // { sig, rows }
+    const [checking, setChecking] = useState(false);
+    const [approval, setApproval] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    // 改了時間、日子：要重新檢查（檢查結果記著是哪個時間、哪幾天查的）
+    const sig = `${t}|${dates.join()}`;
+    const checks = checked?.sig === sig ? checked.rows : null;
+    const setChecks = (fn) => setChecked(c => ({ sig, rows: typeof fn === 'function' ? fn(c?.rows) : fn }));
+
+    const wdText = `週${WD[sel.weekday]}`;
+    const when = `${f.repeat === 'weekly' ? `每${wdText}` : mdOf(sel.date)} ${hm(t)}–${hm(t + minutes)}`;
+    const missing = [!f.studentId && '學生', !subject && '科目', f.mode === 'offline' && !f.location.trim() && '上課地點',
+        !dates.length && (f.repeat === 'weekly' && f.from && pyWeekday(f.from) !== sel.weekday ? `開始日期要是${wdText}` : '日期')].filter(Boolean);
+
+    // 檢查每一天：看過的日子直接用時段圖的結果；其他的用同樣的條件再查一次（含交通，最多 8 週）
+    const check = async () => {
+        setChecking(true); setError('');
+        const known = Object.fromEntries(days.map(d => [d.date, d]));
+        const more = {};
+        const rest = dates.filter(d => !known[d]);
+        let note = '';
+        if (rest.length) {
+            const span = Math.min(8, Math.ceil(((dayObj(rest.at(-1)) - dayObj(rest[0])) / 86400000 + 1) / 7));
+            try {
+                const r = await callTool('calendar', 'find_new_student_slots', { ...req, weeks: span, weekdays: [sel.weekday + 1], start_date: rest[0] });
+                for (const d of r.chart?.days || []) more[d.date] = d;
+            } catch (e) { note = `沒有查到後面幾週的行程（${friendlyError(e)}），排的時候還是會檢查撞課和 Google 日曆`; }
+        }
+        setChecks(dates.map(date => {
+            const d = known[date] || more[date];
+            if (!d) return { date, ok: true, pick: true, why: note || '超過 8 週，沒有先算交通（排的時候還是會檢查撞課和 Google 日曆）', soft: true };
+            return okAt(d, t) ? { date, ok: true, pick: true } : { date, ok: false, pick: false, why: whyNot(d, t, minutes) };
+        }));
+        setChecking(false);
+    };
+    const picked = (checks || []).filter(r => r.pick);
+
+    const create = async () => {
+        setApproval(null); setBusy(true); setError('');
+        const location = f.mode === 'offline' ? f.location.trim() : '';
+        if (location) localStorage.setItem(`teatime_class_location_${f.studentId}`, location);
+        const ok = [], failed = [];
+        for (const r of picked) {
+            const s = new Date(`${r.date}T${hm(t)}:00+08:00`), e = new Date(s.getTime() + minutes * 60000);
+            try {
+                await callTool('calendar', 'create_class', {
+                    student_id: f.studentId, subject, start: s.toISOString(), end: e.toISOString(), mode: f.mode,
+                    ...(f.title.trim() && { title: f.title.trim() }), ...(location && { location }),
+                    ...(!r.ok && { allow_google_busy: true }),   // 老師看過「這天不行」還是勾了：Google 日曆有事也排
+                }, { approved: true });
+                ok.push(r.date);
+            } catch (err) { failed.push(`${mdOf(r.date)}：${friendlyError(err)}`); }
+        }
+        setBusy(false);
+        const skipped = (checks || []).filter(r => !r.pick);
+        onDone([
+            ok.length ? `已經幫您排好了！${student?.name}的${subject}課，${f.repeat === 'weekly' ? `每${wdText}` : ''} ${hm(t)}–${hm(t + minutes)}`
+                + `（${f.mode === 'online' ? '線上' : `實體・${location}`}），共 ${ok.length} 堂：\n${ok.map(mdOf).join('、')}` : '',
+            skipped.length ? `沒有排：${skipped.map(r => `${mdOf(r.date)}${r.why ? `（${r.why}）` : ''}`).join('、')}` : '',
+            failed.length ? `沒有排成功：\n${failed.join('\n')}` : '',
+            ok.length ? `${student?.name}的星星助教會收到新課程通知。主題、教材可以之後在「管理學生」→ ${student?.name} 的排課填，或直接跟我說。` : '',
+        ].filter(Boolean).join('\n\n') || '這次沒有排任何一堂。');
+    };
+
+    const input = 'border border-[#B3B0A6] rounded-lg px-2.5 py-1.5 text-sm font-sans focus:outline-none focus:border-[#8299A8] bg-white';
+    const label = 'block text-xs font-sans text-[#8299A8] mb-1';
+    const chip = (on) => `text-xs font-sans rounded-full px-3 py-1 border ${on ? 'bg-[#8299A8] border-[#8299A8] text-white' : 'border-[#B3B0A6] text-[#5D5963] hover:bg-[#F4F4F1] bg-white'}`;
+    const starts = startsOf(selDay);
+
+    return (
+        <div className="rounded-xl bg-[#F4F4F1] p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
+                <CalendarPlus className="w-4 h-4 text-[#8299A8]" />填寫加課資料：
+                <span>{f.repeat === 'weekly' ? `每${wdText}` : mdOf(sel.date)}</span>
+                <select className={`${input} !py-0.5 font-normal`} value={t} onChange={e => onChangeStart(+e.target.value)}>
+                    {starts.map(x => <option key={x} value={x}>{hm(x)}</option>)}
+                </select>
+                <span className="font-normal">–{hm(t + minutes)}（{lessonText(minutes)}）</span>
+                <button type="button" className="ml-auto text-xs font-normal text-[#B3B0A6] hover:text-[#5D5963]" onClick={onCancel}>重選時間</button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+                <label className="text-xs">
+                    <span className={label}>學生 *</span>
+                    <select className={`${input} w-full`} value={f.studentId} onChange={e => setF(x => ({ ...x, studentId: e.target.value, subject: '' }))}>
+                        <option value="">{studentsRes.loading ? '讀取中…' : '— 選學生 —'}</option>
+                        {students.map(s => <option key={s.id} value={s.id}>{s.name}{s.grade ? `（${s.grade}）` : ''}</option>)}
+                        {waiting.map(s => <option key={s.id} value={s.id} disabled>{s.name || s.account}（還沒接受邀請）</option>)}
+                    </select>
+                </label>
+                <label className="text-xs">
+                    <span className={label}>科目 *</span>
+                    {subjects.length > 1 ? (
+                        <select className={`${input} w-full`} value={subject} onChange={e => set('subject', e.target.value)}>
+                            <option value="">— 選一科 —</option>
+                            {subjects.map(s => <option key={s}>{s}</option>)}
+                        </select>
+                    ) : <div className={`${input} w-full text-[#8299A8]`}>{subject || (f.studentId ? '這位學生沒有科目' : '先選學生')}</div>}
+                </label>
+            </div>
+            {!studentsRes.loading && (
+                <div className="text-xs text-[#8299A8] -mt-1">
+                    新學生不在名單裡？到「管理學生」用學生的 Gmail 邀請，學生在星星助教按「接受」後就能排（這個時段先記下來：{when}）。
+                </div>
+            )}
+
+            <label className="block text-xs">
+                <span className={label}>主題（選填，沒填就用科目名稱）</span>
+                <input className={`${input} w-full`} value={f.title} maxLength={60} onChange={e => set('title', e.target.value)} placeholder="例如：第一次上課・程度診斷" />
+            </label>
+
+            <div>
+                <span className={label}>排幾堂</span>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <button type="button" className={chip(f.repeat === 'weekly')} onClick={() => set('repeat', 'weekly')}>每{wdText}固定</button>
+                    <button type="button" className={chip(f.repeat === 'once')} onClick={() => set('repeat', 'once')}>只排 {mdOf(sel.date)} 這一次</button>
+                </div>
+                {f.repeat === 'weekly' && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs mt-1.5">
+                        <span>從</span>
+                        <input type="date" className={`${input} !py-0.5`} value={f.from} min={tomorrow()} onChange={e => set('from', e.target.value)} />
+                        <span>起，排</span>
+                        {[4, 8, 12, 16].map(n => <button key={n} type="button" className={chip(!f.until && f.weeks === n)} onClick={() => setF(x => ({ ...x, weeks: n, until: '' }))}>{n} 週</button>)}
+                        <span>或排到</span>
+                        <input type="date" className={`${input} !py-0.5`} value={f.until} min={f.from} onChange={e => set('until', e.target.value)} />
+                        {dates.length > 0 && <span className="text-[#8299A8]">共 {dates.length} 堂（{mdOf(dates[0])}–{mdOf(dates.at(-1))}）</span>}
+                    </div>
+                )}
+            </div>
+
+            <div>
+                <span className={label}>上課方式 *</span>
+                <div className="flex gap-1.5">
+                    <button type="button" className={chip(f.mode === 'offline')} onClick={() => set('mode', 'offline')}>實體</button>
+                    <button type="button" className={chip(f.mode === 'online')} onClick={() => set('mode', 'online')}>線上</button>
+                </div>
+                {f.mode === 'offline' && <input className={`${input} w-full mt-1.5`} value={f.location} maxLength={200} onChange={e => set('location', e.target.value)} placeholder="上課地點" />}
+            </div>
+
+            {/* 檢查結果：不行的那幾天預設不排（要排可以自己勾） */}
+            {checks && (
+                <div className="rounded-lg bg-white border border-[#E8E6E1] p-2.5 space-y-1 text-xs">
+                    {checks.map(r => (
+                        <label key={r.date} className="flex items-start gap-2">
+                            <input type="checkbox" className="mt-0.5" checked={r.pick} onChange={e => setChecks(cs => cs.map(x => x.date === r.date ? { ...x, pick: e.target.checked } : x))} />
+                            <span className={r.ok ? '' : 'text-[#BA8781]'}>
+                                {mdOf(r.date)} {hm(t)}–{hm(t + minutes)} {r.ok ? (r.soft ? '' : '✓ 可以') : '✕ '}{r.why || ''}
+                            </span>
+                        </label>
+                    ))}
+                </div>
+            )}
+
+            {error && <div className="text-xs text-[#BA8781]">{error}</div>}
+            <div className="flex items-center justify-end gap-2">
+                {missing.length > 0 && <span className="text-xs text-[#BA8781] mr-auto">一定要填：{missing.join('、')}</span>}
+                {!checks ? (
+                    <Btn className="!py-1.5 text-xs" disabled={checking || missing.length > 0} onClick={check}>
+                        {checking ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}{checking ? '檢查中…' : `檢查這 ${dates.length} 天`}</Btn>
+                ) : (
+                    <Btn variant="green" className="!py-1.5 text-xs" disabled={busy || missing.length > 0 || !picked.length}
+                         onClick={() => setApproval({ server: 'calendar', tool: 'create_class', args: { student_id: f.studentId, subject, count: picked.length },
+                             summary: `幫${student?.name}排 ${picked.length} 堂${subject}（${when}），要排嗎？`,
+                             preview: `${f.mode === 'online' ? '線上' : `實體（${f.location.trim()}）`}${f.title.trim() ? `・${f.title.trim()}` : ''}\n${picked.map(r => mdOf(r.date)).join('、')}` })}>
+                        {busy ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <CalendarPlus className="w-3.5 h-3.5" />}{busy ? '排課中…' : `排這 ${picked.length} 堂`}</Btn>
+                )}
+            </div>
+            <ApprovalDialog request={approval} onApprove={create} onCancel={() => setApproval(null)} />
         </div>
     );
 }

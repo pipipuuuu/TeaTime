@@ -4,7 +4,8 @@
 //   1. 對話（Chat）：老師用中文問問題 → 後端 AI 助理用 MCP 工具查資料 → 回答。
 //      回答下面一行「MCP 流程」（協調者 → Agent → 呼叫了哪些 MCP 工具 → System 2 驗證），點開才看每一步的簡短說明；
 //      AI 想做寫入動作（傳訊息、排課）時會跳出核准對話框。
-//      問「接新學生，哪幾天哪些時段可以」時，回答下面會畫時段圖（SlotFinderCard，資料是 MCP 工具算好的）。
+//      說「接新學生」時不經過 AI：開接新學生的表單（NewStudentCard，問每堂多久、時段、地點），畫時段圖讓老師選時間、填加課資料。
+//      AI 自己呼叫 find_new_student_slots 時，回答下面也會畫同一張時段圖（SlotFinderCard，資料是 MCP 工具算好的）。
 //   2. 工具清單（ToolCatalog）：即時用 tools/list、resources/list、prompts/list 問 5 個 server 有什麼能力
 //   3. 稽核紀錄（AuditLog）：server 端每一次工具呼叫的紀錄
 // 對應課程（PPT）：
@@ -21,7 +22,8 @@ import { PageHeader, Btn, ApprovalDialog, ErrorBox } from './ui.jsx';
 import TodayBrief from './TodayPanel.jsx';
 import { friendlyError } from '../../errors.js';
 import ScheduleCard, { isScheduleRequest, isWeeklyRequest, ScheduleFollowup } from './ScheduleCard.jsx';
-import SlotFinderCard from './SlotFinderCard.jsx';
+import SlotFinderCard, { NewStudentCard } from './SlotFinderCard.jsx';
+import { isNewStudentRequest } from './newStudentText.js';
 import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
 
 // 老師的 AI 助理：MCP 整合的核心。真正的工作在後端（backend-py/agent/）：
@@ -204,6 +206,12 @@ function Chat({ onStartClass, onNavigate }) {
         const q = (text ?? input).trim();
         if (!q || busy) return;
         setInput('');
+        // 「接新學生」：開表單問每堂多久、時段、地點，直接用 MCP 工具查行程和交通（不呼叫 LLM，AI 額度用完也能排）
+        if (isNewStudentRequest(q)) {
+            add({ role: 'user', text: q }, { role: 'assistant', id: Date.now(), newStudentQ: q, newStudentOpen: true,
+                text: '好，先告訴我每堂上多久、想排在什麼時段、在哪裡上。我會查您的 Google 日曆和 TeaTime 的課，用 Google 地圖算好交通時間，畫出可以排的時段給您選：' });
+            return;
+        }
         // 「幫我排…課」：不讓 AI 猜，開排課單一次問清楚（不呼叫 LLM）
         if (isScheduleRequest(q)) {
             add({ role: 'user', text: q }, { role: 'assistant', id: Date.now(), scheduleQ: q, scheduleOpen: true,
@@ -277,8 +285,21 @@ function Chat({ onStartClass, onNavigate }) {
                             {m.steps?.length > 0 && <Trace steps={m.steps} checks={m.verification} />}
                         </div>
                         {m.cards?.filter(c => c.tool === 'find_new_student_slots').map((c, i) => (
-                            <div key={i} className="w-full max-w-3xl mt-2"><SlotFinderCard data={c.data} /></div>
+                            <div key={i} className="w-full max-w-3xl mt-2">
+                                <SlotFinderCard data={c.data} done={m.slotDone} onDone={(result) => result && setMessages(ms => [
+                                    ...ms.map(x => (x.id === m.id ? { ...x, slotDone: true } : x)),
+                                    { role: 'assistant', id: Date.now(), at: Date.now(), text: result },
+                                ])} />
+                            </div>
                         ))}
+                        {m.newStudentOpen && (
+                            <div className="w-full mt-2">
+                                <NewStudentCard question={m.newStudentQ} onDone={(result) => setMessages(ms => [
+                                    ...ms.map(x => (x.id === m.id ? { ...x, newStudentOpen: false } : x)),
+                                    { role: 'assistant', id: Date.now(), at: Date.now(), text: result || '好，這次先不排。' },
+                                ])} />
+                            </div>
+                        )}
                         {m.scheduleOpen && (
                             <div className="w-full mt-2">
                                 <ScheduleCard question={m.scheduleQ} onDone={(result, followup) => setMessages(ms => [

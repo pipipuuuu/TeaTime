@@ -68,7 +68,7 @@ class SlotFinderTest(unittest.TestCase):
         busy = school_days(1) + [sf.Busy(at(MON + timedelta(days=1), 19, 30), at(MON + timedelta(days=1), 21), "王小明的數學課", "王小明家", "class")]
         r = self.run_plan(busy, weeks=1)
         tue = r["days"][1]
-        # 15 分鐘一格：只有 17:30 可以（17:45 開始會 19:15 下課，再 20 分鐘就 19:35，趕不上）
+        # 30 分鐘一格：只有 17:30 可以（18:00 開始會 19:30 下課，再 20 分鐘就 19:50，趕不上）
         self.assertEqual([(f["firstStart"], f["lastStart"]) for f in tue["free"]], [(17 * 60 + 30, 17 * 60 + 30)])
         self.assertTrue(any(t["from"] == 19 * 60 + 10 and t["to"] == 19 * 60 + 30 for t in tue["travel"]))
 
@@ -112,15 +112,29 @@ class SlotFinderTest(unittest.TestCase):
         self.assertIn("從家裡出發，騎機車約 10 分鐘", next(s for s in r["suggestions"] if s["weekday"] == "週六")["text"])
 
     def test_round_to_half_hour(self):
-        """17:00 下課、過去 20 分鐘：最早 17:20 → 15 分鐘一格是 17:30，建議 17:30"""
+        """17:00 下課、過去 20 分鐘：最早 17:20 → 只排整點、半點，所以是 17:30"""
         busy = [sf.Busy(at(MON, 8), at(MON, 17), "學校上課", SCHOOL)]
         r = self.run_plan(busy, weeks=1, travel_in=maps({SCHOOL: 20}), travel_out=maps({SCHOOL: 20}))
         self.assertEqual(next(s for s in r["suggestions"] if s["weekday"] == "週一")["start"], "17:30")
         busy = [sf.Busy(at(MON, 8), at(MON, 17), "學校上課", SCHOOL)]
         r = self.run_plan(busy, weeks=1, travel_in=maps({SCHOOL: 40}), travel_out=maps({SCHOOL: 40}))
         mon = next(s for s in r["suggestions"] if s["weekday"] == "週一")
-        self.assertEqual(mon["start"], "18:00")   # 17:40 可以，但建議整點 18:00
-        self.assertIn("最早 17:45", mon["text"])
+        self.assertEqual(mon["start"], "18:00")   # 17:40 才到，下一個整點、半點是 18:00
+        self.assertNotIn("最早", mon["text"])
+
+    def test_only_whole_and_half_hours(self):
+        """老師設 17:10 起、行程 18:05 結束：開始時間、可以上課的區間都只會是 :00、:30（不會出現 13:25 那種）"""
+        busy = [sf.Busy(at(MON, 17, 40), at(MON, 18, 5), "開會", SCHOOL)]
+        r = self.run_plan(busy, weeks=1, earliest_weekday=17 * 60 + 10, earliest_weekend=9 * 60 + 5,
+                          travel_in=maps({SCHOOL: 10}), travel_out=maps({SCHOOL: 10}))
+        for d in r["days"]:
+            for f in d["free"]:
+                self.assertEqual((f["firstStart"] % 30, f["lastStart"] % 30), (0, 0), d["label"])
+        for s in r["suggestions"]:
+            if s["start"]:
+                self.assertIn(s["start"][3:], ("00", "30"))
+                self.assertIn(s["latestStart"][3:], ("00", "30"))
+        self.assertEqual(r["days"][0]["free"][0]["firstStart"], 18 * 60 + 30)   # 18:05 + 10 分鐘 → 18:30
 
 
 class TravelRequestTest(unittest.TestCase):

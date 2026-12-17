@@ -237,9 +237,14 @@ def _chat_worker(messages, tools) -> LlmReply:
         elif status == 502:
             # Worker 說 JSON 壞掉時會附上模型原本的回答（raw）：多半只是括號配錯，修好就能用，不用整個重來
             try:
-                raw = resp.json().get("raw") or ""
+                body = resp.json()
             except ValueError:
-                raw = ""
+                body = {}
+            raw = body.get("raw") or ""
+            # 沒有模型的回答、只有原因（例如「Workers AI 額度已用完，Gemini 備用也失敗：…429」）：重試也一樣，
+            # 直接把原因往上丟，老師才會看到「今天的 AI 免費額度用完了」，不是「AI 暫時沒有回應」（12/17 線上實測）
+            if not raw.strip() and body.get("error"):
+                raise LlmError(str(body["error"]))
             step = _repair_json(raw)
             if isinstance(step, dict) and step.get("action") in ("call_tools", "answer"):
                 break

@@ -17,7 +17,7 @@ from typing import Callable
 from mcp_servers.common import TAIPEI
 
 WEEK = "一二三四五六日"
-STEP = 15            # 每 15 分鐘試一個開始時間
+STEP = 30            # 開始時間只排整點、半點（老師：時間用 30 分鐘為單位，不要 13:25 那種）
 GUESS_MINUTES = 30   # 不知道行程在哪、或算不到交通時間時，先抓的交通時間
 
 
@@ -72,6 +72,7 @@ def plan_day(day: date, busy: list[Busy], *, minutes: int, earliest: int, latest
     """一天：哪些時間可以開始上課。回傳畫圖用的資料（行程、交通、可以上課的區間）和每個開始時間的細節。"""
     spans = _day_spans(day, busy)
     ok: dict[int, dict] = {}
+    earliest = -(-earliest // STEP) * STEP   # 最早的時間不是整點、半點就往後找（17:10 → 17:30）
     clash, late = set(), set()   # 不行的原因：撞到的行程、交通趕不上的行程
     for t in range(earliest, latest - minutes + 1, STEP):
         e = t + minutes
@@ -91,7 +92,7 @@ def plan_day(day: date, busy: list[Busy], *, minutes: int, earliest: int, latest
             continue
         ok[t] = {"prev": prev, "next": nxt, "in": tin, "out": tout}
 
-    # 連續的開始時間合成一段（畫圖：綠色＝這段時間裡都可以上課）
+    # 連續的開始時間合成一段（畫圖：淡藍＝這段時間裡都可以上課）
     windows, travel_blocks = [], []
     for t in sorted(ok):
         if windows and t - windows[-1][1] == STEP:
@@ -146,12 +147,8 @@ def _travel_text(b: Busy, tr: tuple[int, str], verb: str) -> str:
 
 
 def _nice(starts: list[int], minutes: int) -> int:
-    """建議的開始時間：最早可以的時間；不是整點或半點的話，往後找最近的整點／半點（還在可以的時間裡才換）。"""
-    first = starts[0]
-    for t in starts:
-        if t % 30 == 0:
-            return t if t - first <= 30 else first
-    return first
+    """建議的開始時間：最早可以的時間（開始時間本來就都是整點、半點）。"""
+    return starts[0]
 
 
 def _prev_text(info: dict, mode_label: str, from_home: tuple | None) -> str:
