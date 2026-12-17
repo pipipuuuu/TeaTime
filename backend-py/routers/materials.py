@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from database import get_db
@@ -207,7 +207,12 @@ def get_curriculum_file(unit_id: str, teacher: str = Depends(current_teacher)):
             file_store.save(name, data, "application/pdf")
         except Exception as e:   # 存不了就算了，這次照樣回傳
             logger.warning("課本原檔存不起來：%s", e)
-    return Response(data, media_type="application/pdf", headers={"Cache-Control": "private, max-age=86400"})
+    # 一次傳回去的話，Cloud Run 不接受超過 32MB 的回應（直接回 500、沒有內容）：課本一章常常 50MB 以上
+    # （12/18 實測自然第1章 58MB），分段傳（chunked）就沒有這個限制
+    def chunks(step=1 << 20):
+        for i in range(0, len(data), step):
+            yield data[i:i + step]
+    return StreamingResponse(chunks(), media_type="application/pdf", headers={"Cache-Control": "private, max-age=86400"})
 
 
 class DriveMaterialReq(BaseModel):

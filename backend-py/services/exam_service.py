@@ -705,7 +705,9 @@ class ExamService:
                 node = json.loads(self._extract_json(raw))
             except Exception:
                 continue
-            stem = (node.get("stem") or "").strip()
+            if not isinstance(node, dict):
+                continue
+            stem = str(node.get("stem") or "").strip()
             if not stem:
                 continue
             self._vlog[raw] = {"status": "na", "made_by": made_by, "note": "題目沒有附答案，沒辦法驗算"}
@@ -1914,7 +1916,7 @@ class ExamService:
                 req.subject or "", req.topic or "", global_start + i, q_type, schema,
                 prefer=self._prefer(sub_type),
             )
-            results.append(raw)
+            results.append(self._tidy_raw(raw))
         return results
 
     def _prefer(self, sub_type: Optional[str]) -> Optional[str]:
@@ -2304,7 +2306,7 @@ class ExamService:
                             why = (f"克漏字第 {'、'.join(map(str, off))} 小題沒有考對應的空格；"
                                    "第 n 小題的 stem 要寫「第 (n) 格應填入：」，選項是填進那一格的字詞")
                     if not why:
-                        items = [json.dumps(q, ensure_ascii=False) for q in arr]
+                        items = [json.dumps(self._tidy_node(q) or {}, ensure_ascii=False) for q in arr]
                         n_items = len(item_types)
                         # 小題沒寫答案：驗算、洩題檢查都做不了（線上出現過整組「尚無答案」、12浬洩題沒擋到），整組重寫
                         missing = [n for n, (q, t) in enumerate(zip(arr, item_types), 1) if not self._raw_has_answer(q, t)]
@@ -2353,9 +2355,33 @@ class ExamService:
             return best[1]
         return None
 
+    @staticmethod
+    def _tidy_node(q) -> Optional[dict]:
+        """AI 回的一題：不是物件（字母、字串、null）回 None；是物件就拿掉值是 null 的欄位"""
+        if not isinstance(q, dict):
+            return None
+        def tidy(v):   # 選項清單裡的 null 也拿掉（選項數量不對，格式檢查會擋下重出）
+            if isinstance(v, dict):
+                return {k: tidy(x) for k, x in v.items() if x is not None}
+            if isinstance(v, list):
+                return [tidy(x) for x in v if x is not None]
+            return v
+        return tidy(q)
+
+    def _tidy_raw(self, raw: Optional[str]) -> Optional[str]:
+        """單題出題的回覆：解析得出來但不是題目（例如只回「B」）→ 空字串（當作沒出成功、重出）；有 null 欄位就拿掉"""
+        if not raw or self._is_mock(raw):
+            return raw
+        try:
+            node = json.loads(self._extract_json(raw))
+        except Exception:
+            return raw   # 解析不出來：照原本流程（驗證會說 JSON 解析失敗，重出）
+        q = self._tidy_node(node)
+        return json.dumps(q, ensure_ascii=False) if q else ""
+
     def _stem_of(self, raw: str) -> str:
         try:
-            return (json.loads(self._extract_json(raw)).get("stem") or "").strip()
+            return str(json.loads(self._extract_json(raw)).get("stem") or "").strip()
         except Exception:
             return ""
 
@@ -2363,10 +2389,12 @@ class ExamService:
         try:
             clean = self._extract_json(raw)
             data = json.loads(clean)
-            arr = data.get("questions", [])
+            arr = data.get("questions", []) if isinstance(data, dict) else []
             if not isinstance(arr, list) or not arr:
                 return []
-            return [json.dumps(q, ensure_ascii=False) for q in arr]
+            # 付費 AI 偶爾在題目位置回一個字母（「B」）或 null、欄位寫 null：不是題目的丟掉（不夠的題數會補出），
+            # 是題目的把 null 欄位拿掉（不然後面 node.get("stem", "").strip() 會整次出題出錯，12/18 線上自然科實測）
+            return [json.dumps(q, ensure_ascii=False) for q in map(self._tidy_node, arr) if q]
         except Exception as e:
             logger.warning("批次 JSON 解析失敗：%s", e)
             return []

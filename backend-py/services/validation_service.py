@@ -207,7 +207,11 @@ class ValidationPipelineService:
         except Exception as e:
             return _fail(f"AI 回傳內容無法解析為 JSON：{e}")
 
-        if not node.get("stem", "").strip():
+        if not isinstance(node, dict):   # 付費 AI 偶爾只回一個字母（「B」）：不是題目
+            return _fail("AI 回的不是題目")
+        node = {k: ([x for x in v if x is not None] if isinstance(v, list) else v)
+                for k, v in node.items() if v is not None}   # 欄位、選項寫 null 當作沒寫
+        if not str(node.get("stem") or "").strip():
             return _fail("缺少題幹（stem）欄位")
 
         validators = {
