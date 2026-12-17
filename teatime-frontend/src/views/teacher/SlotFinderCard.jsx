@@ -3,14 +3,15 @@
 // 這是什麼：AI 助理的「接新學生」，分三步：
 //   1. NewStudentCard：先問老師每堂上多久、想排在什麼時段、在哪裡上（老師話裡講了的先填好），
 //      直接呼叫 MCP 工具 calendar/find_new_student_slots（不經過 AI：AI 額度用完也能排）。
-//   2. SlotFinderCard：時段圖。每一天的 Google 日曆行程（灰）、TeaTime 的課（玫瑰色）、交通（橘色斜線）、
-//      可以上課的時間（淡淡的 TeaTime 藍）。點圖上淡藍的地方、或上面的建議，就選好時間（只能選整點、半點）。
+//   2. SlotFinderCard：時段圖。每一天的 Google 日曆行程（灰）、TeaTime 的課（珊瑚色）、交通（奶油色）、
+//      可以上課的時間（淡淡的灰藍）。點圖上淡藍的地方、或上面的建議，就選好時間（只能選整點、半點）。
 //   3. AddClassForm：選好時間後填加課資料（學生、科目、主題、每週排幾週、地點），先用同樣的條件
 //      再查一次要排的那幾週（含交通），老師核准後逐堂呼叫 calendar/create_class。
 //   AI 自己呼叫 find_new_student_slots 時，回答下面也是畫這張圖（資料是後端程式算好的，AI 沒有改過）。
-// 顏色：玫瑰 #B0665E、TeaTime 藍 #8299A8、沙金 #CDA764（交通）用 dataviz 的 validate_palette 檢查過（色盲、一般人都分得出來）；
-//   交通以前用橘 #D08A28，和 TeaTime 的莫蘭迪色不搭（老師 12/17），改成柔和的沙金。
-//   Google 行程用灰色當背景資訊。每一格另外有字、斜線或虛線框和滑鼠說明，不只靠顏色。
+// 顏色：照老師 12/18 給的色票（灰藍 #7B94A5、霧藍 #CDD9DB、淺灰 #E0DEE1、珊瑚 #E58C84、奶油 #F6E9DF），
+//   交通不要斜線條紋（老師：很醜）。這五個顏色明度很接近，dataviz 的 validate_palette 檢查「只看顏色」分不清楚
+//   （霧藍和淺灰 ΔE 只有 3），所以每一種格子還要用「形狀」分：TeaTime 的課＝左邊珊瑚色實線、Google 行程＝左邊灰色實線、
+//   交通＝奶油色沒有邊線、可以上課＝虛線框、選好的時段＝實心灰藍；每一格都有字和滑鼠說明，上面另外用文字列出讀到的行程。
 // ======================================================================
 import { Fragment, useMemo, useState } from 'react';
 import { MapPin, ExternalLink, AlertTriangle, Check, Minus, X, Loader, Search, CalendarPlus, Pencil } from 'lucide-react';
@@ -20,18 +21,24 @@ import { ApprovalDialog, Btn } from './ui.jsx';
 import { friendlyError } from '../../errors.js';
 import { parseNewStudentText } from './newStudentText.js';
 
-const BLUE = '#8299A8';          // TeaTime 藍：可以上課（淡）、選好的時段（實心）
-const BLUE_INK = '#56707F';      // 淡藍底上的字（對比比 #8299A8 夠）
-const ROSE = '#B0665E';          // TeaTime 已經排的課
-const SAND = '#CDA764';          // 交通（斜線）
-const SAND_INK = '#7D6536';      // 沙金底上的字、提醒的圖示
+const SLATE = '#7B94A5';         // 灰藍：選好的時段（實心）、可以上課的虛線框
+const SLATE_INK = '#4E6575';     // 霧藍底上的字（對比 4.7）
+const MIST = '#CDD9DB';          // 霧藍：可以上課（淡）、推薦
+const CORAL = '#E58C84';         // 珊瑚：TeaTime 已經排的課
+const CORAL_INK = '#A9554C';     // 珊瑚色的字（白底對比 5.1）
+const CREAM = '#F6E9DF';         // 奶油：交通、提醒框
+const WARM_INK = '#80503D';      // 奶油底上的字、提醒的圖示（交通格對比 4.9）
+const GRAY = '#E0DEE1';          // 淺灰：Google 日曆的行程
+const GRAY_EDGE = '#A9A6AE';
 const INK = '#5D5963';
 const HOUR_PX = 36;
 const WD = '一二三四五六日';       // 後端的星期：0＝週一 … 6＝週日
 const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const toMin = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
-const HATCH = `repeating-linear-gradient(45deg, ${SAND}4D 0 4px, ${SAND}1A 4px 8px)`;
-const FREE = { backgroundColor: `${BLUE}2E`, border: `1px dashed ${BLUE}`, color: BLUE_INK };
+const FREE = { backgroundColor: `${MIST}80`, border: `1px dashed ${SLATE}`, color: SLATE_INK };
+const CLASS = { backgroundColor: `${CORAL}59`, borderLeft: `3px solid ${CORAL}`, color: INK };
+const GOOGLE = { backgroundColor: GRAY, borderLeft: `3px solid ${GRAY_EDGE}`, color: INK };
+const TRAVEL = { backgroundColor: '#F2DFD0', border: '1px solid #DDBBA2', color: WARM_INK };   // 奶油色深一點（原色在白底上看不到）；不要斜線條紋
 const dur = (m) => (m % 60 ? (m > 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m} 分鐘`) : `${m / 60} 小時`);
 const lessonText = (m) => (m === 90 ? '1.5 小時' : m === 150 ? '2.5 小時' : dur(m));
 
@@ -43,8 +50,8 @@ const pyWeekday = (s) => (dayObj(s).getUTCDay() + 6) % 7;
 const tomorrow = () => { const d = new Date(Date.now() + 8 * 3600000); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
 
 const STATUS = {
-    all: { icon: Check, text: '每週都可以', color: BLUE_INK, bg: `${BLUE}14` },
-    some: { icon: Minus, text: '部分週可以', color: SAND_INK, bg: `${SAND}1A` },
+    all: { icon: Check, text: '每週都可以', color: SLATE_INK, bg: `${MIST}59` },
+    some: { icon: Minus, text: '部分週可以', color: WARM_INK, bg: `${CREAM}B3` },
     none: { icon: X, text: '排不下', color: '#8C8892', bg: '#F4F4F1' },
 };
 const HALF_HOURS = Array.from({ length: 36 }, (_, i) => hm(6 * 60 + i * 30));   // 06:00 … 23:30
@@ -158,8 +165,8 @@ export function NewStudentCard({ question, onDone }) {
                         <div className="text-xs text-[#8299A8] leading-relaxed">
                             {g?.connected
                                 ? `會看 TeaTime 的課和 Google 日曆${g.events ? '的行程（含地點）' : '的忙碌時段'}。`
-                                : <span className="text-[#7D6536]">還沒連接 Google 日曆，只會看 TeaTime 的課（到「行事曆」按「連接 Google 日曆」，學校課表等行程才會算進來）。</span>}
-                            {!s.mapsReady && <span className="text-[#7D6536]"> Google 地圖還沒設定，交通時間會先抓 30 分鐘。</span>}
+                                : <span className="text-[#80503D]">還沒連接 Google 日曆，只會看 TeaTime 的課（到「行事曆」按「連接 Google 日曆」，學校課表等行程才會算進來）。</span>}
+                            {!s.mapsReady && <span className="text-[#80503D]"> Google 地圖還沒設定，交通時間會先抓 30 分鐘。</span>}
                         </div>
                     )}
 
@@ -281,10 +288,10 @@ export default function SlotFinderCard({ data, summary, onDone, done }) {
                                 <Icon className="w-3.5 h-3.5" />{st.text}
                             </span>
                             <span className="flex-1 leading-relaxed">
-                                {s.rank && <span className="mr-1 text-[11px] text-white rounded px-1 py-px" style={{ backgroundColor: BLUE_INK }}>推薦 {s.rank}</span>}
+                                {s.rank && <span className="mr-1 text-[11px] text-white rounded px-1 py-px" style={{ backgroundColor: SLATE_INK }}>推薦 {s.rank}</span>}
                                 {s.text}
                             </span>
-                            {can && <span className="flex-shrink-0 text-[11px] underline" style={{ color: BLUE_INK }}>選這個</span>}
+                            {can && <span className="flex-shrink-0 text-[11px] underline" style={{ color: SLATE_INK }}>選這個</span>}
                         </button>
                     );
                 })}
@@ -311,7 +318,7 @@ export default function SlotFinderCard({ data, summary, onDone, done }) {
                         <span className="flex-1">
                             {d.busy.length ? d.busy.map((b, i) => (
                                 <span key={i} className="inline-flex items-center gap-1 mr-3">
-                                    <span className="w-2 h-2 rounded-sm flex-shrink-0" style={{ backgroundColor: b.source === 'class' ? ROSE : '#A9A69C' }} />
+                                    <span className="w-2 h-2 rounded-sm flex-shrink-0" style={{ backgroundColor: b.source === 'class' ? CORAL : GRAY_EDGE }} />
                                     {b.to - b.from >= 24 * 60 ? '整天' : `${hm(b.from)}–${hm(b.to)}`} {b.label}
                                     <span className="text-[#8C8892]">{b.source === 'class' ? '（TeaTime）' : '（Google）'}{b.place ? ` ${b.place.length > 18 ? `${b.place.slice(0, 18)}…` : b.place}` : ''}</span>
                                 </span>
@@ -326,7 +333,7 @@ export default function SlotFinderCard({ data, summary, onDone, done }) {
                 <div className="grid min-w-[560px] pt-1 pb-2" style={{ gridTemplateColumns: `40px repeat(${shown.length}, minmax(64px, 1fr))` }}>
                     <div />
                     {shown.map(d => (
-                        <div key={d.date} className={`text-center text-[11.5px] pb-1 ${sel?.weekday === d.weekday ? 'font-bold' : ''}`} style={sel?.weekday === d.weekday ? { color: BLUE_INK } : undefined}>{d.label}</div>
+                        <div key={d.date} className={`text-center text-[11.5px] pb-1 ${sel?.weekday === d.weekday ? 'font-bold' : ''}`} style={sel?.weekday === d.weekday ? { color: SLATE_INK } : undefined}>{d.label}</div>
                     ))}
                     {/* 時間軸 */}
                     <div className="relative" style={{ height }}>
@@ -340,7 +347,7 @@ export default function SlotFinderCard({ data, summary, onDone, done }) {
                         const showTop = !sel && top?.start && (top.okDates || []).includes(d.label);
                         const over = showTop ? [toMin(top.start), toMin(top.end)] : (mine || sameWd) ? [sel.start, sel.start + minutes] : null;
                         return (
-                            <div key={d.date} className="relative border-l border-[#E8E6E1]" style={{ height, ...(sel?.weekday === d.weekday && { backgroundColor: `${BLUE}0D` }) }}>
+                            <div key={d.date} className="relative border-l border-[#E8E6E1]" style={{ height, ...(sel?.weekday === d.weekday && { backgroundColor: `${MIST}33` }) }}>
                                 {/* 每小時、每半小時的格線 */}
                                 {Array.from({ length: (viewEnd - viewStart) / 30 }, (_, i) => (
                                     <div key={i} className={`absolute left-0 right-0 border-t ${i % 2 ? 'border-dashed border-[#F4F2EE]' : 'border-[#ECEAE4]'}`} style={{ top: (i * hp) / 2 }} />
@@ -352,21 +359,20 @@ export default function SlotFinderCard({ data, summary, onDone, done }) {
                                     `${d.label} ${hm(f.firstStart)}～${hm(f.lastStart)} 之間開始都可以（上到 ${hm(f.to)}）${canPick ? '，點一下選這個時間' : ''}`,
                                     '', canPick ? (e) => clickFree(d, f, e) : undefined, freeLabelAt(f, over)))}
                                 {d.busy.map((b, i) => block(`b${i}`, b.from, b.to,
-                                    b.source === 'class' ? { backgroundColor: `${ROSE}24`, borderLeft: `3px solid ${ROSE}`, color: INK }
-                                        : { backgroundColor: '#E6E3DC', borderLeft: '3px solid #A9A69C', color: INK },
+                                    b.source === 'class' ? CLASS : GOOGLE,
                                     b.label, `${d.label} ${hm(b.from)}–${hm(b.to)} ${b.label}${b.source === 'class' ? '（TeaTime 的課）' : '（Google 日曆）'}${b.place ? `・${b.place}` : '・沒有寫地點'}`))}
                                 {d.travel.map((t, i) => block(`t${i}`, t.from, t.to,
-                                    { background: HATCH, borderLeft: `3px solid ${SAND}`, color: INK },
+                                    TRAVEL,
                                     `交通 ${t.minutes} 分`, `${d.label} ${hm(t.from)}–${hm(t.to)} 交通：${t.text}`))}
-                                {showTop && block('top', toMin(top.start), toMin(top.end), { backgroundColor: `${BLUE}59`, border: `2px solid ${BLUE}`, color: INK },
+                                {showTop && block('top', toMin(top.start), toMin(top.end), { backgroundColor: MIST, border: `2px solid ${SLATE}`, color: INK },
                                     `推薦 ${top.start}–${top.end}`, `推薦：${d.label} ${top.start}–${top.end}${canPick ? '，點一下選這個時間' : ''}`, 'font-medium z-10',
                                     canPick ? () => pick(d, toMin(top.start)) : undefined)}
-                                {mine && block('sel', sel.start, sel.start + minutes, { backgroundColor: BLUE, color: 'white', boxShadow: '0 0 0 2px white' },
+                                {mine && block('sel', sel.start, sel.start + minutes, { backgroundColor: SLATE, color: 'white', boxShadow: '0 0 0 2px white' },
                                     `${hm(sel.start)}–${hm(sel.start + minutes)}`, `選好的時間：${d.label} ${hm(sel.start)}–${hm(sel.start + minutes)}`, 'font-medium z-10')}
                                 {sameWd && (okAt(d, sel.start)
-                                    ? block('same', sel.start, sel.start + minutes, { backgroundColor: `${BLUE}A6`, color: 'white' },
+                                    ? block('same', sel.start, sel.start + minutes, { backgroundColor: `${SLATE}D9`, color: 'white' },
                                         '每週同時間', `${d.label} ${hm(sel.start)}–${hm(sel.start + minutes)} 也可以（每週同一時間）`, 'z-10')
-                                    : block('same', sel.start, sel.start + minutes, { border: `2px dashed ${ROSE}`, color: ROSE, backgroundColor: 'white' },
+                                    : block('same', sel.start, sel.start + minutes, { border: `2px dashed ${CORAL}`, color: CORAL_INK, backgroundColor: 'white' },
                                         '這天不行', `${d.label} ${hm(sel.start)}–${hm(sel.start + minutes)} 不行：${whyNot(d, sel.start, minutes)}`, 'font-medium z-10'))}
                                 {!d.free.length && d.why && (
                                     <div className="absolute left-1 right-1 bottom-1 text-[10px] text-[#8C8892] leading-tight" title={d.why}>排不下</div>
@@ -382,19 +388,18 @@ export default function SlotFinderCard({ data, summary, onDone, done }) {
 
             {/* 圖例 */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-                {[[{ backgroundColor: '#E6E3DC', borderLeft: '3px solid #A9A69C' }, 'Google 日曆的行程'],
-                    [{ backgroundColor: `${ROSE}24`, borderLeft: `3px solid ${ROSE}` }, 'TeaTime 的課'],
-                    [{ background: HATCH }, '交通時間'], [FREE, '可以上課'], [{ backgroundColor: BLUE }, '選好的時段'],
+                {[[GOOGLE, 'Google 日曆的行程'], [CLASS, 'TeaTime 的課'],
+                    [TRAVEL, '交通時間'], [FREE, '可以上課'], [{ backgroundColor: SLATE }, '選好的時段'],
                     [{ backgroundColor: '#F7F6F3', border: '1px solid #D9D6CF' }, '不排課的時間']].map(([st, t]) => (
                     <span key={t} className="flex items-center gap-1"><span className="w-3 h-3 rounded-[3px]" style={st} />{t}</span>
                 ))}
             </div>
 
             {data.notes?.length > 0 && (
-                <div className="rounded-lg bg-[#CDA76414] border border-[#CDA76440] px-3 py-2 space-y-1">
+                <div className="rounded-lg bg-[#F6E9DF99] border border-[#EBD6C6] px-3 py-2 space-y-1">
                     {data.notes.map((n, i) => (
                         <Fragment key={i}>
-                            <div className="flex items-start gap-1.5 text-xs leading-relaxed"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-[#7D6536]" />{n}</div>
+                            <div className="flex items-start gap-1.5 text-xs leading-relaxed"><AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-[#80503D]" />{n}</div>
                         </Fragment>
                     ))}
                 </div>
