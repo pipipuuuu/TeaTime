@@ -3,7 +3,7 @@
 # 這是什麼：組出題用的 system prompt／user prompt，以及要求 AI 回傳的 JSON Schema（結構化輸出）。
 # 對應課程（PPT）：【第 5 週 P14–P17】提示設計原則；【第 6 週 P26】提示是 AI 推理的橋樑
 # ======================================================================
-from services import charts
+from services import charts, math_check
 from services.syllabus_service import assign_block
 import re
 from typing import Optional, Dict, Any, List
@@ -310,6 +310,8 @@ class PromptService:
             intro = f"你是一位台灣{grade}「{subject}」課程的資深命題教師，題目要符合這門課的專業內容與用語。\n\n"
         if subject == "國文":   # 國文題型定義、鑑別度、形近音近字（單題和題組的 system prompt 都經過這裡）
             intro += ZH_RULES + "\n"
+        if math_check.is_math(subject):   # 只有數學科：分數寫法、答案要在選項裡（其他科目的提示詞不變）
+            intro += math_check.PROMPT_RULE + "\n"
         return intro
 
     def build_system_prompt(self, subject: str, grade: str, q_type: str = "single") -> str:
