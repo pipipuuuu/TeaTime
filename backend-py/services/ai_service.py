@@ -248,7 +248,10 @@ class AIService:
         if only:
             names = [n for n in names if n == prefer]
         if self.images:   # 看圖：只有 Gemini 看得懂圖片（Cloudflare 的 Llama 只吃文字）
-            names = [n for n in names if n == "gemini"] or (["gemini"] if self._has("gemini") else [])
+            # 先用老師付費的 Gemini（atp-review），不能用（沒設定、到上限）才用免費的 Gemini（12/18 決定：付費的是預設）
+            now = time.time()
+            names = sorted([n for n in ("atp-review", "gemini") if self._has(n)],
+                           key=lambda n: self._cooldown.get(n, 0) > now)
             if not names:
                 self.last_error = "讀圖要用 Gemini，但 .env 沒有設定 GEMINI_API_KEY"
                 return None
@@ -256,6 +259,8 @@ class AIService:
             try:
                 if name in ATP_ROLE:
                     result = self._call_atp(name, system, user, schema, max_tokens, temperature, timeout)
+                    if result is None and self.images and name == "atp-review":
+                        logger.warning("看圖改用付費 Gemini 也失敗：%s", self.last_error)
                 elif name == "cloudflare":
                     # Worker 單次回覆上限 2048 tokens
                     result = self._call_worker(system, user, schema, max_tokens=min(max_tokens, 2048), timeout=timeout)
@@ -300,12 +305,14 @@ class AIService:
         if schema:   # GPT／Claude／Gemini 看得懂 JSON Schema，直接附上（比範例精確：必填、選項數量）
             system = (system + "\n\n請直接回傳一個 JSON 物件，不要 markdown、不要其他文字，結構照這個 JSON Schema：\n"
                       + json.dumps(schema, ensure_ascii=False, separators=(",", ":")))
+        if self.images:
+            user = f"（上面依序是教材的第 1～{len(self.images)} 張圖片）\n\n" + user
         messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": user}]
         if name == "atp-verify":   # 實測 Claude 驗算一批常寫到 2,048 token 被截斷（輸出便宜，放寬到 4,096）
             max_tokens = max(max_tokens, 4096)
         try:
             out = atp.chat(ATP_ROLE[name], messages, max_tokens=max_tokens, temperature=min(temperature, 1.0),
-                           json_mode=bool(schema), timeout=timeout)
+                           json_mode=bool(schema), timeout=timeout, images=list(self.images) or None)
         except atp.AtpError as e:
             if e.kind == "rate":
                 raise AIQuotaError(str(e), daily=False, wait=e.wait)
@@ -620,8 +627,9 @@ class AIService:
         made_by, err = self.last_provider, self.last_error
         self.last_ask_error = None
         try:
-            # 要 Gemini 判斷：先用免費的 Gemini 金鑰；沒額度、沒設定才用老師付費的 Gemini（同一系列的模型，判斷品質一樣）
-            cands = [name] + (["atp-review"] if name == "gemini" else [])
+            # 要 Gemini 判斷：先用老師付費的 Gemini（12/18 決定：付費的是預設，免費的常常額度用完）；
+            # 付費的不能用（沒設定、到每日上限）才用免費的 Gemini 金鑰（同一系列的模型，判斷品質一樣）
+            cands = (["atp-review"] if name == "gemini" else []) + [name]
             why = []
             for n in cands:
                 if not self._has(n):

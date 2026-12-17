@@ -182,7 +182,7 @@ def family(model: str) -> str:
 
 
 def _request(fam: str, model: str, messages: List[dict], max_tokens: int, temperature: float,
-             json_mode: bool, tools: Optional[list]) -> Tuple[str, dict]:
+             json_mode: bool, tools: Optional[list], images: Optional[list] = None) -> Tuple[str, dict]:
     """組出這一種入口的網址和內容（都一定送 stream: false；思考預設關掉）"""
     system = "\n\n".join(m["content"] for m in messages if m.get("role") == "system" and m.get("content"))
     convo = [m for m in messages if m.get("role") != "system"]
@@ -214,6 +214,9 @@ def _request(fam: str, model: str, messages: List[dict], max_tokens: int, temper
         gen["thinkingConfig"] = {"thinkingBudget": 0}
     payload = {"contents": [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m.get("content") or ""}]}
                             for m in convo], "generationConfig": gen}
+    if images and payload["contents"]:   # 看圖：圖片放在最後一則使用者訊息的文字前面（和免費 Gemini 的做法一樣）
+        payload["contents"][-1]["parts"] = ([{"inline_data": {"mime_type": im.get("mime") or "image/jpeg", "data": im["data"]}}
+                                             for im in images] + payload["contents"][-1]["parts"])
     if system:
         payload["systemInstruction"] = {"parts": [{"text": system}]}
     return f"{base_url()}/models/{model}:generateContent", payload
@@ -239,8 +242,10 @@ def _parse(fam: str, data: dict) -> Tuple[str, list, int, int, int]:
 
 
 def chat(role: str, messages: List[dict], *, max_tokens: int = 2048, temperature: float = 0.3,
-         json_mode: bool = False, tools: Optional[list] = None, timeout: int = 180) -> dict:
-    """呼叫一次付費 AI。回傳 {"content", "tool_calls", "model", "usd", ...}；不能用或失敗丟 AtpError。"""
+         json_mode: bool = False, tools: Optional[list] = None, timeout: int = 180,
+         images: Optional[list] = None) -> dict:
+    """呼叫一次付費 AI。回傳 {"content", "tool_calls", "model", "usd", ...}；不能用或失敗丟 AtpError。
+    images：看圖（[{mime, data(base64)}]，附在最後一則使用者訊息前面），只有 Gemini 系列可以（讀課本裡的圖）。"""
     global _last_error
     model = model_for(role)
     why = usable(role)
@@ -251,10 +256,12 @@ def chat(role: str, messages: List[dict], *, max_tokens: int = 2048, temperature
     fam = family(model)
     if tools and fam != "openai":
         raise AtpError("model", f"「{model}」在這裡不能用工具呼叫（AI 助理請用 gpt 系列）")
+    if images and fam != "gemini":
+        raise AtpError("model", f"「{model}」在這裡不能看圖（看圖請用 gemini 系列）")
     headers = {"Authorization": f"Bearer {key()}", "x-api-key": key(), "x-goog-api-key": key(),
                "anthropic-version": "2023-06-01", "Content-Type": "application/json"}
     for _ in range(3):   # 只為了拿掉模型不收的欄位再送；其他錯誤不在這裡重試
-        url, payload = _request(fam, model, messages, max_tokens, temperature, json_mode, tools)
+        url, payload = _request(fam, model, messages, max_tokens, temperature, json_mode, tools, images)
         try:
             resp = requests.post(url, json=payload, headers=headers, timeout=timeout)
         except Exception as e:

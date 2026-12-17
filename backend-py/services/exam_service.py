@@ -1942,6 +1942,8 @@ class ExamService:
         total = min(sum(self._section_count(s) for s in sections), MAX_QUESTIONS)
         flagged = self._flagged = []   # 答案 AI 沒辦法確定、請老師確認的題目（done 事件會帶給前端）
         self._balancer = AnswerBalancer()   # 每一份考卷重新算 A～D 各當過幾次答案
+        # 自然科的解析常寫「B、C、D 都不是」「B 的魚類」：對調選項時這種寫法的字母也要跟著換（12/18 線上實測解析指錯選項）
+        self._balancer.loose_refs = is_science(req.subject)
         doubt: dict = {}               # 題號 → (題目, 原因)：驗算對不上、先放著等補題換掉的題目
         batch_id = uuid.uuid4()
         idx = 0
@@ -2106,6 +2108,8 @@ class ExamService:
                             gr = self._group_with_retry(req, sec, [q_type] * size, idx + 1,
                                                         [r.stem_text for r in results if r.stem_text], group_contexts)
                         self.prompt.assigned = []
+                        if gr and is_science(req.subject):   # 表格寫成同一行（「；」分列）：改成一列一行，才畫得出圖、排得成表格
+                            gr = (charts.tidy_sci_table(gr[0]),) + tuple(gr[1:])
                         if gr:
                             group_contexts.append(gr[0])
                         group_syl = self._syl_extra(None, idx + 1)

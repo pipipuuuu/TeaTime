@@ -79,7 +79,8 @@ class FigureService:
         self.last_error: Optional[str] = None
 
     def available(self) -> bool:
-        return bool(self.ai.api_keys)
+        # 免費 Gemini 金鑰，或老師付費的 Gemini（atp-review）其中一個能用就可以看圖
+        return bool(self.ai.api_keys) or self.ai._has("atp-review")
 
     def read_pages(self, pages: List[Dict]) -> Dict[int, List[dict]]:
         """pages：[{page, data, mime}]（data 是 base64）。回傳 {頁碼: [{box_2d, kind, description}]}；

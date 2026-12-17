@@ -1394,6 +1394,38 @@ def _sci_table(context: str) -> Optional[List[List[str]]]:
     return rows if len(rows) >= 3 else None
 
 
+def tidy_sci_table(context: str) -> str:
+    """AI 有時把表格寫在同一行、用「；」分列（12/18 線上實測：「記錄如下：物鏡倍率｜細胞數；4倍｜52個；10倍｜14個」），
+    這樣程式畫不出圖、考卷也排不成表格：改成一列一行。本來就一列一行的不動。"""
+    out = []
+    for line in (context or "").split("\n"):
+        parts = [p for p in _re_sci.split(r"[；;]", line)]
+        if sum(1 for p in parts if _re_sci.search(r"[｜|]", p)) < 3:
+            out.append(line)
+            continue
+        rows, after = [], []
+        for k, p in enumerate(parts):
+            if _re_sci.search(r"[｜|]", p) and not after:
+                if not rows:   # 第一列前面的說明文字（「記錄如下：」）留在原本那一行
+                    m = _re_sci.match(r"^(.*[：:。，,]\s*)([^：:。，,]*[｜|].*)$", p)
+                    if m:
+                        out.append(m.group(1).rstrip())
+                        p = m.group(2)
+                end = _re_sci.match(r"^(.*?[｜|][^。]*?)\s*[。]\s*(.*)$", p)
+                if end:   # 最後一列後面接著寫的文字（「。她發現…」）放到表格下面
+                    rows.append(end.group(1).strip())
+                    if end.group(2).strip():
+                        after.append(end.group(2).strip())
+                else:
+                    rows.append(p.strip())
+            else:
+                (after if rows else out).append(p.strip())
+        out.extend(r for r in rows if r)
+        if after:
+            out.append("；".join(after))
+    return "\n".join(out)
+
+
 def science_chart(context: str) -> Optional[dict]:
     """自然題組的題材 → 程式畫的圖（content.figure 的格式，和 render 一樣）；畫不出有意義的圖回 None。
     第一欄是數字（時間、溫度、距離…）：折線圖；第一欄是名稱（甲、乙、丙試管）：長條圖。

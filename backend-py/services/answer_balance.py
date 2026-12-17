@@ -43,12 +43,17 @@ def can_shuffle(options) -> bool:
     return True
 
 
-def _swap_letters(text: str, a: str, b: str) -> str:
+# 中文解析裡單獨出現的選項字母（「B、C、D 都不是」「B 的魚類」「A搭配後」）：前後不是英文字母、數字，
+# 也不是 °C、維生素A、A型 這類。只給自然科用（英文科的解析裡「A」可能是英文單字）
+_LOOSE_REF = re.compile(r"((?<![A-Za-z0-9°℃素]))([A-D])((?![A-Za-z0-9型]))")
+
+
+def _swap_letters(text: str, a: str, b: str, loose: bool = False) -> str:
     """文字裡指到選項 a 的改成 b、指到 b 的改成 a（一次換，不會換兩次）"""
     if not text or a == b:
         return text
     swap = {a: b, b: a}
-    for pat in _REF_PATTERNS:
+    for pat in ([_LOOSE_REF] if loose else _REF_PATTERNS):
         text = pat.sub(lambda m: m.group(1) + swap.get(m.group(2), m.group(2)) + m.group(3), text)
     return text
 
@@ -58,6 +63,7 @@ class AnswerBalancer:
 
     def __init__(self):
         self.counts = Counter({c: 0 for c in LETTERS})
+        self.loose_refs = False   # True：解析裡單獨出現的字母也換（自然科，見 _LOOSE_REF）
 
     def balance_node(self, node: dict) -> dict:
         """單選題（dict）：正確選項換到最少用的位置。回傳同一個 dict（已經換好）。"""
@@ -80,7 +86,7 @@ class AnswerBalancer:
         node["options"] = [f"{LETTERS[k]}. {t}" for k, t in enumerate(texts)]
         node["answer"] = target
         if node.get("explanation"):
-            node["explanation"] = _swap_letters(str(node["explanation"]), cur, target)
+            node["explanation"] = _swap_letters(str(node["explanation"]), cur, target, self.loose_refs)
         return node
 
     def balance_raw(self, raw: Optional[str], extract_json=None) -> Optional[str]:

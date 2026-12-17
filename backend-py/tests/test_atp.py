@@ -193,15 +193,16 @@ class Routing(AtpBase):
         self.assertEqual(ai.last_provider, "cloudflare")
         self.assertEqual(out, '{"ok":1}')
 
-    def test_gemini_review_free_key_first(self):
+    def test_gemini_review_paid_first(self):
+        # 12/18 決定：付費的是預設，有免費金鑰也先用老師付費的 Gemini
         os.environ["GEMINI_API_KEY"] = "free-key"
         ai = AIService()
         with mock.patch.object(AIService, "_call_gemini", return_value='{"r":1}') as free, \
-                mock.patch("services.atp.requests.post") as post:
+                mock.patch("services.atp.requests.post", return_value=FakeResp(body=gemini_body())) as post:
             out = ai.ask_only("gemini", "sys", "user", {"type": "object"})
-        free.assert_called_once()
-        post.assert_not_called()
-        self.assertEqual(out, '{"r":1}')
+        free.assert_not_called()
+        self.assertIn("gemini-3-5-flash-lite", post.call_args.args[0])
+        self.assertEqual(json.loads(out), {"r": 2})
 
     def test_gemini_review_paid_when_free_is_out(self):
         os.environ["GEMINI_API_KEY"] = ""
