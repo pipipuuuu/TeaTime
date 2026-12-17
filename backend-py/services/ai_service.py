@@ -248,7 +248,8 @@ class AIService:
         if only:
             names = [n for n in names if n == prefer]
         if self.images:   # 看圖：只有 Gemini 看得懂圖片（Cloudflare 的 Llama 只吃文字）
-            # 先用老師付費的 Gemini（atp-review），不能用（沒設定、到上限）才用免費的 Gemini（12/18 決定：付費的是預設）
+            # 看圖先用老師付費的 Gemini（atp-review）：免費的常常額度用完、課本原圖就讀不到（12/18 決定）；
+            # 付費的不能用（沒設定、到上限）才用免費的 Gemini。洩題、重複這些檢查還是先用免費的（ask_only）
             now = time.time()
             names = sorted([n for n in ("atp-review", "gemini") if self._has(n)],
                            key=lambda n: self._cooldown.get(n, 0) > now)
@@ -627,9 +628,8 @@ class AIService:
         made_by, err = self.last_provider, self.last_error
         self.last_ask_error = None
         try:
-            # 要 Gemini 判斷：先用老師付費的 Gemini（12/18 決定：付費的是預設，免費的常常額度用完）；
-            # 付費的不能用（沒設定、到每日上限）才用免費的 Gemini 金鑰（同一系列的模型，判斷品質一樣）
-            cands = (["atp-review"] if name == "gemini" else []) + [name]
+            # 要 Gemini 判斷：先用免費的 Gemini 金鑰；沒額度、沒設定才用老師付費的 Gemini（同一系列的模型，判斷品質一樣）
+            cands = [name] + (["atp-review"] if name == "gemini" else [])
             why = []
             for n in cands:
                 if not self._has(n):
