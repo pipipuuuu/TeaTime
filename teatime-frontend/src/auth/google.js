@@ -8,6 +8,8 @@
 //   【第 9 週 P10】身分驗證；【第 11 週 P58–P59】OAuth 授權與信任
 //   【第 9 週 P33】最小權限：日曆平常只用 freebusy（行程地點老師可以不勾）、雲端只要 drive.file（只看得到老師自己選的檔案）
 // ======================================================================
+import { callTool, getActor } from '../mcp/client.js';
+
 // 用 Google 登入（Sign in with Google）。
 // 按鈕由 Google 的 GIS 畫，按下去選 Gmail 帳號，Google 回傳一張 ID token（credential），
 // 再交給後端 /api/auth/google 驗證：第一次登入會自動建帳號，回傳使用者資料和登入憑證（session）。
@@ -122,9 +124,12 @@ async function requestToken(scope, what) {
 //   才知道老師前一個行程在哪（例如學校上課到 17:00），用 Google 地圖算交通時間；只在那次計算用，後端不存。
 // 兩種都不能改老師的日曆。連接一次就好：Google 給的一次性授權碼交給後端，後端換成長期授權、加密保存，之後登入就不用再連。
 // 只能連接登入 TeaTime 的那個 Google 帳號（後端會比對 email）。
+// 訪客示範老師（王老師）沒有 Google 登入、不能自己連接；資料庫裡有幫他接好的日曆時（demo 用），
+// 改從 MCP 問：get_travel_settings 看有沒有連接、list_classes 的 googleBusy 拿忙碌時段（後端一樣只給時間）。
 const FREEBUSY_SCOPE = 'https://www.googleapis.com/auth/calendar.freebusy';
 const EVENTS_SCOPES = 'https://www.googleapis.com/auth/calendar.events.readonly https://www.googleapis.com/auth/calendar.calendarlist.readonly';
-let calendar = { connected: false, email: null, owner: '', events: false };
+let calendar = { connected: false, email: null, owner: '', events: false, demo: false };
+const isGuestTeacher = () => !signedInEmail() && getActor().role === 'teacher';
 
 function sessionHeader() {
     try { return { 'X-TeaTime-Session': JSON.parse(sessionStorage.getItem('teatime_user'))?.session || '' }; } catch { return {}; }
@@ -146,10 +151,17 @@ async function calendarApi(path, body) {
 export const freeBusyConnected = () => calendar.connected && calendar.owner === signedInEmail();
 /** 老師有沒有讓 TeaTime 讀行程的時間和地點（排新學生算交通時間用） */
 export const calendarEventsAllowed = () => freeBusyConnected() && calendar.events;
+/** 訪客示範老師用的是事先接好的日曆：畫面不顯示「取消連接」（訪客不能改） */
+export const calendarIsDemo = () => freeBusyConnected() && calendar.demo;
 
 /** 問後端這位老師之前有沒有連接過 Google 日曆（登入後、打開行事曆時呼叫） */
 export async function loadCalendarStatus() {
     const owner = signedInEmail();
+    if (!owner && isGuestTeacher()) {
+        const g = await callTool('calendar', 'get_travel_settings', {}).then(r => r.googleCalendar).catch(() => null);
+        calendar = { connected: !!g?.connected, email: null, owner, events: !!g?.events, demo: true };
+        return calendar.connected;
+    }
     if (!owner) { calendar = { connected: false, email: null, owner, events: false }; return false; }
     const s = await calendarApi('status').catch(() => ({ connected: false }));
     calendar = { connected: !!s.connected, email: s.email || null, owner, events: !!s.events };
@@ -203,6 +215,13 @@ async function googleErrorText(res, prefix, apiName) {
 /** 讀老師在這段時間的忙碌時段：[{ start, end }]；還沒連接時回傳 null */
 export async function fetchBusy(timeMin, timeMax) {
     if (!freeBusyConnected()) return null;
+    if (calendar.demo) {
+        const r = await callTool('calendar', 'list_classes', {
+            date_from: new Date(timeMin).toISOString(), date_to: new Date(timeMax).toISOString(), include_google_busy: true });
+        const gb = r.googleBusy;
+        if (gb && !Array.isArray(gb)) throw new Error(gb.error || 'Google 日曆暫時讀不到，請稍後再試。');
+        return (gb || []).map(b => ({ start: b.start, end: b.end }));
+    }
     const r = await calendarApi('busy', { timeMin: new Date(timeMin).toISOString(), timeMax: new Date(timeMax).toISOString() });
     return r.busy || [];
 }

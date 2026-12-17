@@ -2,12 +2,13 @@
 // 檔案：teatime-frontend/src/views/teacher/CalendarView.jsx
 // 這是什麼：老師端「行事曆」頁。月曆上顯示所有課（線上藍、實體紅），點一天看那天的課，可以直接開始上課。
 //          有連接 Google 日曆的話，也會顯示老師其他行程的「忙碌時段」（只有時間，看不到內容）。
-// 用到的 MCP 工具：calendar/list_classes
+//          訪客示範老師沒辦法自己連接；資料庫裡有幫他接好的日曆時（demo 用）也會顯示，但沒有「取消連接」。
+// 用到的 MCP 工具：calendar/list_classes（訪客的忙碌時段也從這裡拿）、calendar/get_travel_settings（訪客有沒有接日曆）
 // ======================================================================
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Video, CalendarCheck, MapPin, X, Clock, BookOpen, Lock, ExternalLink, Sun, CalendarX } from 'lucide-react';
 import { cancelClass, canCancel } from './cancelClass.js';
-import { calendarEventsAllowed, connectFreeBusy, disconnectFreeBusy, fetchBusy, freeBusyConnected, loadCalendarStatus } from '../../auth/google.js';
+import { calendarEventsAllowed, calendarIsDemo, connectFreeBusy, disconnectFreeBusy, fetchBusy, freeBusyConnected, loadCalendarStatus } from '../../auth/google.js';
 import { useTool } from '../../mcp/useTool.js';
 import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, fmtTime, JoinButton, useNow } from './ui.jsx';
 import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
@@ -78,9 +79,10 @@ export default function CalendarView({ onStartClass }) {
     // Google 日曆只讀「忙碌時段」：看不到老師私人行程的內容，只知道那段時間有事
     const [connected, setConnected] = useState(freeBusyConnected);
     const [eventsOk, setEventsOk] = useState(calendarEventsAllowed);  // 有沒有讓 TeaTime 讀行程地點（排新學生算交通）
+    const [demo, setDemo] = useState(calendarIsDemo);  // 訪客示範老師：日曆是事先接好的，不能取消連接
     const [busy, setBusy] = useState([]);
     // 之前連接過就不用再連：後端保存了授權，打開行事曆時問一下
-    useEffect(() => { loadCalendarStatus().then(c => { setConnected(c); setEventsOk(calendarEventsAllowed()); }); }, []);
+    useEffect(() => { loadCalendarStatus().then(c => { setConnected(c); setEventsOk(calendarEventsAllowed()); setDemo(calendarIsDemo()); }); }, []);
     useEffect(() => {
         if (!connected) return;
         let alive = true;
@@ -152,9 +154,9 @@ export default function CalendarView({ onStartClass }) {
                 {connected ? (
                     <span className="flex flex-wrap items-center gap-2">
                         <span className="flex items-center gap-1 text-sm font-sans text-[#5E8A62]"><CalendarCheck className="w-4 h-4" />已連接 Google 日曆{eventsOk ? '（含行程地點）' : '（只看忙碌時段）'}</span>
-                        {!eventsOk && <button onClick={connectGoogle} title="AI 助理排新學生時，才知道你前一個行程在哪、算得出交通時間"
-                                              className="text-xs font-sans text-[#8299A8] hover:underline">讓 TeaTime 讀行程地點</button>}
-                        <button onClick={disconnectGoogle} className="text-xs font-sans text-[#B3B0A6] hover:text-[#BA8781] underline">取消連接</button>
+                        {!eventsOk && !demo && <button onClick={connectGoogle} title="AI 助理排新學生時，才知道你前一個行程在哪、算得出交通時間"
+                                                       className="text-xs font-sans text-[#8299A8] hover:underline">讓 TeaTime 讀行程地點</button>}
+                        {!demo && <button onClick={disconnectGoogle} className="text-xs font-sans text-[#B3B0A6] hover:text-[#BA8781] underline">取消連接</button>}
                     </span>
                 ) : (
                     <Btn variant="ghost" onClick={connectGoogle} title="一定要：有空／忙碌。可以不勾：行程的時間和地點（排新學生算交通時間用）">
