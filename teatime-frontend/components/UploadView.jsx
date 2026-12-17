@@ -27,8 +27,9 @@ import { confirmDialog } from './ConfirmDialog.jsx';
 // 出題的教材來源：目前只用內建的課本單元。文件上傳、圖片／截圖、直接輸入先藏起來，要再開放改成 true 就好
 const SHOW_UPLOAD_SOURCES = false;
 
-const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會', '其他'];
-const GRADE_OPTIONS   = ['國一', '國二', '國三', '高一', '高二', '高三'];
+// 國中家教系統：只有國中五科、國一～國三
+const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會'];
+const GRADE_OPTIONS   = ['國一', '國二', '國三'];
 const BLOOM_OPTIONS   = ['記憶', '理解', '應用', '分析', '評鑑', '創作'];
 
 // ── 試卷結構 ─────────────────────────────────────────────────────────────
@@ -279,10 +280,13 @@ export default function UploadView({ setCurrentView }) {
         try {
             const full = await MaterialService.getMaterialContent(mat.id);
             if (!full.content?.trim() && full.textError) throw new Error(full.textError); // 例如超過 20 MB
-            // 教材庫的科目叫「自然」，出題頁的範本叫「自然科學」
-            const subj = full.subject === '自然' ? '自然科學' : full.subject;
+            // 教材庫的科目可能是「自然」「歷史」「理化」，出題頁用五科（自然叫「自然科學」）
+            const core = coreSubject(full.subject);
+            const subj = core === '自然' ? '自然科學' : (SUBJECT_OPTIONS.includes(core) ? core : '');
+            const grade = GRADE_OPTIONS.includes(full.grade) ? full.grade : '';
             setUnits([]);
-            setSelectedMaterial(mat);
+            // 記下教材決定了哪些欄位：有寫科目／年級的教材，下一頁就鎖住不能改（要改就按「重新選擇」）
+            setSelectedMaterial({ ...mat, lockSubject: subj, lockGrade: grade });
             setScanResult(full.content || '');
             setFigSource(isPageFile(full.mimeType, full.filename)
                 ? { kind: 'material', id: mat.id,
@@ -291,8 +295,8 @@ export default function UploadView({ setCurrentView }) {
             setStatus('configuring');
             setFormData(prev => ({
                 ...prev,
-                subject: subj || prev.subject,
-                grade:   full.grade   || prev.grade,
+                subject: subj  || prev.subject,
+                grade:   grade || prev.grade,
                 topic:   full.filename.replace(/\.[^.]+$/, ''),
             }));
             // 教材帶了科目：試卷結構也換成該科的段考範本（和手動點科目一樣），不然會停在數學範本
@@ -331,7 +335,6 @@ export default function UploadView({ setCurrentView }) {
         topic:            '',
         bloomTarget:      '',
         materialRange:    '',
-        customSubject:    '',   // 科目選「其他」時自己填，例如：作業系統
     });
     const [typeCfg, setTypeCfg] = useState(() => defaultSections('數學'));
     // 出題範圍的即時檢查結果：null＝還沒檢查；{ found, missing, chars } 或 { error }
@@ -370,7 +373,6 @@ export default function UploadView({ setCurrentView }) {
         && usableChars / totalCount < CHARS_PER_QUESTION;
     // 預估出題時間：Cloudflare 一次出 3 題（每批約 15 秒）、題組一組一批；
     // 要驗算的大題每批再多一次 Gemini（含間隔約 8 秒）。只是估計，實際看 AI 當下的速度。
-    const subjectName = formData.subject === '其他' ? formData.customSubject : formData.subject;
     const estSeconds = typeCfg.reduce((sec, r) => {
         const n = rowCount(r);
         if (!n) return sec;
@@ -559,7 +561,6 @@ export default function UploadView({ setCurrentView }) {
         if (e?.preventDefault) e.preventDefault();
         if (status === 'generating') return;
         if (!formData.topic.trim()) { setError('請填寫主題'); return; }
-        if (formData.subject === '其他' && !formData.customSubject.trim()) { setError('請填寫科目名稱'); return; }
         if (formData.materialRange.trim() && rangeCheck && !rangeCheck.checking && rangeCheck.chars === 0) {
             setError('出題範圍在教材裡找不到，請修改或清空「出題範圍」'); return;
         }
@@ -583,7 +584,7 @@ export default function UploadView({ setCurrentView }) {
             // 【MCP】出題呼叫 questions 的 generate_exam：教材是課本單元（unit_ids）或上傳／貼上的文字（document_context）
             const args = {
                 sections,
-                subject:     formData.subject === '其他' ? formData.customSubject.trim() : formData.subject,
+                subject:     formData.subject,
                 grade:       formData.grade,
                 topic:       formData.topic,
                 bloom_target: formData.bloomTarget || undefined,
@@ -709,6 +710,7 @@ export default function UploadView({ setCurrentView }) {
         setScanResult('');
         setFigSource(null);
         setDirectText('');
+        setSelectedMaterial(null);   // 回到第一頁重新選科目、年級、教材
         setError('');
         setFormData(prev => ({ ...prev, materialRange: '' }));
         if (fileInputRef.current)  fileInputRef.current.value  = '';
@@ -903,22 +905,22 @@ export default function UploadView({ setCurrentView }) {
                     <fieldset disabled={status === 'generating'}
                         className={`space-y-5 min-w-0 transition-opacity ${status === 'generating' ? 'opacity-55 pointer-events-none select-none' : ''}`}>
 
-                    {/* 科目 + 年級 */}
+                    {/* 科目 + 年級（課本單元、教材庫的教材決定了就鎖住，要換按下方「重新選擇」回第一頁） */}
+                    {selectedMaterial && !unitMode && (
+                        <p className="-mb-2 text-xs font-sans text-[#8299A8]">
+                            教材：{selectedMaterial.filename}
+                            {(selectedMaterial.lockSubject || selectedMaterial.lockGrade) && '（科目、年級照教材設定，要換請按下方「重新選擇科目／年級／教材」）'}
+                        </p>
+                    )}
                     <div className="grid grid-cols-2 gap-4">
                         <div>
                             <label className="block text-sm text-[#5D5963] font-sans mb-1">科目</label>
-                            {unitMode ? (
+                            {unitMode || selectedMaterial?.lockSubject ? (
                                 <div className="w-full border border-[#E8E6E1] rounded-lg px-3 py-2 font-sans text-sm bg-[#F4F4F1] text-[#5D5963]"
-                                    title="由課本單元決定">{formData.subject}</div>
+                                    title={unitMode ? '由課本單元決定' : '由教材決定，要換請按下方「重新選擇」'}>{formData.subject}</div>
                             ) : (
                                 <ThemedSelect value={formData.subject} options={SUBJECT_OPTIONS}
                                     onChange={handleSubjectChange} />
-                            )}
-                            {formData.subject === '其他' && (
-                                <input className="mt-2 w-full border border-[#B3B0A6] rounded-lg px-3 py-2 font-sans text-sm focus:outline-none focus:border-[#8299A8] bg-white"
-                                    placeholder="科目名稱，例如：作業系統、會計、程式設計"
-                                    value={formData.customSubject}
-                                    onChange={e => setFormData({ ...formData, customSubject: e.target.value })} />
                             )}
                         </div>
                         <div>
@@ -926,6 +928,9 @@ export default function UploadView({ setCurrentView }) {
                             {unitMode ? (
                                 <div className="w-full border border-[#E8E6E1] rounded-lg px-3 py-2 font-sans text-sm bg-[#F4F4F1] text-[#5D5963]"
                                     title="由課本單元決定">{formData.grade}{units[0].semester}學期</div>
+                            ) : selectedMaterial?.lockGrade ? (
+                                <div className="w-full border border-[#E8E6E1] rounded-lg px-3 py-2 font-sans text-sm bg-[#F4F4F1] text-[#5D5963]"
+                                    title="由教材決定，要換請按下方「重新選擇」">{formData.grade}</div>
                             ) : (
                                 <ThemedSelect value={formData.grade} options={GRADE_OPTIONS}
                                     onChange={grade => setFormData(prev => ({ ...prev, grade }))} />
@@ -1167,7 +1172,7 @@ export default function UploadView({ setCurrentView }) {
                         ) : (
                             <button type="button" onClick={reset}
                                 className="px-5 py-2.5 rounded-lg font-sans text-sm text-[#8299A8] border border-[#B3B0A6] hover:bg-[#F4F4F1] transition-colors">
-                                {unitMode ? '重新選單元' : '重新上傳'}
+                                {unitMode ? '重新選單元' : selectedMaterial ? '重新選擇科目／年級／教材' : '重新上傳'}
                             </button>
                         )}
                         <button type="submit" disabled={status === 'generating' || totalCount === 0 || totalCount > MAX_TOTAL}
@@ -1225,7 +1230,7 @@ export default function UploadView({ setCurrentView }) {
                 <div className="mb-4 bg-white rounded-xl border border-[#E8E6E1] p-4">
                     <label className="block text-xs font-semibold text-[#8299A8] font-sans mb-2 flex items-center gap-1.5">
                         <BookOpen className="w-3.5 h-3.5" />
-                        從教材庫選取（選後直接出題）
+                        從教材庫選取（選好後設定出題參數）
                     </label>
                     <div className="flex flex-wrap sm:flex-nowrap gap-2">
                         {/* 先選科目、年級，下面的教材清單只列符合的 */}
