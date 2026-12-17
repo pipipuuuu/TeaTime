@@ -310,10 +310,18 @@ def _new_student_slots(teacher_id, location, mode, minutes, weeks, travel_mode, 
             events = gc.fetch_events(teacher_id, t0, t1)
             if events is not None:
                 google = "events"
+                night = []
                 for e in events:
                     busy.append(sf.Busy(to_taipei(e["start"]), to_taipei(e["end"]), e["title"], e["location"], "event"))
                     if not e["location"] and not e["allDay"]:
                         events_without_place.append(e["title"])
+                    if not e["allDay"] and to_taipei(e["start"]).hour < 6:
+                        night.append(e)
+                if night:   # 半夜的行程多半是匯入時時區設錯（12/17 線上：課表「作業系統」變成 03:15 下課）
+                    e = night[0]
+                    s, t = to_taipei(e["start"]), to_taipei(e["end"])
+                    notes.append(f"有 {len(night)} 個 Google 日曆行程在半夜（例如 {md_(s.date())} {s:%H:%M}–{t:%H:%M} {e['title']}），"
+                                 "時間不對的話，請到 Google 日曆打開那個行程，看時間和時區是不是台北（GMT+8）")
             else:
                 google = "busy"
                 for b in gc.fetch_busy(teacher_id, t0, t1):
