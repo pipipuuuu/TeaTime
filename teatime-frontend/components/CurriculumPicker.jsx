@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { callTool } from '../src/mcp/client.js';
 import { friendlyError } from '../src/errors.js';
+import { SMART_EXAM_PRESET } from '../src/demoPresets.js';
 
 // 一次最多選幾個單元：選太多，AI 只看得到每課一點點（課本內容合起來最多 8,000 字）
 export const MAX_UNITS = 6;
@@ -30,16 +31,18 @@ function Chip({ active, onClick, disabled, children }) {
     );
 }
 
-/** 選科目 → 年級 → 學期，自動列出那一冊的單元。initialUnits：上次選的單元（按「重新選單元」回來時保留） */
+/** 選科目 → 年級 → 學期，自動列出那一冊的單元。initialUnits：上次選的單元（按「重新選單元」回來時保留）；
+ *  第一次進來預設選 src/demoPresets.js 的 SMART_EXAM_PRESET（期末 demo：自然 國一上 第2、3章） */
 export function CurriculumPicker({ initialUnits = [], onConfirm }) {
     const first = initialUnits[0];
+    const preset = first ? null : SMART_EXAM_PRESET;
     const [catalog, setCatalog] = useState(null);
     const [error, setError] = useState('');
-    const [subject, setSubject] = useState(first?.subject || '數學');
-    const [grade, setGrade] = useState(first?.grade || '國一');
-    const [semester, setSemester] = useState(first?.semester || '上');
+    const [subject, setSubject] = useState(first?.subject || preset?.subject || '數學');
+    const [grade, setGrade] = useState(first?.grade || preset?.grade || '國一');
+    const [semester, setSemester] = useState(first?.semester || preset?.semester || '上');
     const [unitsByBook, setUnitsByBook] = useState({});   // 「數學|國二|上」→ 單元清單（問過的冊別就不用再問）
-    const [picked, setPicked] = useState(() => new Set(initialUnits.map(u => u.unit_id)));
+    const [picked, setPicked] = useState(() => new Set(first ? initialUnits.map(u => u.unit_id) : (preset?.unitIds || [])));
 
     // 【漸進揭露】不帶參數：只回有哪些科目、哪幾冊
     useEffect(() => {

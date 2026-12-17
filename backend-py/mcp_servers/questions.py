@@ -618,9 +618,9 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
             raise fail(INVALID_PARAMS, "這個 job_id 已經用過了，請換一個")
         units, examples, bank, passages, context_text = [], [], [], [], document_context or ""
         focus = (focus_concept or "").strip()[:30] or None
-        prepared = demo_practice.match(student_id, focus, sections)
-        if prepared:   # 期末 demo：王大同的那組設定用事先出好、驗過的題目（services/demo_practice.py）
-            return await _demo_replay(prepared, ctx, actor.id, focus, total, job_id)
+        prepared = demo_practice.match(sections, student_id, focus, unit_ids)
+        if prepared:   # 期末 demo 那幾組設定：用事先出好、驗過的題目（services/demo_practice.py）
+            return await _demo_replay(prepared, ctx, actor.id, total, job_id)
         if unit_ids:
             await ctx.report_progress(0, total, "讀取課本內容…")
             units, context_text, examples, bank, passages = await anyio.to_thread.run_sync(
@@ -682,12 +682,12 @@ async def generate_exam(sections: List[ExamSectionEntry], ctx: Context, unit_ids
     return _exam_result(outcome, total, examples, units, context_text)
 
 
-async def _demo_replay(item: dict, ctx: Context, teacher: str, focus: str, total: int, job_id: Optional[str]) -> dict:
-    """demo 那組設定：照常回報出題進度（約 2.5 秒），再把事先出好的題目存進題庫，回傳和 generate_exam 一樣的結果"""
+async def _demo_replay(item: dict, ctx: Context, teacher: str, total: int, job_id: Optional[str]) -> dict:
+    """demo 那幾組設定：照常回報出題進度（item 的 seconds 秒），再把事先出好的題目存進題庫，回傳和 generate_exam 一樣的結果"""
     _job_set(job_id, owner=teacher, status="running", current=0, total=total, message="準備出題…")
     await ctx.report_progress(0, total, "讀取課本內容…")
     for i in range(1, total + 1):
-        await anyio.sleep(demo_practice.SECONDS_PER_CONCEPT / total)
+        await anyio.sleep(float(item.get("seconds") or demo_practice.DEFAULT_SECONDS) / total)
         msg = f"出題中（第 {i}／{total} 題）"
         _job_set(job_id, current=i, total=total, message=msg)
         try:
@@ -697,12 +697,13 @@ async def _demo_replay(item: dict, ctx: Context, teacher: str, focus: str, total
 
     def save():
         with db_session() as db:
-            return demo_practice.save(db, teacher, focus, item)
+            return demo_practice.save(db, teacher, item)
     ids = await anyio.to_thread.run_sync(save)
     out = demo_practice.result(item, ids, total)
     verification = out["verification"]
     out.update(meta("questions", model="、".join(verification.get("made_by") or []) or None,
-                    scope_chars=(item.get("result") or {}).get("scope_chars", 0), retrieval="curriculum", style_examples=0,
+                    scope_chars=(item.get("result") or {}).get("scope_chars", 0), retrieval="curriculum",
+                    style_examples=out["examples_used"],
                     checked_by="program+ai" if verification.get("checked") else "program"))
     _job_set(job_id, status="done", result=out)
     return out

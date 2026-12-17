@@ -23,6 +23,7 @@ import { SUBJECT_SECTIONS, rowCount, defaultSections, toSections } from '../src/
 import { openDoc } from '../src/classroom/doc.js';
 import { cropFigure } from '../src/figureCrop.js';
 import { confirmDialog } from './ConfirmDialog.jsx';
+import { SMART_EXAM_PRESET, applyPresetRows, isSmartPresetUnits, sameAsPresetRows } from '../src/demoPresets.js';
 
 // 出題的教材來源：目前只用內建的課本單元。文件上傳、圖片／截圖、直接輸入先藏起來，要再開放改成 true 就好
 const SHOW_UPLOAD_SOURCES = false;
@@ -567,7 +568,9 @@ export default function UploadView({ setCurrentView }) {
         setError('');
         setFormData(prev => ({ ...prev, subject, grade: head.grade, materialRange: '',
                                topic: picked.map(u => u.label).join('、') }));
-        setTypeCfg(defaultSections(subject));
+        // 期末 demo 預設的那幾課（src/demoPresets.js）：題型照預設
+        setTypeCfg(isSmartPresetUnits(picked) ? applyPresetRows(defaultSections(subject), SMART_EXAM_PRESET.rows)
+                                              : defaultSections(subject));
         setStatus('configuring');
     };
 
@@ -614,11 +617,22 @@ export default function UploadView({ setCurrentView }) {
 
             abortRef.current = new AbortController();
             const signal = abortRef.current.signal;
+            // 期末 demo 預設的那幾課、題型也一樣（src/demoPresets.js）：後端用事先出好、檢查過的題目
+            // （services/demo_practice.py），對課綱、看課本圖的結果也在裡面，這兩步不用再叫 AI
+            const prepared = unitMode && isSmartPresetUnits(units) && sameAsPresetRows(typeCfg, SMART_EXAM_PRESET.rows);
+            const step = (message, ms) => {
+                setProgress({ current: 0, total: totalCount, message });
+                return new Promise((resolve, reject) => {
+                    const t = setTimeout(resolve, ms);
+                    signal.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('已取消', 'AbortError')); }, { once: true });
+                });
+            };
             // 【對課綱考點】出題前先看教材對到哪幾條 108 課綱學習內容，題目平均分到這些條目（重複題比較少）。
             // 老師要的題數比教材能出的明顯多：先問一下，不要出完才說「教材太少，沒存」
             setPlanPoints([]);
             setProgress({ current: 0, total: totalCount, message: '正在分析教材對到哪些課綱內容…' });
-            try {
+            if (prepared) await step('正在分析教材對到哪些課綱內容…', 600);
+            else try {
                 const plan = await callTool('questions', 'plan_exam', {
                     total: totalCount, subject: args.subject, grade: args.grade, topic: args.topic,
                     ...(unitMode ? { unit_ids: units.map(u => u.unit_id) }
@@ -646,7 +660,8 @@ export default function UploadView({ setCurrentView }) {
 
             // 讀圖出題第一步：AI 看教材裡的圖，寫成文字說明（看不了就照一般方式出題，不擋）
             setFigNote('');
-            if (figOn && figSrcRef.current && (!unitMode || figSrcRef.current.kind === 'unit')) {
+            if (prepared) await step('正在找教材裡的圖…', 500);
+            else if (figOn && figSrcRef.current && (!unitMode || figSrcRef.current.kind === 'unit')) {
                 setProgress({ current: 0, total: totalCount, message: '正在找教材裡的圖…' });
                 try {
                     const { figs, note } = await readFigures(signal, formData.materialRange.trim());
@@ -667,6 +682,8 @@ export default function UploadView({ setCurrentView }) {
                     setProgress({ current, total: total || totalCount, message: message || '' }),
             });
             const { saved = 0, skipped, flagged, examples_used: used = 0, ids = [], figures: figJobs = [], verification: vf = null } = result;
+            if (result.plan_points?.length) setPlanPoints(result.plan_points);   // 事先出好的那組：真的出題那次對到的課綱
+            if (result.fig_note) setFigNote(result.fig_note);
             let figFlags = [];
             if (figJobs.length) {
                 setProgress({ current: saved, total: totalCount, message: '正在把圖附到題目上、看圖驗算…' });

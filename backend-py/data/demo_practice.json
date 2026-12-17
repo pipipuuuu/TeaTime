@@ -1,8 +1,15 @@
 {
- "how": "王大同（s03）學生分析頁「針對弱點出題」demo 用的題目（services/demo_practice.py）。2026-12-18 用線上的 generate_exam 照同一組設定實際出題（訪客王老師 t01），逐題檢查過答案和圖，再從題庫拿下來存成這份。要換題目：同樣用 generate_exam 出（student_id 不要帶），用 GET /api/exams/{id} 拿下來照這個格式換掉 questions，再把題庫裡那份刪掉。",
- "student_id": "s03",
- "concepts": {
-  "氣候圖判讀": {
+ "how": "期末 demo 用的事先出好的題目（services/demo_practice.py）。每一組都是 2026-12-18 用線上正式的出題流程照同一組設定實際出題（訪客王老師 t01），逐題檢查過答案和圖，再從題庫拿下來存成這份。要換題目：同樣的設定在線上出一次（王大同那兩組用 generate_exam、student_id 不要帶；智能出題那組照常在畫面出，plan_points 是 plan_exam 對到的課綱），用 GET /api/exams/{id} 拿下來照這個格式換掉 questions，再把題庫裡那份刪掉。",
+ "sets": [
+  {
+   "key": "s03:氣候圖判讀",
+   "what": "王大同學生分析頁「針對弱點出題」：氣候圖判讀",
+   "student_id": "s03",
+   "focus": "氣候圖判讀",
+   "unit_ids": [
+    "so-1a-geo-l5"
+   ],
+   "seconds": 2.5,
    "sections": [
     [
      "single",
@@ -511,7 +518,15 @@
     }
    ]
   },
-  "等高線判讀": {
+  {
+   "key": "s03:等高線判讀",
+   "what": "王大同學生分析頁「針對弱點出題」：等高線判讀",
+   "student_id": "s03",
+   "focus": "等高線判讀",
+   "unit_ids": [
+    "so-1a-geo-l3"
+   ],
+   "seconds": 2.5,
    "sections": [
     [
      "single",
@@ -1019,6 +1034,699 @@
      }
     }
    ]
+  },
+  {
+   "key": "智能出題:自然:sc-1a-ch2+sc-1a-ch3",
+   "what": "智能出題：自然 國一上 第2章 養分＋第3章 生物的運輸與防禦，選擇題 4 題＋實驗／數據題組 3 組×2 題",
+   "student_id": null,
+   "focus": null,
+   "unit_ids": [
+    "sc-1a-ch2",
+    "sc-1a-ch3"
+   ],
+   "seconds": 4,
+   "sections": [
+    [
+     "single",
+     "single",
+     "single",
+     4
+    ],
+    [
+     "group",
+     "single",
+     "single",
+     "sci_experiment_group",
+     [
+      2,
+      2,
+      2
+     ]
+    ]
+   ],
+   "result": {
+    "skipped": [],
+    "flagged": [],
+    "verification": {
+     "ok": 10,
+     "issue": 0,
+     "unchecked": 0,
+     "na": 0,
+     "total": 10,
+     "checked": 10,
+     "checked_by": [
+      "claude-haiku-5-5（付費）"
+     ],
+     "made_by": [
+      "gpt-6-luna（付費）"
+     ],
+     "unchecked_reasons": [],
+     "leak_judged": 6,
+     "leak_unjudged": 0,
+     "leak_unjudged_reason": "",
+     "message": "10 題都由 claude-haiku-5-5（付費） 另外驗算過；題組 6 題另外由 Gemini 判斷過有沒有洩題",
+     "zh_reviewed": 0,
+     "zh_unreviewed": 0,
+     "zh_dropped": 0,
+     "overlap_unchecked": 0
+    },
+    "units": [
+     {
+      "unit_id": "sc-1a-ch2",
+      "label": "第2章 養分"
+     },
+     {
+      "unit_id": "sc-1a-ch3",
+      "label": "第3章 生物的運輸與防禦"
+     }
+    ],
+    "scope_chars": 0,
+    "examples_used": 2,
+    "plan_points": [
+     {
+      "code": "Bc-Ⅳ-1",
+      "text": "生物經由酵素的催化進行新陳代謝，並以實驗活動探討影響酵素作用速率的因素。",
+      "focus": "溫度影響酵素活性，人體內酵素的最適溫度約 37°C"
+     },
+     {
+      "code": "Bc-Ⅳ-4",
+      "text": "日光、二氧化碳和水分等因素會影響光合作用的進行，這些因素的影響可經由探究實驗來證實。",
+      "focus": "可用碘液檢測遮光葉片是否產生澱粉"
+     },
+     {
+      "code": "Bc-Ⅳ-3",
+      "text": "植物利用葉綠體進行光合作用，將二氧化碳和水轉變成醣類養分，並釋出氧氣；養分可供植物本身及動物生長所需。",
+      "focus": "葉綠體將水和二氧化碳合成養分"
+     },
+     {
+      "code": "Db-Ⅳ-1",
+      "text": "動物體（以人體為例）經由攝食、消化、吸收獲得所需的養分。",
+      "focus": "小腸絨毛內的微血管運送吸收的養分"
+     },
+     {
+      "code": "Db-Ⅳ-6",
+      "text": "植物體根、莖、葉、花、果實內的維管束具有運輸功能。",
+      "focus": "莖的韌皮部運輸光合作用製造的養分"
+     },
+     {
+      "code": "Db-Ⅳ-2",
+      "text": "動物體（以人體為例）的循環系統能將體內的物質運輸至各細胞處，並進行物質交換。並經由心跳、心音及脈搏的探測，以了解循環系統的運作情形。",
+      "focus": "左心室將充氧血送往全身組織微血管"
+     }
+    ],
+    "fig_note": ""
+   },
+   "questions": [
+    {
+     "title": "[單選題] 附圖表示甲、乙、丙、丁四種酵素的活性與溫…",
+     "subject": "自然科學",
+     "grade": "國一",
+     "topic": "第2章 養分、第3章 生物的運輸與防禦",
+     "question_count": 10,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "附圖表示甲、乙、丙、丁四種酵素的活性與溫度的關係。若某種酵素在人體內作用，且其活性與溫度的關係符合圖中一條曲線，最可能是哪一種？",
+     "options_data": [
+      "A. 甲",
+      "B. 乙",
+      "C. 丙",
+      "D. 丁"
+     ],
+     "answer_text": "C",
+     "answers_data": null,
+     "explanation_text": "人體體溫約為37℃，圖中丙的活性在約37℃時最高，因此最可能是題目所指的人體酵素。甲、乙、丁的活性最高點分別約在75℃、55℃、20℃，均不符合此條件。",
+     "points": 3,
+     "is_valid": true,
+     "batch_order": 1,
+     "content": {
+      "stem": "附圖表示甲、乙、丙、丁四種酵素的活性與溫度的關係。若某種酵素在人體內作用，且其活性與溫度的關係符合圖中一條曲線，最可能是哪一種？",
+      "type": "單選題",
+      "answer": "C",
+      "figure": {
+       "h": 250,
+       "w": 380,
+       "kind": "chart",
+       "chart": {
+        "key": "enzyme",
+        "var": "temp",
+        "optima": {
+         "丁": 20,
+         "丙": 37,
+         "乙": 55,
+         "甲": 75
+        }
+       },
+       "facts": "圖上四條曲線是甲、乙、丙、丁四種酵素的活性和溫度的關係：甲的最適溫度約 75°C、乙的最適溫度約 55°C、丙的最適溫度約 37°C、丁的最適溫度約 20°C。人體體溫約 37°C，人體內的酵素最適溫度約 37°C。",
+       "image": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSczODAnIGhlaWdodD0nMjUwJyB2aWV3Qm94PScwIDAgMzgwIDI1MCcgZm9udC1mYW1pbHk9J05vdG8gU2FucyBUQywgTWljcm9zb2Z0IEpoZW5nSGVpLCBQaW5nRmFuZyBUQywgc2Fucy1zZXJpZic+PHJlY3Qgd2lkdGg9JzM4MCcgaGVpZ2h0PScyNTAnIGZpbGw9J3doaXRlJy8+PGxpbmUgeDE9JzUwJyB5MT0nMjA2JyB4Mj0nMzYwJyB5Mj0nMjA2JyBzdHJva2U9JyM1NTUnLz48bGluZSB4MT0nNTAnIHkxPScyMDYnIHgyPSc1MCcgeTI9JzIyJyBzdHJva2U9JyM1NTUnLz48bGluZSB4MT0nNTAuMCcgeTE9JzIwNicgeDI9JzUwLjAnIHkyPScyMTAnIHN0cm9rZT0nIzU1NScvPjx0ZXh0IHg9JzUwLjAnIHk9JzIyMicgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+MDwvdGV4dD48bGluZSB4MT0nMTEyLjAnIHkxPScyMDYnIHgyPScxMTIuMCcgeTI9JzIxMCcgc3Ryb2tlPScjNTU1Jy8+PHRleHQgeD0nMTEyLjAnIHk9JzIyMicgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+MjA8L3RleHQ+PGxpbmUgeDE9JzE3NC4wJyB5MT0nMjA2JyB4Mj0nMTc0LjAnIHkyPScyMTAnIHN0cm9rZT0nIzU1NScvPjx0ZXh0IHg9JzE3NC4wJyB5PScyMjInIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjQwPC90ZXh0PjxsaW5lIHgxPScyMzYuMCcgeTE9JzIwNicgeDI9JzIzNi4wJyB5Mj0nMjEwJyBzdHJva2U9JyM1NTUnLz48dGV4dCB4PScyMzYuMCcgeT0nMjIyJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz42MDwvdGV4dD48bGluZSB4MT0nMjk4LjAnIHkxPScyMDYnIHgyPScyOTguMCcgeTI9JzIxMCcgc3Ryb2tlPScjNTU1Jy8+PHRleHQgeD0nMjk4LjAnIHk9JzIyMicgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+ODA8L3RleHQ+PGxpbmUgeDE9JzM2MC4wJyB5MT0nMjA2JyB4Mj0nMzYwLjAnIHkyPScyMTAnIHN0cm9rZT0nIzU1NScvPjx0ZXh0IHg9JzM2MC4wJyB5PScyMjInIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPjEwMDwvdGV4dD48dGV4dCB4PScyMDUnIHk9JzI0MicgZm9udC1zaXplPScxMScgdGV4dC1hbmNob3I9J21pZGRsZSc+5rqr5bqm77yIwrBD77yJPC90ZXh0Pjx0ZXh0IHg9JzQyJyB5PScxNicgZm9udC1zaXplPScxMSc+6YW157Sg5rS75oCnPC90ZXh0Pjxwb2x5bGluZSBwb2ludHM9JzUwLjAsMjA2LjAgNTMuOSwyMDYuMCA1Ny44LDIwNi4wIDYxLjYsMjA2LjAgNjUuNSwyMDYuMCA2OS40LDIwNi4wIDczLjIsMjA2LjAgNzcuMSwyMDYuMCA4MS4wLDIwNi4wIDg0LjksMjA2LjAgODguOCwyMDYuMCA5Mi42LDIwNi4wIDk2LjUsMjA2LjAgMTAwLjQsMjA2LjAgMTA0LjIsMjA2LjAgMTA4LjEsMjA2LjAgMTEyLjAsMjA2LjAgMTE1LjksMjA2LjAgMTE5LjgsMjA2LjAgMTIzLjYsMjA2LjAgMTI3LjUsMjA2LjAgMTMxLjQsMjA2LjAgMTM1LjIsMjA2LjAgMTM5LjEsMjA2LjAgMTQzLjAsMjA2LjAgMTQ2LjksMjA2LjAgMTUwLjgsMjA2LjAgMTU0LjYsMjA2LjAgMTU4LjUsMjA2LjAgMTYyLjQsMjA1LjkgMTY2LjIsMjA1LjkgMTcwLjEsMjA1LjggMTc0LjAsMjA1LjcgMTc3LjksMjA1LjUgMTgxLjgsMjA1LjMgMTg1LjYsMjA0LjkgMTg5LjUsMjA0LjQgMTkzLjQsMjAzLjYgMTk3LjIsMjAyLjYgMjAxLjEsMjAxLjIgMjA1LjAsMTk5LjMgMjA4LjksMTk2LjkgMjEyLjgsMTkzLjggMjE2LjYsMTg5LjggMjIwLjUsMTg1LjAgMjI0LjQsMTc5LjEgMjI4LjIsMTcyLjEgMjMyLjEsMTYzLjkgMjM2LjAsMTU0LjYgMjM5LjksMTQ0LjMgMjQzLjgsMTMzLjAgMjQ3LjYsMTIxLjEgMjUxLjUsMTA4LjggMjU1LjQsOTYuNCAyNTkuMiw4NC41IDI2My4xLDczLjMgMjY3LjAsNjMuNSAyNzAuOSw1NS4zIDI3NC44LDQ5LjIgMjc4LjYsNDUuNCAyODIuNSw0NC4xIDI4Ni40LDQ1LjQgMjkwLjIsNDkuMiAyOTQuMSw1NS4zIDI5OC4wLDYzLjUgMzAxLjksNzMuMyAzMDUuOCw4NC41IDMwOS42LDk2LjQgMzEzLjUsMTA4LjggMzE3LjQsMTIxLjEgMzIxLjIsMTMzLjAgMzI1LjEsMTQ0LjMgMzI5LjAsMTU0LjYgMzMyLjksMTYzLjkgMzM2LjgsMTcyLjEgMzQwLjYsMTc5LjEgMzQ0LjUsMTg1LjAgMzQ4LjQsMTg5LjggMzUyLjIsMTkzLjggMzU2LjEsMTk2LjkgMzYwLjAsMTk5LjMnIGZpbGw9J25vbmUnIHN0cm9rZT0nIzMzMycgc3Ryb2tlLXdpZHRoPScxLjYnLz48dGV4dCB4PScyODIuNScgeT0nMzguMScgZm9udC1zaXplPScxMycgdGV4dC1hbmNob3I9J21pZGRsZScgZm9udC13ZWlnaHQ9J2JvbGQnPueUsjwvdGV4dD48cG9seWxpbmUgcG9pbnRzPSc1MC4wLDIwNi4wIDUzLjksMjA2LjAgNTcuOCwyMDYuMCA2MS42LDIwNi4wIDY1LjUsMjA2LjAgNjkuNCwyMDYuMCA3My4yLDIwNi4wIDc3LjEsMjA2LjAgODEuMCwyMDYuMCA4NC45LDIwNi4wIDg4LjgsMjA2LjAgOTIuNiwyMDYuMCA5Ni41LDIwNi4wIDEwMC40LDIwNS45IDEwNC4yLDIwNS45IDEwOC4xLDIwNS44IDExMi4wLDIwNS43IDExNS45LDIwNS41IDExOS44LDIwNS4zIDEyMy42LDIwNC45IDEyNy41LDIwNC40IDEzMS40LDIwMy42IDEzNS4yLDIwMi42IDEzOS4xLDIwMS4yIDE0My4wLDE5OS4zIDE0Ni45LDE5Ni45IDE1MC44LDE5My44IDE1NC42LDE4OS44IDE1OC41LDE4NS4wIDE2Mi40LDE3OS4xIDE2Ni4yLDE3Mi4xIDE3MC4xLDE2My45IDE3NC4wLDE1NC42IDE3Ny45LDE0NC4zIDE4MS44LDEzMy4wIDE4NS42LDEyMS4xIDE4OS41LDEwOC44IDE5My40LDk2LjQgMTk3LjIsODQuNSAyMDEuMSw3My4zIDIwNS4wLDYzLjUgMjA4LjksNTUuMyAyMTIuOCw0OS4yIDIxNi42LDQ1LjQgMjIwLjUsNDQuMSAyMjQuNCw0NS40IDIyOC4yLDQ5LjIgMjMyLjEsNTUuMyAyMzYuMCw2My41IDIzOS45LDczLjMgMjQzLjgsODQuNSAyNDcuNiw5Ni40IDI1MS41LDEwOC44IDI1NS40LDEyMS4xIDI1OS4yLDEzMy4wIDI2My4xLDE0NC4zIDI2Ny4wLDE1NC42IDI3MC45LDE2My45IDI3NC44LDE3Mi4xIDI3OC42LDE3OS4xIDI4Mi41LDE4NS4wIDI4Ni40LDE4OS44IDI5MC4yLDE5My44IDI5NC4xLDE5Ni45IDI5OC4wLDE5OS4zIDMwMS45LDIwMS4yIDMwNS44LDIwMi42IDMwOS42LDIwMy42IDMxMy41LDIwNC40IDMxNy40LDIwNC45IDMyMS4yLDIwNS4zIDMyNS4xLDIwNS41IDMyOS4wLDIwNS43IDMzMi45LDIwNS44IDMzNi44LDIwNS45IDM0MC42LDIwNS45IDM0NC41LDIwNi4wIDM0OC40LDIwNi4wIDM1Mi4yLDIwNi4wIDM1Ni4xLDIwNi4wIDM2MC4wLDIwNi4wJyBmaWxsPSdub25lJyBzdHJva2U9JyMzMzMnIHN0cm9rZS13aWR0aD0nMS42Jy8+PHRleHQgeD0nMjIwLjUnIHk9JzM4LjEnIGZvbnQtc2l6ZT0nMTMnIHRleHQtYW5jaG9yPSdtaWRkbGUnIGZvbnQtd2VpZ2h0PSdib2xkJz7kuZk8L3RleHQ+PHBvbHlsaW5lIHBvaW50cz0nNTAuMCwyMDUuOSA1My45LDIwNS44IDU3LjgsMjA1LjYgNjEuNiwyMDUuNCA2NS41LDIwNS4xIDY5LjQsMjA0LjcgNzMuMiwyMDQuMSA3Ny4xLDIwMy4yIDgxLjAsMjAyLjEgODQuOSwyMDAuNSA4OC44LDE5OC40IDkyLjYsMTk1LjcgOTYuNSwxOTIuMyAxMDAuNCwxODguMCAxMDQuMiwxODIuNyAxMDguMSwxNzYuNCAxMTIuMCwxNjguOSAxMTUuOSwxNjAuMyAxMTkuOCwxNTAuNiAxMjMuNiwxMzkuOSAxMjcuNSwxMjguMyAxMzEuNCwxMTYuMiAxMzUuMiwxMDMuOCAxMzkuMSw5MS42IDE0My4wLDc5LjkgMTQ2LjksNjkuMiAxNTAuOCw2MC4wIDE1NC42LDUyLjYgMTU4LjUsNDcuNCAxNjIuNCw0NC41IDE2Ni4yLDQ0LjMgMTcwLjEsNDYuNiAxNzQuMCw1MS4zIDE3Ny45LDU4LjMgMTgxLjgsNjcuMiAxODUuNiw3Ny43IDE4OS41LDg5LjIgMTkzLjQsMTAxLjQgMTk3LjIsMTEzLjcgMjAxLjEsMTI1LjkgMjA1LjAsMTM3LjYgMjA4LjksMTQ4LjUgMjEyLjgsMTU4LjUgMjE2LjYsMTY3LjMgMjIwLjUsMTc1LjAgMjI0LjQsMTgxLjYgMjI4LjIsMTg3LjAgMjMyLjEsMTkxLjUgMjM2LjAsMTk1LjEgMjM5LjksMTk3LjkgMjQzLjgsMjAwLjEgMjQ3LjYsMjAxLjggMjUxLjUsMjAzLjAgMjU1LjQsMjAzLjkgMjU5LjIsMjA0LjYgMjYzLjEsMjA1LjEgMjY3LjAsMjA1LjQgMjcwLjksMjA1LjYgMjc0LjgsMjA1LjcgMjc4LjYsMjA1LjggMjgyLjUsMjA1LjkgMjg2LjQsMjA1LjkgMjkwLjIsMjA2LjAgMjk0LjEsMjA2LjAgMjk4LjAsMjA2LjAgMzAxLjksMjA2LjAgMzA1LjgsMjA2LjAgMzA5LjYsMjA2LjAgMzEzLjUsMjA2LjAgMzE3LjQsMjA2LjAgMzIxLjIsMjA2LjAgMzI1LjEsMjA2LjAgMzI5LjAsMjA2LjAgMzMyLjksMjA2LjAgMzM2LjgsMjA2LjAgMzQwLjYsMjA2LjAgMzQ0LjUsMjA2LjAgMzQ4LjQsMjA2LjAgMzUyLjIsMjA2LjAgMzU2LjEsMjA2LjAgMzYwLjAsMjA2LjAnIGZpbGw9J25vbmUnIHN0cm9rZT0nIzMzMycgc3Ryb2tlLXdpZHRoPScxLjYnLz48dGV4dCB4PScxNjQuNycgeT0nMzguMScgZm9udC1zaXplPScxMycgdGV4dC1hbmNob3I9J21pZGRsZScgZm9udC13ZWlnaHQ9J2JvbGQnPuS4mTwvdGV4dD48cG9seWxpbmUgcG9pbnRzPSc1MC4wLDE4NS4wIDUzLjksMTc5LjEgNTcuOCwxNzIuMSA2MS42LDE2My45IDY1LjUsMTU0LjYgNjkuNCwxNDQuMyA3My4yLDEzMy4wIDc3LjEsMTIxLjEgODEuMCwxMDguOCA4NC45LDk2LjQgODguOCw4NC41IDkyLjYsNzMuMyA5Ni41LDYzLjUgMTAwLjQsNTUuMyAxMDQuMiw0OS4yIDEwOC4xLDQ1LjQgMTEyLjAsNDQuMSAxMTUuOSw0NS40IDExOS44LDQ5LjIgMTIzLjYsNTUuMyAxMjcuNSw2My41IDEzMS40LDczLjMgMTM1LjIsODQuNSAxMzkuMSw5Ni40IDE0My4wLDEwOC44IDE0Ni45LDEyMS4xIDE1MC44LDEzMy4wIDE1NC42LDE0NC4zIDE1OC41LDE1NC42IDE2Mi40LDE2My45IDE2Ni4yLDE3Mi4xIDE3MC4xLDE3OS4xIDE3NC4wLDE4NS4wIDE3Ny45LDE4OS44IDE4MS44LDE5My44IDE4NS42LDE5Ni45IDE4OS41LDE5OS4zIDE5My40LDIwMS4yIDE5Ny4yLDIwMi42IDIwMS4xLDIwMy42IDIwNS4wLDIwNC40IDIwOC45LDIwNC45IDIxMi44LDIwNS4zIDIxNi42LDIwNS41IDIyMC41LDIwNS43IDIyNC40LDIwNS44IDIyOC4yLDIwNS45IDIzMi4xLDIwNS45IDIzNi4wLDIwNi4wIDIzOS45LDIwNi4wIDI0My44LDIwNi4wIDI0Ny42LDIwNi4wIDI1MS41LDIwNi4wIDI1NS40LDIwNi4wIDI1OS4yLDIwNi4wIDI2My4xLDIwNi4wIDI2Ny4wLDIwNi4wIDI3MC45LDIwNi4wIDI3NC44LDIwNi4wIDI3OC42LDIwNi4wIDI4Mi41LDIwNi4wIDI4Ni40LDIwNi4wIDI5MC4yLDIwNi4wIDI5NC4xLDIwNi4wIDI5OC4wLDIwNi4wIDMwMS45LDIwNi4wIDMwNS44LDIwNi4wIDMwOS42LDIwNi4wIDMxMy41LDIwNi4wIDMxNy40LDIwNi4wIDMyMS4yLDIwNi4wIDMyNS4xLDIwNi4wIDMyOS4wLDIwNi4wIDMzMi45LDIwNi4wIDMzNi44LDIwNi4wIDM0MC42LDIwNi4wIDM0NC41LDIwNi4wIDM0OC40LDIwNi4wIDM1Mi4yLDIwNi4wIDM1Ni4xLDIwNi4wIDM2MC4wLDIwNi4wJyBmaWxsPSdub25lJyBzdHJva2U9JyMzMzMnIHN0cm9rZS13aWR0aD0nMS42Jy8+PHRleHQgeD0nMTEyLjAnIHk9JzM4LjEnIGZvbnQtc2l6ZT0nMTMnIHRleHQtYW5jaG9yPSdtaWRkbGUnIGZvbnQtd2VpZ2h0PSdib2xkJz7kuIE8L3RleHQ+PC9zdmc+",
+       "chart_kind": "sci",
+       "description": "程式畫的酵素活性曲線圖"
+      },
+      "options": [
+       "A. 甲",
+       "B. 乙",
+       "C. 丙",
+       "D. 丁"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題",
+       "note": "",
+       "status": "ok",
+       "made_by": "gpt-6-luna（付費）",
+       "program": "程式依曲線算：最適溫度最接近 37°C 的是丙"
+      },
+      "ask_part": "丙",
+      "syllabus": {
+       "code": "Bc-Ⅳ-1",
+       "text": "生物經由酵素的催化進行新陳代謝，並以實驗活動探討影響酵素作用速率的因素。",
+       "focus": "溫度影響酵素活性，人體內酵素的最適溫度約 37°C"
+      },
+      "_balanced": true,
+      "_sub_type": "single",
+      "explanation": "人體體溫約為37℃，圖中丙的活性在約37℃時最高，因此最可能是題目所指的人體酵素。甲、乙、丁的活性最高點分別約在75℃、55℃、20℃，均不符合此條件。",
+      "section_order": 1,
+      "section_title": "一、選擇題"
+     }
+    },
+    {
+     "title": "[單選題] 小芸想探討「唾液先經高溫處理，是否會影響…",
+     "subject": "自然科學",
+     "grade": "國一",
+     "topic": "第2章 養分、第3章 生物的運輸與防禦",
+     "question_count": 10,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "小芸想探討「唾液先經高溫處理，是否會影響之後分解澱粉的能力」。她將同一份唾液均分為甲、乙兩組，甲組先以沸水隔水加熱5分鐘，乙組不加熱。接著應如何操作，才能公平比較兩組分解澱粉的能力？",
+     "options_data": [
+      "A. 兩組都調整至37℃，再加入等量、同濃度的澱粉液",
+      "B. 甲組維持接近沸點，乙組置於37℃，再加入等量、同濃度的澱粉液",
+      "C. 兩組都調整至37℃，再讓甲組加入的澱粉量為乙組的兩倍",
+      "D. 兩組都調整至37℃，再讓甲組與澱粉反應的時間為乙組的兩倍"
+     ],
+     "answer_text": "A",
+     "answers_data": null,
+     "explanation_text": "答案為A。要探討的是「先前是否經過高溫處理」的影響，因此後續反應時的溫度、澱粉液的濃度與用量，以及反應時間都應相同。兩組都調整至37℃後，再加入等量、同濃度的澱粉液，並於相同時間後檢測，才能公平比較。高溫可能使唾液中的澱粉酶失去活性，即使降回適合的溫度，也不一定能恢復作用。B同時改變了反應當下的溫度，無法區分結果來自先前處理或當下溫度的影響；C改變澱粉用量，使受質量不一致；D改變反應時間，時間較長也可能影響分解程度，因此都無法公平比較。",
+     "points": 3,
+     "is_valid": true,
+     "batch_order": 2,
+     "content": {
+      "stem": "小芸想探討「唾液先經高溫處理，是否會影響之後分解澱粉的能力」。她將同一份唾液均分為甲、乙兩組，甲組先以沸水隔水加熱5分鐘，乙組不加熱。接著應如何操作，才能公平比較兩組分解澱粉的能力？",
+      "type": "single_choice",
+      "answer": "A",
+      "options": [
+       "A. 兩組都調整至37℃，再加入等量、同濃度的澱粉液",
+       "B. 甲組維持接近沸點，乙組置於37℃，再加入等量、同濃度的澱粉液",
+       "C. 兩組都調整至37℃，再讓甲組加入的澱粉量為乙組的兩倍",
+       "D. 兩組都調整至37℃，再讓甲組與澱粉反應的時間為乙組的兩倍"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題",
+       "note": "",
+       "status": "ok",
+       "made_by": "gpt-6-luna（付費）"
+      },
+      "syllabus": {
+       "code": "Bc-Ⅳ-1",
+       "text": "生物經由酵素的催化進行新陳代謝，並以實驗活動探討影響酵素作用速率的因素。",
+       "focus": "高溫會影響消化酵素活性，甚至使其失活"
+      },
+      "_balanced": true,
+      "_sub_type": "single",
+      "explanation": "答案為A。要探討的是「先前是否經過高溫處理」的影響，因此後續反應時的溫度、澱粉液的濃度與用量，以及反應時間都應相同。兩組都調整至37℃後，再加入等量、同濃度的澱粉液，並於相同時間後檢測，才能公平比較。高溫可能使唾液中的澱粉酶失去活性，即使降回適合的溫度，也不一定能恢復作用。B同時改變了反應當下的溫度，無法區分結果來自先前處理或當下溫度的影響；C改變澱粉用量，使受質量不一致；D改變反應時間，時間較長也可能影響分解程度，因此都無法公平比較。",
+      "section_order": 1,
+      "section_title": "一、選擇題"
+     }
+    },
+    {
+     "title": "[單選題] 將同一片綠色葉片的一部分用鋁箔遮光數日，…",
+     "subject": "自然科學",
+     "grade": "國一",
+     "topic": "第2章 養分、第3章 生物的運輸與防禦",
+     "question_count": 10,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "將同一片綠色葉片的一部分用鋁箔遮光數日，取下葉片並以酒精去除葉綠素後，滴上碘液。若未遮光處因光合作用產生澱粉，最可能觀察到哪一組結果？",
+     "options_data": [
+      "A. 遮光處不呈藍黑色，未遮光處呈藍黑色",
+      "B. 遮光處呈藍黑色，未遮光處不呈藍黑色",
+      "C. 遮光處呈藍黑色，未遮光處呈藍黑色",
+      "D. 遮光處不呈藍黑色，未遮光處不呈藍黑色"
+     ],
+     "answer_text": "A",
+     "answers_data": null,
+     "explanation_text": "碘液遇到澱粉會呈藍黑色。未遮光處能接受光照並產生澱粉，因此呈藍黑色；遮光處缺乏光照，不易產生澱粉，因此不呈藍黑色，選A。C、B誤認遮光處有澱粉；D則誤認未遮光處沒有澱粉。",
+     "points": 3,
+     "is_valid": true,
+     "batch_order": 3,
+     "content": {
+      "stem": "將同一片綠色葉片的一部分用鋁箔遮光數日，取下葉片並以酒精去除葉綠素後，滴上碘液。若未遮光處因光合作用產生澱粉，最可能觀察到哪一組結果？",
+      "type": "單選題",
+      "answer": "A",
+      "options": [
+       "A. 遮光處不呈藍黑色，未遮光處呈藍黑色",
+       "B. 遮光處呈藍黑色，未遮光處不呈藍黑色",
+       "C. 遮光處呈藍黑色，未遮光處呈藍黑色",
+       "D. 遮光處不呈藍黑色，未遮光處不呈藍黑色"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題",
+       "note": "",
+       "status": "ok",
+       "made_by": "gpt-6-luna（付費）"
+      },
+      "syllabus": {
+       "code": "Bc-Ⅳ-4",
+       "text": "日光、二氧化碳和水分等因素會影響光合作用的進行，這些因素的影響可經由探究實驗來證實。",
+       "focus": "可用碘液檢測遮光葉片是否產生澱粉"
+      },
+      "_balanced": true,
+      "_sub_type": "single",
+      "explanation": "碘液遇到澱粉會呈藍黑色。未遮光處能接受光照並產生澱粉，因此呈藍黑色；遮光處缺乏光照，不易產生澱粉，因此不呈藍黑色，選A。C、B誤認遮光處有澱粉；D則誤認未遮光處沒有澱粉。",
+      "section_order": 1,
+      "section_title": "一、選擇題"
+     }
+    },
+    {
+     "title": "[單選題] 植物葉片中的葉綠體進行光合作用時，主要利…",
+     "subject": "自然科學",
+     "grade": "國一",
+     "topic": "第2章 養分、第3章 生物的運輸與防禦",
+     "question_count": 10,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "植物葉片中的葉綠體進行光合作用時，主要利用哪一組物質合成醣類養分？",
+     "options_data": [
+      "A. 水分與氧氣",
+      "B. 水分與二氧化碳",
+      "C. 氧氣與礦物質",
+      "D. 二氧化碳與礦物質"
+     ],
+     "answer_text": "B",
+     "answers_data": null,
+     "explanation_text": "葉綠體利用光能，將水分與二氧化碳合成醣類養分，並釋出氧氣，所以選B。A、C把產物氧氣當成合成醣類的原料；D把礦物質當成合成醣類的原料，皆不正確。",
+     "points": 3,
+     "is_valid": true,
+     "batch_order": 4,
+     "content": {
+      "stem": "植物葉片中的葉綠體進行光合作用時，主要利用哪一組物質合成醣類養分？",
+      "type": "單選題",
+      "answer": "B",
+      "options": [
+       "A. 水分與氧氣",
+       "B. 水分與二氧化碳",
+       "C. 氧氣與礦物質",
+       "D. 二氧化碳與礦物質"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題",
+       "note": "",
+       "status": "ok",
+       "made_by": "gpt-6-luna（付費）"
+      },
+      "syllabus": {
+       "code": "Bc-Ⅳ-3",
+       "text": "植物利用葉綠體進行光合作用，將二氧化碳和水轉變成醣類養分，並釋出氧氣；養分可供植物本身及動物生長所需。",
+       "focus": "葉綠體將水和二氧化碳合成養分"
+      },
+      "_balanced": true,
+      "_sub_type": "single",
+      "explanation": "葉綠體利用光能，將水分與二氧化碳合成醣類養分，並釋出氧氣，所以選B。A、C把產物氧氣當成合成醣類的原料；D把礦物質當成合成醣類的原料，皆不正確。",
+      "section_order": 1,
+      "section_title": "一、選擇題"
+     }
+    },
+    {
+     "title": "[單選題] 根據上表，離開小腸的血液中葡萄糖含量比流…",
+     "subject": "自然科學",
+     "grade": "國一",
+     "topic": "第2章 養分、第3章 生物的運輸與防禦",
+     "question_count": 10,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "根據上表，離開小腸的血液中葡萄糖含量比流向小腸的血液高。小腸吸收葡萄糖後，最可能經由絨毛內的哪一種構造進入血液？",
+     "options_data": [
+      "A. 神經",
+      "B. 氣管",
+      "C. 食道",
+      "D. 微血管"
+     ],
+     "answer_text": "D",
+     "answers_data": null,
+     "explanation_text": "表中流向小腸的血液每100毫升含葡萄糖98毫克，離開小腸的血液則含134毫克。依課本所學，小腸吸收的葡萄糖可進入絨毛內的微血管，再隨血液運送。",
+     "points": 3,
+     "is_valid": true,
+     "batch_order": 5,
+     "content": {
+      "stem": "根據上表，離開小腸的血液中葡萄糖含量比流向小腸的血液高。小腸吸收葡萄糖後，最可能經由絨毛內的哪一種構造進入血液？",
+      "type": "single",
+      "answer": "D",
+      "figure": {
+       "h": 250,
+       "w": 380,
+       "kind": "chart",
+       "image": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSczODAnIGhlaWdodD0nMjUwJyB2aWV3Qm94PScwIDAgMzgwIDI1MCcgZm9udC1mYW1pbHk9J05vdG8gU2FucyBUQywgTWljcm9zb2Z0IEpoZW5nSGVpLCBQaW5nRmFuZyBUQywgc2Fucy1zZXJpZic+PHJlY3Qgd2lkdGg9JzM4MCcgaGVpZ2h0PScyNTAnIGZpbGw9J3doaXRlJy8+PGxpbmUgeDE9JzUyJyB5MT0nMjA4LjAnIHgyPSczNjQnIHkyPScyMDguMCcgc3Ryb2tlPScjZGRkJy8+PHRleHQgeD0nNDcnIHk9JzIxMi4wJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nZW5kJz4wPC90ZXh0PjxsaW5lIHgxPSc1MicgeTE9JzE0Ny4zJyB4Mj0nMzY0JyB5Mj0nMTQ3LjMnIHN0cm9rZT0nI2RkZCcvPjx0ZXh0IHg9JzQ3JyB5PScxNTEuMycgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J2VuZCc+NTA8L3RleHQ+PGxpbmUgeDE9JzUyJyB5MT0nODYuNycgeDI9JzM2NCcgeTI9Jzg2LjcnIHN0cm9rZT0nI2RkZCcvPjx0ZXh0IHg9JzQ3JyB5PSc5MC43JyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nZW5kJz4xMDA8L3RleHQ+PGxpbmUgeDE9JzUyJyB5MT0nMjYuMCcgeDI9JzM2NCcgeTI9JzI2LjAnIHN0cm9rZT0nI2RkZCcvPjx0ZXh0IHg9JzQ3JyB5PSczMC4wJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nZW5kJz4xNTA8L3RleHQ+PHRleHQgeD0nNCcgeT0nMTgnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdzdGFydCc+6JGh6JCE57OW5ZCr6YeP77yI5q+r5YWL77yPMTAw5q+r5Y2H6KGA5ray77yJPC90ZXh0Pjx0ZXh0IHg9JzkxLjAnIHk9JzIyMicgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+5rWB5ZCR5bCP6IW455qE6KGAPC90ZXh0PjxyZWN0IHg9JzYzLjcnIHk9Jzg5LjEnIHdpZHRoPSc1NC42JyBoZWlnaHQ9JzExOC45JyBmaWxsPScjMjQ3MWEzJy8+PHRleHQgeD0nMTY5LjAnIHk9JzIyMicgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+6Zui6ZaL5bCP6IW455qE6KGAPC90ZXh0PjxyZWN0IHg9JzE0MS43JyB5PSc0NS40JyB3aWR0aD0nNTQuNicgaGVpZ2h0PScxNjIuNicgZmlsbD0nIzI0NzFhMycvPjx0ZXh0IHg9JzI0Ny4wJyB5PScyMjInIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPua1geWQkeiFv+mDqOiCjOiCiTwvdGV4dD48cmVjdCB4PScyMTkuNycgeT0nODEuOCcgd2lkdGg9JzU0LjYnIGhlaWdodD0nMTI2LjInIGZpbGw9JyMyNDcxYTMnLz48dGV4dCB4PSczMjUuMCcgeT0nMjIyJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz7pm6Lplovohb/pg6jogozogok8L3RleHQ+PHJlY3QgeD0nMjk3LjcnIHk9Jzk3LjYnIHdpZHRoPSc1NC42JyBoZWlnaHQ9JzExMC40JyBmaWxsPScjMjQ3MWEzJy8+PHRleHQgeD0nMjA4JyB5PScyNDInIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPuaOoeihgOS9jee9rjwvdGV4dD48cmVjdCB4PSc1MicgeT0nMjYnIHdpZHRoPSczMTInIGhlaWdodD0nMTgyJyBmaWxsPSdub25lJyBzdHJva2U9JyM1NTUnLz48L3N2Zz4=",
+       "chart_kind": "science",
+       "description": "程式依題材的數據畫的長條圖（採血位置與葡萄糖含量（毫克／100毫升血液））"
+      },
+      "options": [
+       "A. 神經",
+       "B. 氣管",
+       "C. 食道",
+       "D. 微血管"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "45ceeb3f-6c25-4a27-93df-a7023a80fed1",
+      "syllabus": {
+       "code": "Db-Ⅳ-1",
+       "text": "動物體（以人體為例）經由攝食、消化、吸收獲得所需的養分。",
+       "focus": "小腸絨毛內的微血管運送吸收的養分"
+      },
+      "_balanced": true,
+      "group_size": 2,
+      "explanation": "表中流向小腸的血液每100毫升含葡萄糖98毫克，離開小腸的血液則含134毫克。依課本所學，小腸吸收的葡萄糖可進入絨毛內的微血管，再隨血液運送。",
+      "group_index": 1,
+      "group_label": "實驗／數據題組",
+      "group_order": 1,
+      "group_context": "小組想了解進食後，人體不同部位血液中的葡萄糖含量如何變化。他們使用人體血液循環的教學資料，選取同一名健康成人吃完一份饅頭後的測量紀錄。紀錄中的血液分別採自流向小腸與離開小腸的血管，以及流向腿部肌肉與離開腿部肌肉的血管；各筆資料以相同方法測量，每100毫升血液中的葡萄糖含量如下。\n採血位置｜葡萄糖含量（毫克／100毫升血液）\n流向小腸的血管｜98\n離開小腸的血管｜134\n流向腿部肌肉的血管｜104\n離開腿部肌肉的血管｜91",
+      "section_order": 2,
+      "section_title": "二、實驗／數據題組"
+     }
+    },
+    {
+     "title": "[單選題] 比較上表流向與離開腿部肌肉的血液，哪一項…",
+     "subject": "自然科學",
+     "grade": "國一",
+     "topic": "第2章 養分、第3章 生物的運輸與防禦",
+     "question_count": 10,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "比較上表流向與離開腿部肌肉的血液，哪一項推論最符合測量結果？",
+     "options_data": [
+      "A. 腿部肌肉可能從血液取得葡萄糖供細胞利用",
+      "B. 腿部肌肉將澱粉直接送入血液",
+      "C. 腿部肌肉將血液中的葡萄糖全部用完",
+      "D. 葡萄糖只能在小腸附近的血管中流動"
+     ],
+     "answer_text": "A",
+     "answers_data": null,
+     "explanation_text": "流向腿部肌肉的血液每100毫升含葡萄糖104毫克，離開時為91毫克。含量降低，配合血液運送養分供細胞利用的課本知識，可推論腿部肌肉可能從血液取得葡萄糖；數據並未顯示葡萄糖被全部用完。",
+     "points": 3,
+     "is_valid": true,
+     "batch_order": 6,
+     "content": {
+      "stem": "比較上表流向與離開腿部肌肉的血液，哪一項推論最符合測量結果？",
+      "type": "single",
+      "answer": "A",
+      "options": [
+       "A. 腿部肌肉可能從血液取得葡萄糖供細胞利用",
+       "B. 腿部肌肉將澱粉直接送入血液",
+       "C. 腿部肌肉將血液中的葡萄糖全部用完",
+       "D. 葡萄糖只能在小腸附近的血管中流動"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "45ceeb3f-6c25-4a27-93df-a7023a80fed1",
+      "syllabus": {
+       "code": "Db-Ⅳ-1",
+       "text": "動物體（以人體為例）經由攝食、消化、吸收獲得所需的養分。",
+       "focus": "小腸絨毛內的微血管運送吸收的養分"
+      },
+      "_balanced": true,
+      "group_size": 2,
+      "explanation": "流向腿部肌肉的血液每100毫升含葡萄糖104毫克，離開時為91毫克。含量降低，配合血液運送養分供細胞利用的課本知識，可推論腿部肌肉可能從血液取得葡萄糖；數據並未顯示葡萄糖被全部用完。",
+      "group_index": 1,
+      "group_label": "實驗／數據題組",
+      "group_order": 2,
+      "group_context": "小組想了解進食後，人體不同部位血液中的葡萄糖含量如何變化。他們使用人體血液循環的教學資料，選取同一名健康成人吃完一份饅頭後的測量紀錄。紀錄中的血液分別採自流向小腸與離開小腸的血管，以及流向腿部肌肉與離開腿部肌肉的血管；各筆資料以相同方法測量，每100毫升血液中的葡萄糖含量如下。\n採血位置｜葡萄糖含量（毫克／100毫升血液）\n流向小腸的血管｜98\n離開小腸的血管｜134\n流向腿部肌肉的血管｜104\n離開腿部肌肉的血管｜91",
+      "section_order": 2,
+      "section_title": "二、實驗／數據題組"
+     }
+    },
+    {
+     "title": "[單選題] 根據上表，乙株剝皮處上方的莖圍增加較多，…",
+     "subject": "自然科學",
+     "grade": "國一",
+     "topic": "第2章 養分、第3章 生物的運輸與防禦",
+     "question_count": 10,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "根據上表，乙株剝皮處上方的莖圍增加較多，最可能是莖的哪一部分受到破壞，使葉片製造的養分難以往下運送？",
+     "options_data": [
+      "A. 根部的根毛",
+      "B. 木質部",
+      "C. 表皮的氣孔",
+      "D. 韌皮部"
+     ],
+     "answer_text": "D",
+     "answers_data": null,
+     "explanation_text": "乙株只剝除莖的外層樹皮，7天後剝皮處上方莖圍由6毫米增至10毫米，比未剝皮的甲株增加更多。莖外側的韌皮部負責運輸葉片製造的養分；其運輸受阻時，養分可能累積在剝皮處上方。",
+     "points": 3,
+     "is_valid": true,
+     "batch_order": 7,
+     "content": {
+      "stem": "根據上表，乙株剝皮處上方的莖圍增加較多，最可能是莖的哪一部分受到破壞，使葉片製造的養分難以往下運送？",
+      "type": "single",
+      "answer": "D",
+      "options": [
+       "A. 根部的根毛",
+       "B. 木質部",
+       "C. 表皮的氣孔",
+       "D. 韌皮部"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "d225728a-8e91-44f5-88f1-b3a5c867a496",
+      "syllabus": {
+       "code": "Db-Ⅳ-6",
+       "text": "植物體根、莖、葉、花、果實內的維管束具有運輸功能。",
+       "focus": "莖的韌皮部運輸光合作用製造的養分"
+      },
+      "_balanced": true,
+      "group_size": 2,
+      "explanation": "乙株只剝除莖的外層樹皮，7天後剝皮處上方莖圍由6毫米增至10毫米，比未剝皮的甲株增加更多。莖外側的韌皮部負責運輸葉片製造的養分；其運輸受阻時，養分可能累積在剝皮處上方。",
+      "group_index": 2,
+      "group_label": "實驗／數據題組",
+      "group_order": 1,
+      "group_context": "小組取兩株大小相近、同品種的樹苗，分別種在相同大小的盆中，放在同一處，每天各澆水100毫升。甲株保持原狀；乙株只在莖的中段環狀剝除一圈寬約0.5公分的外層樹皮，未切斷內側部分。小組在處理當天及7天後，測量兩株相同位置的莖圍，並觀察葉片狀態。紀錄如下：\n組別｜處理當天莖圍（毫米）｜7天後莖圍（毫米）｜7天後葉片狀態\n甲（未剝皮）｜6｜7｜保持挺立\n乙（環狀剝皮）｜6｜10（剝皮處上方）｜保持挺立",
+      "section_order": 2,
+      "section_title": "二、實驗／數據題組"
+     }
+    },
+    {
+     "title": "[單選題] 乙株在莖部受處理後，7天後葉片仍保持挺立…",
+     "subject": "自然科學",
+     "grade": "國一",
+     "topic": "第2章 養分、第3章 生物的運輸與防禦",
+     "question_count": 10,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "乙株在莖部受處理後，7天後葉片仍保持挺立。結合甲、乙兩株的處理方式與觀察結果，哪一項推論最合理？",
+     "options_data": [
+      "A. 乙株的根部已不需要吸收水分",
+      "B. 乙株的葉片已停止向空氣散失水分",
+      "C. 乙株莖內運送水分的通路可能仍可發揮作用",
+      "D. 乙株莖部所有運輸通路都已中斷"
+     ],
+     "answer_text": "C",
+     "answers_data": null,
+     "explanation_text": "乙株只剝除莖的外層樹皮，未切斷內側部分，且7天後葉片仍保持挺立；依課本所學，莖內側的木質部運送水分，因此其水分運輸通路可能仍可發揮作用。葉片挺立不能證明蒸散或根部吸水已停止。",
+     "points": 3,
+     "is_valid": true,
+     "batch_order": 8,
+     "content": {
+      "stem": "乙株在莖部受處理後，7天後葉片仍保持挺立。結合甲、乙兩株的處理方式與觀察結果，哪一項推論最合理？",
+      "type": "single",
+      "answer": "C",
+      "options": [
+       "A. 乙株的根部已不需要吸收水分",
+       "B. 乙株的葉片已停止向空氣散失水分",
+       "C. 乙株莖內運送水分的通路可能仍可發揮作用",
+       "D. 乙株莖部所有運輸通路都已中斷"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "d225728a-8e91-44f5-88f1-b3a5c867a496",
+      "syllabus": {
+       "code": "Db-Ⅳ-6",
+       "text": "植物體根、莖、葉、花、果實內的維管束具有運輸功能。",
+       "focus": "莖的韌皮部運輸光合作用製造的養分"
+      },
+      "_balanced": true,
+      "group_size": 2,
+      "explanation": "乙株只剝除莖的外層樹皮，未切斷內側部分，且7天後葉片仍保持挺立；依課本所學，莖內側的木質部運送水分，因此其水分運輸通路可能仍可發揮作用。葉片挺立不能證明蒸散或根部吸水已停止。",
+      "group_index": 2,
+      "group_label": "實驗／數據題組",
+      "group_order": 2,
+      "group_context": "小組取兩株大小相近、同品種的樹苗，分別種在相同大小的盆中，放在同一處，每天各澆水100毫升。甲株保持原狀；乙株只在莖的中段環狀剝除一圈寬約0.5公分的外層樹皮，未切斷內側部分。小組在處理當天及7天後，測量兩株相同位置的莖圍，並觀察葉片狀態。紀錄如下：\n組別｜處理當天莖圍（毫米）｜7天後莖圍（毫米）｜7天後葉片狀態\n甲（未剝皮）｜6｜7｜保持挺立\n乙（環狀剝皮）｜6｜10（剝皮處上方）｜保持挺立",
+      "section_order": 2,
+      "section_title": "二、實驗／數據題組"
+     }
+    },
+    {
+     "title": "[單選題] 根據上表，踏步後立即測得每分鐘108次心…",
+     "subject": "自然科學",
+     "grade": "國一",
+     "topic": "第2章 養分、第3章 生物的運輸與防禦",
+     "question_count": 10,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "根據上表，踏步後立即測得每分鐘108次心搏。若追蹤其中一次心搏時左心室送出的血液，血液最先會進入哪一條血管？",
+     "options_data": [
+      "A. 主動脈",
+      "B. 肺動脈",
+      "C. 肺靜脈",
+      "D. 大靜脈"
+     ],
+     "answer_text": "A",
+     "answers_data": null,
+     "explanation_text": "表中踏步後立即測得每分鐘108次心音「撲―通」，每次代表一次心搏。依人體循環路徑，左心室收縮時將血液送入主動脈，再送往全身組織的微血管；其餘血管均不是血液離開左心室後最先進入的血管。",
+     "points": 3,
+     "is_valid": true,
+     "batch_order": 9,
+     "content": {
+      "stem": "根據上表，踏步後立即測得每分鐘108次心搏。若追蹤其中一次心搏時左心室送出的血液，血液最先會進入哪一條血管？",
+      "type": "single",
+      "answer": "A",
+      "figure": {
+       "h": 250,
+       "w": 380,
+       "kind": "chart",
+       "image": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSczODAnIGhlaWdodD0nMjUwJyB2aWV3Qm94PScwIDAgMzgwIDI1MCcgZm9udC1mYW1pbHk9J05vdG8gU2FucyBUQywgTWljcm9zb2Z0IEpoZW5nSGVpLCBQaW5nRmFuZyBUQywgc2Fucy1zZXJpZic+PHJlY3Qgd2lkdGg9JzM4MCcgaGVpZ2h0PScyNTAnIGZpbGw9J3doaXRlJy8+PGxpbmUgeDE9JzUyJyB5MT0nMjA4LjAnIHgyPSczNjQnIHkyPScyMDguMCcgc3Ryb2tlPScjZGRkJy8+PHRleHQgeD0nNDcnIHk9JzIxMi4wJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nZW5kJz43MDwvdGV4dD48bGluZSB4MT0nNTInIHkxPScxNjIuNScgeDI9JzM2NCcgeTI9JzE2Mi41JyBzdHJva2U9JyNkZGQnLz48dGV4dCB4PSc0NycgeT0nMTY2LjUnIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdlbmQnPjgwPC90ZXh0PjxsaW5lIHgxPSc1MicgeTE9JzExNy4wJyB4Mj0nMzY0JyB5Mj0nMTE3LjAnIHN0cm9rZT0nI2RkZCcvPjx0ZXh0IHg9JzQ3JyB5PScxMjEuMCcgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J2VuZCc+OTA8L3RleHQ+PGxpbmUgeDE9JzUyJyB5MT0nNzEuNScgeDI9JzM2NCcgeTI9JzcxLjUnIHN0cm9rZT0nI2RkZCcvPjx0ZXh0IHg9JzQ3JyB5PSc3NS41JyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nZW5kJz4xMDA8L3RleHQ+PGxpbmUgeDE9JzUyJyB5MT0nMjYuMCcgeDI9JzM2NCcgeTI9JzI2LjAnIHN0cm9rZT0nI2RkZCcvPjx0ZXh0IHg9JzQ3JyB5PSczMC4wJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nZW5kJz4xMTA8L3RleHQ+PHRleHQgeD0nNTInIHk9JzE4JyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz7mr4/liIbpkJjmiYvohZXohIjmkI/mrKHmlbg8L3RleHQ+PHRleHQgeD0nNTIuMCcgeT0nMjIyJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz43MDwvdGV4dD48dGV4dCB4PScxMzAuMCcgeT0nMjIyJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz44MDwvdGV4dD48dGV4dCB4PScyMDguMCcgeT0nMjIyJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz45MDwvdGV4dD48dGV4dCB4PScyODYuMCcgeT0nMjIyJyBmb250LXNpemU9JzEwJyB0ZXh0LWFuY2hvcj0nbWlkZGxlJz4xMDA8L3RleHQ+PHRleHQgeD0nMzY0LjAnIHk9JzIyMicgZm9udC1zaXplPScxMCcgdGV4dC1hbmNob3I9J21pZGRsZSc+MTEwPC90ZXh0Pjxwb2x5bGluZSBwb2ludHM9JzY3LjYsMTk4LjkgMzQ4LjQsMzUuMSAxMTQuNCwxNzEuNicgZmlsbD0nbm9uZScgc3Ryb2tlPScjMjQ3MWEzJyBzdHJva2Utd2lkdGg9JzInLz48Y2lyY2xlIGN4PSc2Ny42JyBjeT0nMTk4LjknIHI9JzMnIGZpbGw9JyMyNDcxYTMnLz48Y2lyY2xlIGN4PSczNDguNCcgY3k9JzM1LjEnIHI9JzMnIGZpbGw9JyMyNDcxYTMnLz48Y2lyY2xlIGN4PScxMTQuNCcgY3k9JzE3MS42JyByPSczJyBmaWxsPScjMjQ3MWEzJy8+PHRleHQgeD0nMjA4JyB5PScyNDInIGZvbnQtc2l6ZT0nMTAnIHRleHQtYW5jaG9yPSdtaWRkbGUnPuavj+WIhumQmOW/g+mfs+OAjOaSsuKAlemAmuOAjeasoeaVuDwvdGV4dD48cmVjdCB4PSc1MicgeT0nMjYnIHdpZHRoPSczMTInIGhlaWdodD0nMTgyJyBmaWxsPSdub25lJyBzdHJva2U9JyM1NTUnLz48L3N2Zz4=",
+       "chart_kind": "science",
+       "description": "程式依題材的數據畫的折線圖（每分鐘心音「撲―通」次數與每分鐘手腕脈搏次數）"
+      },
+      "options": [
+       "A. 主動脈",
+       "B. 肺動脈",
+       "C. 肺靜脈",
+       "D. 大靜脈"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "f5ce2e3d-0311-49be-ad3c-eb42296ccba4",
+      "syllabus": {
+       "code": "Db-Ⅳ-2",
+       "text": "動物體（以人體為例）的循環系統能將體內的物質運輸至各細胞處，並進行物質交換。並經由心跳、心音及脈搏的探測，以了解循環系統的運作情形。",
+       "focus": "左心室將充氧血送往全身組織微血管"
+      },
+      "_balanced": true,
+      "group_size": 2,
+      "explanation": "表中踏步後立即測得每分鐘108次心音「撲―通」，每次代表一次心搏。依人體循環路徑，左心室收縮時將血液送入主動脈，再送往全身組織的微血管；其餘血管均不是血液離開左心室後最先進入的血管。",
+      "group_index": 3,
+      "group_label": "實驗／數據題組",
+      "group_order": 1,
+      "group_context": "某班想比較同一名同學休息與原地踏步後的心搏和脈搏。器材有聽診器、碼錶及紀錄紙。受試者先靜坐5分鐘，兩名同學同時測量並記錄接下來1分鐘的心音「撲―通」次數與手腕脈搏次數。接著受試者以固定速度原地踏步2分鐘，停止後立即用相同方式測量1分鐘；再靜坐5分鐘後重測。三次測量均由相同人員操作，心音測量位置與手腕測量位置保持相同。紀錄如下：\n測量時機｜每分鐘心音「撲―通」次數｜每分鐘手腕脈搏次數\n踏步前｜72｜72\n踏步後立即｜108｜108\n再靜坐5分鐘後｜78｜78",
+      "section_order": 2,
+      "section_title": "二、實驗／數據題組"
+     }
+    },
+    {
+     "title": "[單選題] 比較上表三次測量結果，若要以手腕脈搏估計…",
+     "subject": "自然科學",
+     "grade": "國一",
+     "topic": "第2章 養分、第3章 生物的運輸與防禦",
+     "question_count": 10,
+     "difficulty_level": 2,
+     "bloom_level": "應用",
+     "question_type": "single",
+     "stem_text": "比較上表三次測量結果，若要以手腕脈搏估計受試者踏步後心搏次數的變化，下列哪一項最符合紀錄？",
+     "options_data": [
+      "A. 踏步後立即每分鐘減少36次，再靜坐5分鐘後恢復到與踏步前相同",
+      "B. 踏步後立即每分鐘增加36次，再靜坐5分鐘後比踏步前多6次",
+      "C. 踏步後立即每分鐘增加6次，再靜坐5分鐘後比踏步前多36次",
+      "D. 三次手腕脈搏都相同，無法看出踏步前後的變化"
+     ],
+     "answer_text": "B",
+     "answers_data": null,
+     "explanation_text": "表中手腕脈搏每分鐘依序為72、108、78次，且各次皆與同時測得的心音「撲―通」次數相同。108－72＝36次，78－72＝6次；因此踏步後立即增加36次，再靜坐5分鐘後仍比踏步前多6次。",
+     "points": 3,
+     "is_valid": true,
+     "batch_order": 10,
+     "content": {
+      "stem": "比較上表三次測量結果，若要以手腕脈搏估計受試者踏步後心搏次數的變化，下列哪一項最符合紀錄？",
+      "type": "single",
+      "answer": "B",
+      "options": [
+       "A. 踏步後立即每分鐘減少36次，再靜坐5分鐘後恢復到與踏步前相同",
+       "B. 踏步後立即每分鐘增加36次，再靜坐5分鐘後比踏步前多6次",
+       "C. 踏步後立即每分鐘增加6次，再靜坐5分鐘後比踏步前多36次",
+       "D. 三次手腕脈搏都相同，無法看出踏步前後的變化"
+      ],
+      "ai_check": {
+       "by": "claude-haiku-5-5（付費）",
+       "how": "獨立解題",
+       "note": "",
+       "status": "ok",
+       "leak_by": "gemini",
+       "made_by": "gpt-6-luna（付費）",
+       "leak_note": "沒有洩題"
+      },
+      "group_id": "f5ce2e3d-0311-49be-ad3c-eb42296ccba4",
+      "syllabus": {
+       "code": "Db-Ⅳ-2",
+       "text": "動物體（以人體為例）的循環系統能將體內的物質運輸至各細胞處，並進行物質交換。並經由心跳、心音及脈搏的探測，以了解循環系統的運作情形。",
+       "focus": "左心室將充氧血送往全身組織微血管"
+      },
+      "_balanced": true,
+      "group_size": 2,
+      "explanation": "表中手腕脈搏每分鐘依序為72、108、78次，且各次皆與同時測得的心音「撲―通」次數相同。108－72＝36次，78－72＝6次；因此踏步後立即增加36次，再靜坐5分鐘後仍比踏步前多6次。",
+      "group_index": 3,
+      "group_label": "實驗／數據題組",
+      "group_order": 2,
+      "group_context": "某班想比較同一名同學休息與原地踏步後的心搏和脈搏。器材有聽診器、碼錶及紀錄紙。受試者先靜坐5分鐘，兩名同學同時測量並記錄接下來1分鐘的心音「撲―通」次數與手腕脈搏次數。接著受試者以固定速度原地踏步2分鐘，停止後立即用相同方式測量1分鐘；再靜坐5分鐘後重測。三次測量均由相同人員操作，心音測量位置與手腕測量位置保持相同。紀錄如下：\n測量時機｜每分鐘心音「撲―通」次數｜每分鐘手腕脈搏次數\n踏步前｜72｜72\n踏步後立即｜108｜108\n再靜坐5分鐘後｜78｜78",
+      "section_order": 2,
+      "section_title": "二、實驗／數據題組"
+     }
+    }
+   ]
   }
- }
+ ]
 }

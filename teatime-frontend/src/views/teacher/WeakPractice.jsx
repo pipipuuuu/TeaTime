@@ -18,16 +18,12 @@ import { ExamService } from '../../../services/api.js';
 import ExamDetailModal from '../../../components/ExamDetailModal.jsx';
 import { Btn } from './ui.jsx';
 import { defaultSections, rowCount, sectionSubject, toSections } from '../../examSections.js';
+import { WEAK_PRESETS } from '../../demoPresets.js';
 
 const MAX_PER_CONCEPT = 30;   // 後端單次最多 30 題
 
-// 期末 demo：學生預設勾哪些觀念、題型出幾題（key 是學生 ID）。
-// 王大同（s03）：氣候圖判讀＋等高線判讀，社會單選 2 題、題組 2 組×2 題。
-// 後端 services/demo_practice.py 認得這組設定（學生、觀念、題型都一樣才算），改這裡要一起改那邊。
-const PRESETS = {
-    s03: { topics: ['氣候圖判讀', '等高線判讀'],
-           rows: { soc_single: { count: 2 }, soc_group: { unit: 2, sizes: [2, 2] }, soc_short: { count: 0 } } },
-};
+// 期末 demo：學生預設勾哪些觀念、題型出幾題（src/demoPresets.js 的 WEAK_PRESETS，key 是學生 ID）
+const PRESETS = WEAK_PRESETS;
 
 // 針對弱點出題的預設題型：這科的大題都先設 0，第一個單題的選擇題設 3 題；題組記下原本每組幾題（加組時用）
 // 這位學生有 PRESETS 就照它設
