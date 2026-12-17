@@ -134,7 +134,9 @@ def spent_today(fresh: bool = False) -> float:
             micros = db.query(func.coalesce(func.sum(AiUsageEntity.usd_micros), 0)).filter(AiUsageEntity.day == today()).scalar()
         finally:
             db.close()
-        usd = (micros or 0) / 1_000_000
+        # PostgreSQL 的 SUM 回傳 Decimal（SQLite 回 int）：一定轉成 float，不然和 float 相加會 TypeError
+        # （12/18 線上實測：每一次出題都因為這行失敗）
+        usd = float(micros or 0) / 1_000_000
     except Exception as e:   # 查不到就照記憶體裡的數字（不要因為查不到就放行無限花）
         logger.warning("查付費 AI 今天用量失敗：%s", e)
         usd = usd if day == today() else 0.0
@@ -146,7 +148,7 @@ def _record(model: str, role: str, pt: int, ct: int, usd: float) -> None:
     global _spent_cache
     with _lock:
         day, spent, at = _spent_cache
-        _spent_cache = (today(), (spent if day == today() else 0.0) + usd, at)
+        _spent_cache = (today(), float(spent if day == today() else 0.0) + float(usd), at)
     try:
         from database import SessionLocal
         from models import AiUsageEntity
