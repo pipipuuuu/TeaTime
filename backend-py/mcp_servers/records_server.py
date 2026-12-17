@@ -682,6 +682,107 @@ def list_class_history(student_id: str, ctx: Context, limit: int = 30) -> dict:
         return {"classes": items[:limit], "total": len(items), **meta("records", **PII)}
 
 
+# ---------- AI 成效分析（學生頁「學習進度・AI 成效分析」） ----------
+# 以前是問 AI 助理，它只會呼叫 get_student_performance、把頁面上已經有的數字再念一遍。
+# 現在由程式把「常錯觀念、學生自己記下的問題、課堂回報、作業錯題和跟星星助教的對話」整理好，
+# 一次交給 AI（先用 Gemini）串起來：找出卡住的真正原因、下次上課怎麼教、跟家長怎麼說。
+
+ANALYZE_SYSTEM = """你是有經驗的國中家教老師的助教，幫老師看一位學生的學習資料，寫下次上課用得到的分析。
+老師的頁面上已經有平均分數、趨勢、每個觀念錯幾次，不要再重複這些數字，也不要說「需要多練習」「觀念不夠清楚」這種空話。
+一定要把不同來源的資料串起來：學生自己問的問題、課堂回報、作業錯的題目和他跟助教的對話，找出這幾個錯誤背後的共同原因。
+每一點都要引用資料裡的具體內容當證據（例如他問的原話、課堂回報寫的狀況、作業哪一題選了什麼）。
+資料裡沒有的事不要編。只寫下面四段，標題照抄，每段 1～2 句，繁體中文，不要用 Markdown 粗體或井字號：
+卡住的真正原因：
+證據：
+下次上課這樣教：
+可以跟家長說："""
+
+
+def _student_brief(db, teacher_id: str, student_id: str, subjects: list) -> tuple[str, dict]:
+    """把這位學生的資料整理成給 AI 看的文字（只有這位老師自己的資料）。回傳 (文字, 各來源筆數)。"""
+    s = db.get(StudentEntity, student_id)
+    perf = summarize(attempts_of(db, student_id, subjects))
+    lines = [f"學生：{s.name}（{s.grade or ''}），這位老師教的科目：{'、'.join(subjects)}"]
+    weak = "、".join(f"{w['topic']}（錯 {w['count']} 次）" for w in perf["weakTopics"][:4])
+    lines.append(f"【最常錯的觀念】{weak or '沒有紀錄'}；平均 {perf['average']} 分，趨勢：{TREND_TEXT.get(perf['trend'], perf['trend'])}")
+
+    now = utcnow()
+    asked = []
+    for q in (db.query(StudentQuestionEntity)
+              .filter(StudentQuestionEntity.student_id == student_id, StudentQuestionEntity.teacher_id == teacher_id)
+              .order_by(StudentQuestionEntity.created_at.desc()).limit(8)):
+        _, at = _release(db, q)
+        if at and at <= now:   # 和 list_student_questions 一樣：還沒到上課前一天的問題老師看不到
+            asked.append(f"「{q.text}」")
+    lines.append("【他記下來要問老師的問題】" + ("；".join(asked) if asked else "沒有"))
+
+    sessions = (db.query(ClassSessionEntity)
+                .filter(ClassSessionEntity.teacher_id == teacher_id, ClassSessionEntity.student_id == student_id)
+                .order_by(ClassSessionEntity.started_at.desc()).limit(5).all())
+    notes = []
+    for x in sessions:
+        c = db.get(ClassEntity, x.class_id) if x.class_id else None
+        r = x.report or {}
+        text = r.get("note") or x.note or ""
+        if text:
+            notes.append(f"{to_taipei(x.started_at):%m/%d} {c.subject + ' ' + (c.title or '') if c else '上課'}："
+                         f"{text}（理解：{r.get('understanding', '—')}；作業：{r.get('homework', '—')}）")
+    lines.append("【最近的課堂回報】" + ("\n".join(notes) if notes else "沒有"))
+
+    work = []
+    rows = (db.query(AssignmentEntity)
+            .filter(AssignmentEntity.teacher_id == teacher_id, AssignmentEntity.student_id == student_id)
+            .order_by(AssignmentEntity.start_ms.desc()).limit(4).all())
+    for a in rows:
+        d = a.data or {}
+        sub = db.get(SubmissionEntity, a.id)
+        if not sub:
+            work.append(f"{d.get('title', '作業')}：還沒寫")
+            continue
+        sd = sub.data or {}
+        qs, res = d.get("questions") or [], sd.get("results") or []
+        wrong = []
+        for i, r in enumerate(res):
+            if r and not r.get("correct") and i < len(qs):
+                q = qs[i]
+                opts = q.get("options") or []
+                given = r.get("given")
+                if isinstance(r.get("chosen"), int) and r["chosen"] < len(opts):
+                    given = opts[r["chosen"]]
+                right = opts[q["answer"]] if isinstance(q.get("answer"), int) and 0 <= q["answer"] < len(opts) \
+                    else "、".join(q.get("accept") or [])
+                wrong.append(f"第 {i + 1} 題「{q.get('q', '')[:60]}」他答「{given}」，正確是「{right}」")
+        said = [m.get("text", "")[:80] for m in (sd.get("chat") or []) if m.get("role") in ("user", "student")][:4]
+        work.append(f"{d.get('title', '作業')}：答對 {sd.get('score', '?')}/{len(qs)} 題"
+                    + (("；錯的題目：" + "；".join(wrong)) if wrong else "")
+                    + (("；他跟星星助教說：" + " / ".join(f"「{t}」" for t in said)) if said else ""))
+    lines.append("【星星助教的作業】" + ("\n".join(work) if work else "沒有"))
+    return "\n".join(lines), {"questions": len(asked), "reports": len(notes), "assignments": len(work),
+                              "weakTopics": len(perf["weakTopics"])}
+
+
+@guard.tool(mcp, roles=TEACHER)
+def analyze_student(student_id: str, ctx: Context) -> dict:
+    """AI 成效分析：把這位學生的常錯觀念、記下來要問的問題、課堂回報、作業錯題和助教對話串起來，
+    寫出卡住的真正原因、證據、下次上課怎麼教、可以跟家長說的話。只讀資料，不會傳訊息或改資料。
+    回傳的 sources 是每種資料用了幾筆；provider 是哪個 AI 寫的。"""
+    from services.ai_service import AIService
+    with guard.check(ctx) as actor, db_session() as db:
+        subjects = visible_subjects(db, actor, student_id)
+        if not db.get(StudentEntity, student_id):
+            raise fail(NOT_FOUND, f"找不到學生 {student_id}", "先呼叫 list_students 取得正確的 student_id")
+        brief, sources = _student_brief(db, actor.id, student_id, subjects)
+    ai = AIService()
+    text = ai._complete(ANALYZE_SYSTEM, brief + "\n\n請照格式寫分析。", None, max_tokens=900, temperature=0.3,
+                        timeout=60, prefer="gemini")
+    if not text:
+        raise fail(INVALID_PARAMS, f"AI 這次沒有回應：{ai.last_error or '原因不明'}",
+                   "等一兩分鐘再按一次「重新分析」；健康檢查頁可以看 AI 額度還剩多少")
+    text = text.replace("**", "").replace("##", "").strip()
+    return {"student_id": student_id, "text": text, "provider": ai.last_provider, "sources": sources,
+            "at": iso(utcnow()), **meta("records", **PII)}
+
+
 # ---------- Prompt（第 5 週：可重複使用的提示範本） ----------
 
 # ---------- 課後作業：老師發布、星星助教接收和交卷 ----------

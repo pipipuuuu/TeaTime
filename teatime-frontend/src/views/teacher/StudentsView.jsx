@@ -13,7 +13,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen, CalendarX } from 'lucide-react';
 import { cancelClass, canCancel, classIsOver } from './cancelClass.js';
-import { callTool, refreshServer, getActor } from '../../mcp/client.js';
+import { callTool, refreshServer } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { STAR_TUTOR_URL } from '../LoginView.jsx';
 import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ScoreBar, fmtDate, fmtTime, JoinButton, useNow } from './ui.jsx';
@@ -725,19 +725,10 @@ function ClassHistory({ s, onClose }) {
     );
 }
 
-// AI 分析：交給後端的 AI 助理，它會用 MCP 工具讀這位學生的成績和錯題，再寫成給老師看的分析
-async function postJson(url, body) {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
-    if (!res) throw new Error('連不到伺服器，請稍後再試。');
-    const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(data?.detail || '系統發生問題，請稍後再試。');
-    return data;
-}
-
 // AI 成效分析：放在「學習進度」卡片裡
-// 【第 11 週 P41】AI 成效分析：問後端 AI 助理，它自己決定要呼叫哪些 MCP 工具
+// AI 成效分析：呼叫 MCP 工具 records/analyze_student（程式整理資料＋AI 串起來；以前問 AI 助理只會念數字）
 function AiAnalysisBlock({ s }) {
-    const key = `teatime_ai_analysis_${s.id}`;
+    const key = `teatime_ai_analysis2_${s.id}`; // 2：改成 analyze_student 之後，舊的（只會念數字的）分析不要再顯示
     const [result, setResult] = useState(() => { try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; } });
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
@@ -745,13 +736,9 @@ function AiAnalysisBlock({ s }) {
     const analyze = async () => {
         setBusy(true); setError(null);
         try {
-            const r = await postJson('/api/agent/chat', {
-                actor: getActor(),
-                message: `請分析學生「${s.name}」（student_id：${s.id}）最近的學習成效：整體表現和趨勢、最常錯的觀念、下次上課建議加強什麼。` +
-                    '只讀資料，不要傳訊息、不要新增或修改任何資料。用條列、簡短的繁體中文回答。',
-            });
-            if (r.status === 'error') throw new Error(r.error);
-            const out = { text: r.answer || '（AI 沒有回覆內容）', at: new Date().toISOString() };
+            // records/analyze_student：程式先整理常錯觀念、學生的提問、課堂回報、作業錯題和助教對話，再交給 AI（先用 Gemini）串起來
+            const r = await callTool('records', 'analyze_student', { student_id: s.id });
+            const out = { text: r.text || '（AI 沒有回覆內容）', at: r.at || new Date().toISOString(), provider: r.provider, sources: r.sources };
             setResult(out);
             try { sessionStorage.setItem(key, JSON.stringify(out)); } catch { /* 無痕模式 */ }
         } catch (e) { setError({ message: friendlyError(e) }); }
@@ -765,13 +752,21 @@ function AiAnalysisBlock({ s }) {
                 <Btn variant="ghost" className="!py-1.5 text-xs" disabled={busy} onClick={analyze}><Sparkles className="w-3.5 h-3.5" />{busy ? '分析中…' : result ? '重新分析' : '產生分析'}</Btn>
             </div>
             <ErrorBox error={error} />
-            {busy && !result ? <Loading text="AI 正在讀取成績和錯題…" /> : result ? (
+            {busy && !result ? <Loading text="AI 正在讀取錯題、學生的提問和課堂回報…" /> : result ? (
                 <>
-                    <div className="text-sm font-sans text-[#5D5963] whitespace-pre-wrap leading-relaxed">{result.text}</div>
-                    <div className="text-[12.5px] font-sans text-[#B3B0A6] mt-3">{new Date(result.at).toLocaleString('zh-TW')} 產生・AI 助理透過 MCP 讀取學習紀錄，僅供參考</div>
+                    <div className="text-sm font-sans text-[#5D5963] leading-relaxed space-y-1">
+                        {/* 「卡住的真正原因：」這種標題行加粗，其他照原樣換行 */}
+                        {result.text.split('\n').filter((l) => l.trim()).map((l, i) => /^[^：]{2,12}：$/.test(l.trim())
+                            ? <div key={i} className={`font-bold text-[#3F3B45] ${i ? 'pt-2' : ''}`}>{l.trim()}</div>
+                            : <div key={i} className="whitespace-pre-wrap">{l}</div>)}
+                    </div>
+                    <div className="text-[12.5px] font-sans text-[#B3B0A6] mt-3">
+                        {new Date(result.at).toLocaleString('zh-TW')} 產生{result.provider ? `（${result.provider === 'gemini' ? 'Gemini' : 'Cloudflare Llama'}）` : ''}
+                        {result.sources ? `・讀了 ${result.sources.questions} 則學生提問、${result.sources.reports} 份課堂回報、${result.sources.assignments} 份作業` : ''}・僅供參考
+                    </div>
                 </>
             ) : (
-                <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">按「產生分析」，AI 會整理這位學生的表現和下次上課建議。</div>
+                <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">按「產生分析」，AI 會把錯題、學生的提問和課堂回報串起來，找出卡住的原因和下次上課怎麼教。</div>
             )}
         </div>
     );
