@@ -728,7 +728,7 @@ function ClassHistory({ s, onClose }) {
 // AI 成效分析：放在「學習進度」卡片裡
 // AI 成效分析：呼叫 MCP 工具 records/analyze_student（程式整理資料＋AI 串起來；以前問 AI 助理只會念數字）
 function AiAnalysisBlock({ s }) {
-    const key = `teatime_ai_analysis2_${s.id}`; // 2：改成 analyze_student 之後，舊的（只會念數字的）分析不要再顯示
+    const key = `teatime_ai_analysis3_${s.id}`; // 3：加了成績和上課表現；2：改成 analyze_student 之後，舊的（只會念數字的）分析不要再顯示
     const [result, setResult] = useState(() => { try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; } });
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
@@ -752,7 +752,7 @@ function AiAnalysisBlock({ s }) {
                 <Btn variant="ghost" className="!py-1.5 text-xs" disabled={busy} onClick={analyze}><Sparkles className="w-3.5 h-3.5" />{busy ? '分析中…' : result ? '重新分析' : '產生分析'}</Btn>
             </div>
             <ErrorBox error={error} />
-            {busy && !result ? <Loading text="AI 正在讀取錯題、學生的提問和課堂回報…" /> : result ? (
+            {busy && !result ? <Loading text="AI 正在讀取成績、上課表現、錯題和學生的提問…" /> : result ? (
                 <>
                     <div className="text-sm font-sans text-[#5D5963] leading-relaxed space-y-1">
                         {/* 「卡住的真正原因：」這種標題行加粗，其他照原樣換行 */}
@@ -762,11 +762,11 @@ function AiAnalysisBlock({ s }) {
                     </div>
                     <div className="text-[12.5px] font-sans text-[#B3B0A6] mt-3">
                         {new Date(result.at).toLocaleString('zh-TW')} 產生{result.provider ? `（${result.provider === 'gemini' ? 'Gemini' : 'Cloudflare Llama'}）` : ''}
-                        {result.sources ? `・讀了 ${result.sources.questions} 則學生提問、${result.sources.reports} 份課堂回報、${result.sources.assignments} 份作業` : ''}・僅供參考
+                        {result.sources ? `・讀了 ${result.sources.scores ?? 0} 次作業分數、${result.sources.exams ?? 0} 次學校考試、${result.sources.reports} 份課堂回報、${result.sources.questions} 則學生提問` : ''}・僅供參考
                     </div>
                 </>
             ) : (
-                <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">按「產生分析」，AI 會把錯題、學生的提問和課堂回報串起來，找出卡住的原因和下次上課怎麼教。</div>
+                <div className="text-sm font-sans text-[#B3B0A6] py-4 text-center">按「產生分析」，AI 會把成績、上課表現、錯題和學生的提問串起來，找出卡住的原因和下次上課怎麼教。</div>
             )}
         </div>
     );

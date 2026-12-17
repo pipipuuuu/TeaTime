@@ -691,7 +691,11 @@ ANALYZE_SYSTEM = """你是有經驗的國中家教老師的助教，幫老師看
 老師的頁面上已經有平均分數、趨勢、每個觀念錯幾次，不要再重複這些數字，也不要說「需要多練習」「觀念不夠清楚」這種空話。
 一定要把不同來源的資料串起來：學生自己問的問題、課堂回報、作業錯的題目和他跟助教的對話，找出這幾個錯誤背後的共同原因。
 每一點都要引用資料裡的具體內容當證據（例如他問的原話、課堂回報寫的狀況、作業哪一題選了什麼）。
-資料裡沒有的事不要編。只寫下面四段，標題照抄，每段 1～2 句，繁體中文，不要用 Markdown 粗體或井字號：
+「成績和上課表現」寫兩句，要解讀，不是抄數字：
+第一句講成績：學校段考的走勢（例如數學 62→75），再點出作業分數最低的那一次是哪個單元、為什麼掉（對照那次錯的觀念）；
+第二句講上課表現：專心程度、理解程度有沒有變化，和分數有沒有關係，哪一科比較需要注意。不同科目的分數不要混在一起講。
+資料裡沒有的事不要編。只寫下面五段，標題照抄，每段 1～2 句，繁體中文，不要用 Markdown 粗體或井字號：
+成績和上課表現：
 卡住的真正原因：
 證據：
 下次上課這樣教：
@@ -705,6 +709,14 @@ def _student_brief(db, teacher_id: str, student_id: str, subjects: list) -> tupl
     lines = [f"學生：{s.name}（{s.grade or ''}），這位老師教的科目：{'、'.join(subjects)}"]
     weak = "、".join(f"{w['topic']}（錯 {w['count']} 次）" for w in perf["weakTopics"][:4])
     lines.append(f"【最常錯的觀念】{weak or '沒有紀錄'}；平均 {perf['average']} 分，趨勢：{TREND_TEXT.get(perf['trend'], perf['trend'])}")
+    scores = [f"{to_taipei(datetime.fromisoformat(h['date'].rstrip('Z'))):%m/%d} {h['subject']} {h['unit']} {h['score']} 分"
+              + (f"（錯：{'、'.join(h['wrongTopics'])}）" if h["wrongTopics"] else "")
+              for h in sorted(perf["history"], key=lambda h: h["date"])[-8:]] if perf["history"] else []
+    lines.append("【每次作業的分數，舊到新】" + ("；".join(scores) if scores else "沒有"))
+    exams = (db.query(ExamScoreEntity).filter(ExamScoreEntity.student_id == student_id, ExamScoreEntity.subject.in_(subjects))
+             .order_by(ExamScoreEntity.exam_date).all())
+    lines.append("【學校段考／模考，舊到新】" + ("；".join(f"{e.exam_date} {e.exam_name} {e.subject} {e.score}/{e.full_score}"
+                                                     for e in exams) if exams else "沒有"))
 
     now = utcnow()
     asked = []
@@ -718,16 +730,18 @@ def _student_brief(db, teacher_id: str, student_id: str, subjects: list) -> tupl
 
     sessions = (db.query(ClassSessionEntity)
                 .filter(ClassSessionEntity.teacher_id == teacher_id, ClassSessionEntity.student_id == student_id)
-                .order_by(ClassSessionEntity.started_at.desc()).limit(5).all())
+                .order_by(ClassSessionEntity.started_at.desc()).limit(8).all())
     notes = []
     for x in sessions:
         c = db.get(ClassEntity, x.class_id) if x.class_id else None
         r = x.report or {}
         text = r.get("note") or x.note or ""
         if text:
+            actual = r.get("actual") if r.get("actual") and r.get("actual") != r.get("planned") else ""
             notes.append(f"{to_taipei(x.started_at):%m/%d} {c.subject + ' ' + (c.title or '') if c else '上課'}："
-                         f"{text}（理解：{r.get('understanding', '—')}；作業：{r.get('homework', '—')}）")
-    lines.append("【最近的課堂回報】" + ("\n".join(notes) if notes else "沒有"))
+                         f"{text}（專心：{r.get('focus', '—')}；理解：{r.get('understanding', '—')}；上次作業：{r.get('homework', '—')}"
+                         + (f"；實際上了：{actual}" if actual else "") + "）")
+    lines.append("【最近的上課表現（課堂回報，新到舊）】" + ("\n".join(notes) if notes else "沒有"))
 
     work = []
     rows = (db.query(AssignmentEntity)
@@ -758,13 +772,14 @@ def _student_brief(db, teacher_id: str, student_id: str, subjects: list) -> tupl
                     + (("；他跟星星助教說：" + " / ".join(f"「{t}」" for t in said)) if said else ""))
     lines.append("【星星助教的作業】" + ("\n".join(work) if work else "沒有"))
     return "\n".join(lines), {"questions": len(asked), "reports": len(notes), "assignments": len(work),
-                              "weakTopics": len(perf["weakTopics"])}
+                              "weakTopics": len(perf["weakTopics"]), "scores": len(scores), "exams": len(exams)}
 
 
 @guard.tool(mcp, roles=TEACHER)
 def analyze_student(student_id: str, ctx: Context) -> dict:
-    """AI 成效分析：把這位學生的常錯觀念、記下來要問的問題、課堂回報、作業錯題和助教對話串起來，
-    寫出卡住的真正原因、證據、下次上課怎麼教、可以跟家長說的話。只讀資料，不會傳訊息或改資料。
+    """AI 成效分析：把這位學生的作業分數、學校段考、上課表現（專心、理解、作業完成）、常錯觀念、
+    記下來要問的問題、作業錯題和助教對話串起來，寫出成績和上課表現的解讀、卡住的真正原因、證據、
+    下次上課怎麼教、可以跟家長說的話。只讀資料，不會傳訊息或改資料。
     回傳的 sources 是每種資料用了幾筆；provider 是哪個 AI 寫的。"""
     from services.ai_service import AIService
     with guard.check(ctx) as actor, db_session() as db:
@@ -773,7 +788,7 @@ def analyze_student(student_id: str, ctx: Context) -> dict:
             raise fail(NOT_FOUND, f"找不到學生 {student_id}", "先呼叫 list_students 取得正確的 student_id")
         brief, sources = _student_brief(db, actor.id, student_id, subjects)
     ai = AIService()
-    text = ai._complete(ANALYZE_SYSTEM, brief + "\n\n請照格式寫分析。", None, max_tokens=900, temperature=0.3,
+    text = ai._complete(ANALYZE_SYSTEM, brief + "\n\n請照格式寫分析。", None, max_tokens=2048, temperature=0.3,
                         timeout=60, prefer="gemini")
     if not text:
         raise fail(INVALID_PARAMS, f"AI 這次沒有回應：{ai.last_error or '原因不明'}",
