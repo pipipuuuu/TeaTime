@@ -30,6 +30,9 @@ const SHOW_UPLOAD_SOURCES = false;
 // 國中家教系統：只有國中五科、國一～國三
 const SUBJECT_OPTIONS = ['國文', '數學', '英文', '自然科學', '社會'];
 const GRADE_OPTIONS   = ['國一', '國二', '國三'];
+// 英文課本出題用的內容（和後端 services/parts_service.py 的 PART_NAMES 一樣）
+const PART_OPTIONS  = ['課文', '單字', '文法', '習題'];
+const DEFAULT_PARTS = ['課文', '單字', '文法'];
 const BLOOM_OPTIONS   = ['記憶', '理解', '應用', '分析', '評鑑', '創作'];
 
 // ── 試卷結構 ─────────────────────────────────────────────────────────────
@@ -337,8 +340,12 @@ export default function UploadView({ setCurrentView }) {
         materialRange:    '',
     });
     const [typeCfg, setTypeCfg] = useState(() => defaultSections('數學'));
-    // 出題範圍的即時檢查結果：null＝還沒檢查；{ found, missing, chars } 或 { error }
+    // 出題範圍的即時檢查結果：null＝還沒檢查；{ found, missing, chars, parts?, partsOk? } 或 { error }
     const [rangeCheck, setRangeCheck] = useState(null);
+    // 英文課本只用哪幾段出題（後端照課本的英文小標題切：Dialogue、Word Bank、Grammar、Say and Write…）。預設不要課本習題
+    const [parts, setParts] = useState(DEFAULT_PARTS);
+    const useParts = formData.subject === '英文' && !!scanResult && !unitMode;
+    const partsApplied = useParts && !!rangeCheck?.partsOk;   // 分得出段落：AI 只看勾的那幾段
 
     // #14 通知權限
     const [notifyEnabled, setNotifyEnabled] = useState(false);
@@ -367,7 +374,7 @@ export default function UploadView({ setCurrentView }) {
     // AI 實際看得到的教材字數：有出題範圍就是範圍那段（最多 8,000 字），沒有就是濃縮後的約 4,000 字
     const usableChars = unitMode ? Math.min(unitChars, 8000)   // 課本單元：合起來最多 8,000 字
         : !scanResult ? 0
-        : (formData.materialRange.trim() && rangeCheck && rangeCheck.chars > 0) ? Math.min(rangeCheck.chars, 8000)
+        : ((formData.materialRange.trim() || partsApplied) && rangeCheck && rangeCheck.chars > 0) ? Math.min(rangeCheck.chars, 8000)
         : Math.min(scanResult.replace(/\s+/g, '').length, 4000);
     const thinMaterial = usableChars > 0 && totalCount > 0 && totalCount <= MAX_TOTAL
         && usableChars / totalCount < CHARS_PER_QUESTION;
@@ -435,19 +442,19 @@ export default function UploadView({ setCurrentView }) {
     // ── 出題範圍：停止打字 0.5 秒後檢查（只用程式找，不花 AI 額度）───────
     useEffect(() => {
         const range = formData.materialRange.trim();
-        if (!range || !scanResult) { setRangeCheck(null); return; }
+        if ((!range && !useParts) || !scanResult) { setRangeCheck(null); return; }
         let alive = true;
         setRangeCheck({ checking: true });
         const t = setTimeout(async () => {
             try {
-                const r = await ExamService.previewRange(scanResult, range);
+                const r = await ExamService.previewRange(scanResult, range, useParts ? parts : undefined);
                 if (alive) setRangeCheck(r);
             } catch (err) {
                 if (alive) setRangeCheck({ error: friendlyError(err, '檢查失敗') });
             }
         }, 500);
         return () => { alive = false; clearTimeout(t); };
-    }, [formData.materialRange, scanResult]);
+    }, [formData.materialRange, scanResult, useParts, parts]);
 
     // 出完題：題目要附的圖從那頁裁下來交給後端存好，後端再請 Gemini 看著圖驗算（對不上的回傳原因）
     const attachFigures = async (jobs, ids) => {
@@ -564,6 +571,7 @@ export default function UploadView({ setCurrentView }) {
         if (formData.materialRange.trim() && rangeCheck && !rangeCheck.checking && rangeCheck.chars === 0) {
             setError('出題範圍在教材裡找不到，請修改或清空「出題範圍」'); return;
         }
+        if (useParts && !parts.length) { setError('「出題用的內容」至少要勾一項'); return; }
         if (totalCount === 0)       { setError('請至少設定一種題型的題數'); return; }
         if (totalCount > MAX_TOTAL) { setError(`單次最多出 ${MAX_TOTAL} 題（目前 ${totalCount} 題），請減少題數，或分兩次出題`); return; }
 
@@ -592,7 +600,8 @@ export default function UploadView({ setCurrentView }) {
                 ...(unitMode
                     ? { unit_ids: units.map(u => u.unit_id), use_examples: useExamples }
                     : { document_context: scanResult || undefined,
-                        material_range:   formData.materialRange.trim() || undefined }),
+                        material_range:   formData.materialRange.trim() || undefined,
+                        material_parts:   useParts ? parts : undefined }),
             };
 
             abortRef.current = new AbortController();
@@ -606,7 +615,8 @@ export default function UploadView({ setCurrentView }) {
                     total: totalCount, subject: args.subject, grade: args.grade, topic: args.topic,
                     ...(unitMode ? { unit_ids: units.map(u => u.unit_id) }
                                  : { document_context: scanResult || undefined,
-                                     material_range: formData.materialRange.trim() || undefined }),
+                                     material_range: formData.materialRange.trim() || undefined,
+                                     material_parts: useParts ? parts : undefined }),
                 }, { signal });
                 if (plan.supported && plan.points?.length) {
                     args.syllabus_plan = plan.points.map(({ code, focus }) => ({ code, focus }));
@@ -688,7 +698,7 @@ export default function UploadView({ setCurrentView }) {
         } finally {
             abortRef.current = null;
         }
-    }, [formData, totalCount, typeCfg, scanResult, notifyEnabled, setCurrentView, rangeCheck, status, unitMode, units, useExamples, figOn]);
+    }, [formData, totalCount, typeCfg, scanResult, notifyEnabled, setCurrentView, rangeCheck, status, unitMode, units, useExamples, figOn, useParts, parts]);
 
     // ── #17 鍵盤快捷鍵 ────────────────────────────────────────────────
     useEffect(() => {
@@ -907,7 +917,7 @@ export default function UploadView({ setCurrentView }) {
 
                     {/* 科目 + 年級（課本單元、教材庫的教材決定了就鎖住，要換按下方「重新選擇」回第一頁） */}
                     {selectedMaterial && !unitMode && (
-                        <p className="-mb-2 text-xs font-sans text-[#8299A8]">
+                        <p className="text-xs font-sans text-[#8299A8] leading-relaxed">
                             教材：{selectedMaterial.filename}
                             {(selectedMaterial.lockSubject || selectedMaterial.lockGrade) && '（科目、年級照教材設定，要換請按下方「重新選擇科目／年級／教材」）'}
                         </p>
@@ -960,8 +970,43 @@ export default function UploadView({ setCurrentView }) {
                                 placeholder="例如：第 3 課、第 5 課　／　論語選　／　一元一次方程式"
                                 value={formData.materialRange}
                                 onChange={e => setFormData({ ...formData, materialRange: e.target.value })} />
+                            {/* 英文課本：只用課文／單字／文法出題，課本習題（Say and Write、Listening…）不要 */}
+                            {useParts && (
+                                <div className="mt-3">
+                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm font-sans text-[#5D5963]">
+                                        <span className="text-[#5D5963]">出題用的內容</span>
+                                        {PART_OPTIONS.map(name => (
+                                            <label key={name} className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                                                <input type="checkbox" checked={parts.includes(name)}
+                                                    onChange={e => setParts(prev => e.target.checked
+                                                        ? PART_OPTIONS.filter(n => n === name || prev.includes(n))
+                                                        : prev.filter(n => n !== name))} />
+                                                {name}
+                                                {rangeCheck?.partsOk && rangeCheck.parts?.[name] != null && (
+                                                    <span className="text-xs text-[#B3B0A6]">{rangeCheck.parts[name].toLocaleString()} 字</span>
+                                                )}
+                                            </label>
+                                        ))}
+                                    </div>
+                                    {rangeCheck && !rangeCheck.checking && !rangeCheck.error && rangeCheck.partsOk === false && (
+                                        <p className="mt-1 text-xs font-sans text-[#C49A5A]">
+                                            這份教材分不出課文、單字、文法和習題（找不到 Dialogue、Word Bank、Grammar 這類小標題），會整份交給 AI。
+                                        </p>
+                                    )}
+                                    {useParts && !parts.length && (
+                                        <p className="mt-1 text-xs font-sans text-red-500">至少要勾一項。</p>
+                                    )}
+                                </div>
+                            )}
                             <div className="mt-1.5 text-xs font-sans min-h-[1.25rem]">
-                                {!formData.materialRange.trim() ? (
+                                {partsApplied && !formData.materialRange.trim() ? (
+                                    rangeCheck.chars > 0 && (
+                                        <span className={rangeCheck.chars > 8000 ? 'text-[#C49A5A]' : 'text-[#B3B0A6]'}>
+                                            AI 會看到勾選的內容，共 {rangeCheck.chars.toLocaleString()} 字
+                                            {rangeCheck.chars > 8000 ? '（太長，AI 只會看濃縮後的 8,000 字，建議填上要考的課）' : ''}
+                                        </span>
+                                    )
+                                ) : !formData.materialRange.trim() ? (
                                     scanResult.length > 4000 && (
                                         <span className="text-[#C49A5A]">
                                             這份教材約 {scanResult.length.toLocaleString()} 字，不填範圍時 AI 只會看到其中一小部分，建議填上要考的課。

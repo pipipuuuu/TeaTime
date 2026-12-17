@@ -8,6 +8,8 @@ from fastapi.responses import PlainTextResponse
 from services.scan_service import ScanService
 from services.ai_service import AIService
 from services.range_service import select_range
+from services.parts_service import select_parts
+from typing import List, Optional
 from pydantic import BaseModel
 from services.errors import user_message
 
@@ -35,13 +37,25 @@ async def upload_material(file: UploadFile = File(...)):
 class RangePreviewReq(BaseModel):
     text: str = ""
     range: str = ""
+    parts: Optional[List[str]] = None   # 英文課本只用哪幾段：課文、單字、文法、習題
 
 
 @router.post("/range-preview")
 def range_preview(req: RangePreviewReq):
-    """老師輸入出題範圍時即時檢查：找到哪幾課、找不到哪些、共幾字（不呼叫 AI）"""
-    r = select_range(req.text, req.range)
-    return {"found": r.found, "missing": r.missing, "chars": len(r.text), "preview": r.text[:200]}
+    """老師輸入出題範圍、勾選要用的段落時即時檢查：找到哪幾課、找不到哪些、每段幾字、最後共幾字（不呼叫 AI）。
+    parts 有給時多回傳 parts（每一段幾字）和 partsOk（分不分得出段落；分不出來出題時會整份交給 AI）。"""
+    text = req.text
+    out = {"found": [], "missing": [], "chars": len(text), "preview": ""}
+    if req.range.strip():
+        r = select_range(text, req.range)
+        out.update(found=r.found, missing=r.missing, chars=len(r.text), preview=r.text[:200])
+        text = r.text
+    if req.parts is not None and text:
+        p = select_parts(text, req.parts)
+        out.update(parts=p.chars, partsOk=p.ok)
+        if p.ok:
+            out.update(chars=len(p.text), preview=p.text[:200])
+    return out
 
 
 @router.post("/upload-image")

@@ -57,6 +57,7 @@ class ExamGenerateReq(BaseModel):
     questionCount: int = 5
     documentContext: Optional[str] = None
     materialRange: Optional[str] = None   # 出題範圍：第3課、論語選、一元一次方程式…
+    materialParts: Optional[List[str]] = None   # 英文課本只用哪幾段出題：課文、單字、文法、習題（services/parts_service.py）
     difficultyLevel: int = 2
     bloomTarget: Optional[str] = None
     questionTypes: Optional[List[QuestionTypeEntry]] = None
