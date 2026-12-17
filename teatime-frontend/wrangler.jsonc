@@ -7,7 +7,7 @@
 // ======================================================================
 {
   "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
-  "name": "teatime",
+  "name": "teatime-g4",  // 12/17 改名：舊網址 teatime.… 印在海報 QR code 上，換名字讓它失效
   "main": "worker/index.js",
   "compatibility_date": "2026-09-01",
   "assets": {
