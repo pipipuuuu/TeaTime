@@ -3,8 +3,7 @@
 // 這是什麼：學生分析「建議下次練習」底下的「針對弱點出題」。
 //          老師勾選學生最常錯的觀念（例如氣候圖判讀、季風），每個觀念照選的題型出題存進題庫。
 //          題型和智能出題同一份（src/examSections.js）：社會有題組、國文有字音字形、英文有克漏字…
-//          出完（每個觀念都存滿）就直接打開考卷：這次勾的觀念出的題目全部放進同一張考卷（考卷排版）；
-//          有沒存到的就停在這裡顯示原因，按「打開考卷」自己開。
+//          出完停在這裡、題目都收著，按「看考卷」：這次勾的觀念出的題目全部放進同一張考卷（考卷排版）。
 //          各觀念的題目也可以在這裡展開看（題目、答案、AI 驗算結果），點一題看詳解，不好的可以刪掉。
 //          全程走 MCP：recommend_practice 給每個觀念是哪一科、對到哪個課本單元（topic_info），
 //          再呼叫 questions 的 generate_exam（focus_concept：每一題都只考這個觀念）。
@@ -77,9 +76,6 @@ export default function WeakPractice({ practice, studentId, onOpenExam }) {
     const [open, setOpen] = useState(null);           // 展開看題目的觀念
     const [detail, setDetail] = useState(null);       // 點開看詳解的題目
     const abortRef = useRef(null);
-    const [opening, setOpening] = useState(false);   // 出完正要自動打開考卷
-    const openTimer = useRef(null);
-    useEffect(() => () => clearTimeout(openTimer.current), []);   // 離開這頁就不自動打開
     const topicsKey = info.map(x => x.topic).join('|');
 
     // 題庫裡這些觀念的題目（題目的主題就是觀念名稱）
@@ -115,8 +111,7 @@ export default function WeakPractice({ practice, studentId, onOpenExam }) {
     const run = async () => {
         abortRef.current = new AbortController();
         const signal = abortRef.current.signal;
-        clearTimeout(openTimer.current); setOpening(false);
-        setBusy(true); setResults([]);
+        setBusy(true); setResults([]); setOpen(null);   // 出完題目都收著（要看按「看考卷」或「查看」）
         const out = [];
         for (const [k, x] of chosen.entries()) {
             const want = perConcept(x);
@@ -148,12 +143,6 @@ export default function WeakPractice({ practice, studentId, onOpenExam }) {
         }
         abortRef.current = null;
         setBusy(false); setProgress(null);
-        // 每個觀念都存滿：停 2.5 秒（看得到存了幾題、驗算結果）就直接打開這次出的考卷
-        const ids = out.flatMap(r => r.ids || []);
-        if (onOpenExam && ids.length && out.length === chosen.length && out.every(r => !r.error && r.saved >= r.want)) {
-            setOpening(true);
-            openTimer.current = setTimeout(() => onOpenExam(ids), 2500);
-        }
         refreshServer('questions');   // 唯讀工具有 30 秒快取：題庫變了，重新問一次
         practice.reload();   // 新題目的主題就是這個觀念：「建議下次練習」會列出來
     };
@@ -269,12 +258,10 @@ export default function WeakPractice({ practice, studentId, onOpenExam }) {
                 <div className="mt-3 space-y-2 rounded-lg border border-[#D8DEE2] bg-[#F7F9FA] px-3 py-2">
                     <p className="text-xs text-[#5D5963]">
                         這次出了 <b>{examIds.length}</b> 題（{results.filter(r => r.saved).map(r => `${r.topic} ${r.saved}`).join('、')}），放在同一張考卷
-                        {opening && <span className="text-[#7E9A80]">・正在打開考卷…</span>}
                     </p>
                     {onOpenExam && (
-                        <Btn className="!py-1.5 text-xs w-full justify-center whitespace-nowrap"
-                             onClick={() => { clearTimeout(openTimer.current); onOpenExam(examIds); }}>
-                            <FileText className="w-3.5 h-3.5" />打開考卷
+                        <Btn className="!py-1.5 text-xs w-full justify-center whitespace-nowrap" onClick={() => onOpenExam(examIds)}>
+                            <FileText className="w-3.5 h-3.5" />看考卷
                         </Btn>
                     )}
                 </div>
