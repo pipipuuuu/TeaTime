@@ -307,6 +307,8 @@ export default function UploadView({ setCurrentView, openEditor }) {
     const [progress, setProgress]           = useState({ current: 0, total: 0, message: '' });
     const [savedCount, setSavedCount]       = useState(0);
     const [savedIds, setSavedIds]           = useState([]);   // 這次存進題庫的題目（打開考卷用）
+    const openTimer = useRef(null);   // 出完自動打開考卷的計時（離開這頁、自己按按鈕就取消）
+    useEffect(() => () => clearTimeout(openTimer.current), []);
     const [skippedList, setSkippedList]     = useState([]);   // 後端沒存的題目和原因（例如重複題）
     const [flaggedList, setFlaggedList]     = useState([]);
     const [verification, setVerification]   = useState(null);   // 這次出題的 AI 驗算結果（幾題驗過、誰驗的、幾題沒驗到）   // 答案 AI 沒辦法確定、換不到更好的題目，存進題庫標記「請確認答案」的題目
@@ -678,8 +680,13 @@ export default function UploadView({ setCurrentView, openEditor }) {
                 );
             }
 
-            // 出完停在完成頁：老師按「打開考卷」直接看這份考卷，或「前往題庫」（以前 2.5 秒自動跳到題庫）
             setStatus('done');
+            // 全部存好、也都驗算過：完成頁停 2.5 秒（看得到驗算結果）就直接打開這份考卷；
+            // 有沒存到、要確認答案、沒驗算到的題目就停在完成頁，讓老師看清楚原因（按「打開考卷」自己開）
+            if (openEditor && ids.length && saved >= totalCount && !allFlags.length && !(vf && vf.unchecked)) {
+                clearTimeout(openTimer.current);
+                openTimer.current = setTimeout(() => openEditor(ids), 2500);
+            }
         } catch (err) {
             if (err.cancelled || err.code === ERR.CANCELLED || err.name === 'AbortError') {
                 // 老師自己按了取消：回到設定畫面，後端會把這次已經存的題目刪掉
@@ -744,6 +751,8 @@ export default function UploadView({ setCurrentView, openEditor }) {
                     已儲存{' '}
                     <span className="font-bold text-[#5D5963]">{savedCount}</span>
                     {' '}/ {totalCount} 道題目至題庫
+                    {openEditor && savedIds.length > 0 && allSaved && flaggedList.length === 0 && !verification?.unchecked &&
+                        <span className="text-[#9CB39E] ml-3">正在打開考卷…</span>}
                 </p>
                 {examplesUsed > 0 && (
                     <p className="text-xs text-[#B3B0A6] font-sans mt-1 inline-flex items-center gap-1">
@@ -839,14 +848,14 @@ export default function UploadView({ setCurrentView, openEditor }) {
                     )}
                     {openEditor && savedIds.length > 0 && (
                         <button
-                            onClick={() => openEditor(savedIds)}
+                            onClick={() => { clearTimeout(openTimer.current); openEditor(savedIds); }}
                             className="glow-btn-blue px-5 py-2 rounded-lg font-sans font-medium text-sm inline-flex items-center gap-1.5"
                         >
                             <FileText className="w-4 h-4" />打開考卷
                         </button>
                     )}
                     <button
-                        onClick={() => setCurrentView('dashboard')}
+                        onClick={() => { clearTimeout(openTimer.current); setCurrentView('dashboard'); }}
                         className={openEditor && savedIds.length > 0
                             ? 'px-5 py-2 rounded-lg border border-[#8299A8] text-[#8299A8] font-sans text-sm hover:bg-[#8299A8] hover:text-white transition-colors'
                             : 'glow-btn-blue px-5 py-2 rounded-lg font-sans font-medium text-sm inline-flex items-center gap-1.5'}
