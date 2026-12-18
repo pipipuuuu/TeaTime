@@ -159,7 +159,7 @@ export function QuestionFigure({ src, baseFontPx = 14, mmPx = (mm) => mm * PX_PE
 /** 題組題材：一段文字接在第一個小題前面，和出版社段考卷一樣 */
 export function GroupIntro({ intro, baseFontPx, ptPx }) {
     if (!intro) return null;
-    if (intro.parts) {   // 自然科：題材裡用「｜」寫的數據排成表格
+    if (intro.parts) {   // 題材裡用「｜」寫的數據排成表格（每一科都是）
         const cell = { border: '1px solid #555', padding: `${ptPx(2)}px ${ptPx(5)}px`, textAlign: 'center' };
         return (
             <div style={{ margin: `0 0 ${ptPx(3)}px`, fontSize: baseFontPx }}>

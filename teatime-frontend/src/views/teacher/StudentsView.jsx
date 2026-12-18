@@ -114,7 +114,7 @@ function LineBind({ s }) {
 
 const notYet = (s) => (s.link === 'pending' ? 2 : s.link === 'declined' ? 1 : 0);
 
-export default function StudentsView({ initialSelected = null, onStartClass, onDraftReport, teacherName = '老師' }) {
+export default function StudentsView({ initialSelected = null, onStartClass, onDraftReport, onOpenExam, teacherName = '老師' }) {
     const list = useTool('records', 'list_students', {});
     const [selected, setSelected] = useState(initialSelected);
     const [q, setQ] = useState('');
@@ -148,7 +148,7 @@ export default function StudentsView({ initialSelected = null, onStartClass, onD
                 <button onClick={() => setSelected(null)} className="flex items-center gap-1 text-sm font-sans text-[#8299A8] hover:text-[#5D5963] mb-4">
                     <ArrowLeft className="w-4 h-4" />回到學生列表
                 </button>
-                <StudentDetail key={selected} studentId={selected} onStartClass={onStartClass} onDraftReport={onDraftReport}
+                <StudentDetail key={selected} studentId={selected} onStartClass={onStartClass} onDraftReport={onDraftReport} onOpenExam={onOpenExam}
                                onInviteCancelled={() => { setSelected(null); refreshServer('records'); reload(); }} />
             </div>
         );
@@ -306,7 +306,7 @@ function GuideBox({ invite }) {
 
 // 學生資料：第一排個人資料、排課；第二排 AI 分析、課後作業；最下面學習進度
 // 一位學生的所有卡片
-function StudentDetail({ studentId, onStartClass, onDraftReport, onInviteCancelled }) {
+function StudentDetail({ studentId, onStartClass, onDraftReport, onOpenExam, onInviteCancelled }) {
     // 還沒接受邀請的學生只有邀請 ID（inv 開頭），還沒有成績和課表
     const linked = !studentId.startsWith('inv');
     const profile = useTool('records', 'get_student_profile', { student_id: studentId });
@@ -360,7 +360,7 @@ function StudentDetail({ studentId, onStartClass, onDraftReport, onInviteCancell
                         <HomeworkCard s={s} />
                         <StudentMessagesCard s={s} />
                     </div>
-                    <ProgressCard s={s} studentId={studentId} />
+                    <ProgressCard s={s} studentId={studentId} onOpenExam={onOpenExam} />
                     <ExamScoresCard s={s} />
                 </>
             ) : (
@@ -925,7 +925,7 @@ function StudentMessagesCard({ s }) {
 }
 
 // 卡片：學習進度（平均、趨勢、常錯觀念、推薦練習）
-function ProgressCard({ s, studentId }) {
+function ProgressCard({ s, studentId, onOpenExam }) {
     const perf = useTool('records', 'get_student_performance', { student_id: studentId });
     // 最多 5 個觀念（和上面「最常錯的觀念」一樣多），底下「針對弱點出題」可以勾
     const practice = useTool('questions', 'recommend_practice', { student_id: studentId, count: 5 });
@@ -967,7 +967,7 @@ function ProgressCard({ s, studentId }) {
                             {practice.data.topics.length === 0 && <li className="text-[#B3B0A6]">目前沒有需要加強的觀念</li>}
                         </ul>
                     )}
-                    {practice.data && <WeakPractice key={studentId} practice={practice} studentId={studentId} />}
+                    {practice.data && <WeakPractice key={studentId} practice={practice} studentId={studentId} onOpenExam={onOpenExam} />}
                     </div>
                 </div>
                 </>

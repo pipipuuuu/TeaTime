@@ -5,7 +5,7 @@
 
 import { X, CheckCircle, BookOpen, Star, Calendar, Edit3, Trash2, Layout } from 'lucide-react';
 import { confirmDialog } from './ConfirmDialog.jsx';
-import { isScience, splitDataTable } from './examLayoutCore.js';
+import { splitDataTable } from './examLayoutCore.js';
 
 const BLOOM_COLORS = {
     '記憶': 'bg-blue-100 text-blue-700 border-blue-200',
@@ -139,8 +139,8 @@ export default function ExamDetailModal({ exam, onClose, onEdit, onDelete, onExp
 
                 {/* Content */}
                 <div className="p-6 space-y-5">
-                    {/* 自然科題組：題材（實驗紀錄、數據表）也要看得到，小題才看得懂 */}
-                    {isScience(exam.subject) && String(content.group_context || '').trim() && (
+                    {/* 題組：題材（實驗紀錄、氣候資料、數據表）也要看得到，小題才看得懂 */}
+                    {String(content.group_context || '').trim() && (
                         <div>
                             <h3 className="text-xs font-sans text-[#B3B0A6] uppercase tracking-wider mb-2">題組題材</h3>
                             <div className="text-[#5D5963] leading-relaxed bg-[#F4F4F1] rounded-lg p-4 text-sm space-y-2">

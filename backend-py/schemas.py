@@ -196,7 +196,7 @@ class ExportQuestion(BaseModel):
     groupId: Optional[str] = None        # 題組：同一組小題 groupId 一樣
     groupContext: Optional[str] = None   # 題組的共用題材，印在第一個小題前面
     section: Optional[str] = None        # 自然科：這題在哪個大題（智能出題設定的名稱，例如「實驗／數據題組」）；沒填照題型分
-    science: bool = False                # 自然科：題材裡用「｜」寫的數據排成表格
+    science: bool = False                # 自然科（舊欄位；題材裡「｜」的數據現在每一科都排成表格）
 
 
 class WordExportReq(BaseModel):

@@ -3,13 +3,14 @@
 // 這是什麼：學生分析「建議下次練習」底下的「針對弱點出題」。
 //          老師勾選學生最常錯的觀念（例如氣候圖判讀、季風），每個觀念照選的題型出題存進題庫。
 //          題型和智能出題同一份（src/examSections.js）：社會有題組、國文有字音字形、英文有克漏字…
-//          出好的題目直接在這裡展開看（題目、答案、AI 驗算結果），點一題看詳解，不好的可以刪掉。
+//          出完按「打開考卷」：這次勾的觀念出的題目全部放進同一張考卷（考卷排版）。
+//          各觀念的題目也可以在這裡展開看（題目、答案、AI 驗算結果），點一題看詳解，不好的可以刪掉。
 //          全程走 MCP：recommend_practice 給每個觀念是哪一科、對到哪個課本單元（topic_info），
 //          再呼叫 questions 的 generate_exam（focus_concept：每一題都只考這個觀念）。
 //          出好的題目主題就是那個觀念，「建議下次練習」重新讀一次就會列出來。
 // ======================================================================
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Sparkles, ChevronDown, ChevronRight } from 'lucide-react';
+import { Sparkles, ChevronDown, ChevronRight, FileText } from 'lucide-react';
 import { ERR, refreshServer } from '../../mcp/client.js';
 import { generateExam } from '../../mcp/generateExam.js';
 import { getAiFirst } from '../../aiFirst.js';
@@ -54,7 +55,8 @@ const CHECK = {   // 題目的 AI 驗算結果（content.ai_check.status）
     na: ['不用驗算', 'text-[#B3B0A6]'],
 };
 
-export default function WeakPractice({ practice, studentId }) {
+// onOpenExam(題目 id)：打開考卷排版（App.jsx 的 openEditor）
+export default function WeakPractice({ practice, studentId, onOpenExam }) {
     const info = practice.data?.topic_info || [];
     const missing = new Set(practice.data?.missing_topics || []);
     const preset = PRESETS[studentId];
@@ -104,6 +106,7 @@ export default function WeakPractice({ practice, studentId }) {
     const shownSubjects = [...new Set((chosen.length ? chosen : info).map(subjOf))];
     const setRow = (subj, key, patch) => setCfg(c => ({ ...c, [subj]: c[subj].map(r => (r.key === key ? { ...r, ...patch } : r)) }));
     const tooMany = chosen.some(x => perConcept(x) > MAX_PER_CONCEPT);
+    const examIds = results.flatMap(r => r.ids || []);   // 這次出的題目，照觀念的順序
 
     const run = async () => {
         abortRef.current = new AbortController();
@@ -125,7 +128,7 @@ export default function WeakPractice({ practice, studentId }) {
                     onProgress: ({ progress: current, total, message }) =>
                         setProgress(p => ({ ...p, current, total: total || want, message: message || '' })),
                 });
-                out.push({ topic: x.topic, want, saved: r.saved || 0, skipped: r.skipped || [],
+                out.push({ topic: x.topic, want, saved: r.saved || 0, ids: r.ids || [], skipped: r.skipped || [],
                            flagged: r.flagged || [], verification: r.verification || null });
             } catch (e) {
                 if (e.cancelled || e.code === ERR.CANCELLED || e.name === 'AbortError') {
@@ -137,7 +140,6 @@ export default function WeakPractice({ practice, studentId }) {
             }
             setResults([...out]);
             await loadBank();
-            if (out[out.length - 1].saved) setOpen(x.topic);   // 出好就展開這個觀念的題目
         }
         abortRef.current = null;
         setBusy(false); setProgress(null);
@@ -251,16 +253,35 @@ export default function WeakPractice({ practice, studentId }) {
                     {progress.message ? `：${progress.message}` : ''}
                 </div>
             )}
+            {results.length > 0 && !busy && examIds.length > 0 && (
+                // 這次出的題目（勾了幾個觀念都一樣）放進同一張考卷
+                <div className="mt-3 space-y-2 rounded-lg border border-[#D8DEE2] bg-[#F7F9FA] px-3 py-2">
+                    <p className="text-xs text-[#5D5963]">
+                        這次出了 <b>{examIds.length}</b> 題（{results.filter(r => r.saved).map(r => `${r.topic} ${r.saved}`).join('、')}），放在同一張考卷
+                    </p>
+                    {onOpenExam && (
+                        <Btn className="!py-1.5 text-xs w-full justify-center whitespace-nowrap" onClick={() => onOpenExam(examIds)}>
+                            <FileText className="w-3.5 h-3.5" />打開考卷
+                        </Btn>
+                    )}
+                </div>
+            )}
             {results.length > 0 && (
-                <ul className="mt-2 space-y-1.5 text-xs">
+                <ul className="mt-2 space-y-1 text-xs">
                     {results.map(r => (
                         <li key={r.topic} className={r.error || r.saved < r.want ? 'text-[#9A6B1F]' : 'text-[#7E9A80]'}>
                             {r.error ? `⚠ ${r.topic}：${r.error}` : (
                                 <>
                                     {r.saved >= r.want ? '✓' : '⚠'} {r.topic}：存了 {r.saved} / {r.want} 題
-                                    {r.verification?.message ? `（AI 驗算：${r.verification.message}）` : ''}
+                                    {r.verification && (
+                                        <span title={r.verification.message || ''}>
+                                            {r.verification.unchecked ? `・有 ${r.verification.unchecked} 題沒驗算到` : '・AI 驗算通過'}
+                                        </span>
+                                    )}
                                     {r.saved > 0 && (
-                                        <button onClick={() => setOpen(r.topic)} className="ml-1 underline text-[#8299A8]">查看</button>
+                                        <button onClick={() => setOpen(o => (o === r.topic ? null : r.topic))} className="ml-1 underline text-[#8299A8]">
+                                            {open === r.topic ? '收起' : '看題目'}
+                                        </button>
                                     )}
                                     {r.skipped.map((s, i) => (
                                         <span key={i} className="block text-[#9A6B1F] pl-3">沒存：{s.reason}{s.stem ? `（${String(s.stem).slice(0, 30)}…）` : ''}</span>

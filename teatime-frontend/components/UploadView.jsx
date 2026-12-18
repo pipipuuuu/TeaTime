@@ -150,7 +150,8 @@ function sendNotification(title, body) {
     } catch (_) {}
 }
 
-export default function UploadView({ setCurrentView }) {
+// openEditor(題目 id)：出完按「打開考卷」，這次出的題目直接進考卷排版（App.jsx）
+export default function UploadView({ setCurrentView, openEditor }) {
     const fileInputRef  = useRef(null);
     const abortRef      = useRef(null);   // 出題中的連線，按「取消出題」時中斷
     const imageInputRef = useRef(null);
@@ -305,6 +306,7 @@ export default function UploadView({ setCurrentView }) {
     const [error, setError]                 = useState('');
     const [progress, setProgress]           = useState({ current: 0, total: 0, message: '' });
     const [savedCount, setSavedCount]       = useState(0);
+    const [savedIds, setSavedIds]           = useState([]);   // 這次存進題庫的題目（打開考卷用）
     const [skippedList, setSkippedList]     = useState([]);   // 後端沒存的題目和原因（例如重複題）
     const [flaggedList, setFlaggedList]     = useState([]);
     const [verification, setVerification]   = useState(null);   // 這次出題的 AI 驗算結果（幾題驗過、誰驗的、幾題沒驗到）   // 答案 AI 沒辦法確定、換不到更好的題目，存進題庫標記「請確認答案」的題目
@@ -662,8 +664,8 @@ export default function UploadView({ setCurrentView }) {
             }
             const _savedCount = saved;
             const allFlags = [...(Array.isArray(flagged) ? flagged : []), ...figFlags];
-            const _flagged = allFlags.length;
             setSavedCount(saved);
+            setSavedIds(Array.isArray(ids) ? ids : []);
             setSkippedList(Array.isArray(skipped) ? skipped : []);
             setFlaggedList(allFlags);
             setExamplesUsed(used);
@@ -676,11 +678,8 @@ export default function UploadView({ setCurrentView }) {
                 );
             }
 
+            // 出完停在完成頁：老師按「打開考卷」直接看這份考卷，或「前往題庫」（以前 2.5 秒自動跳到題庫）
             setStatus('done');
-            // 全數成功、也都驗算過才自動跳轉；有失敗或沒驗算到的題目就留在畫面讓老師看清楚原因
-            if (_savedCount >= totalCount && _flagged === 0 && !(vf && vf.unchecked)) {
-                setTimeout(() => setCurrentView('dashboard'), 2500);
-            }
         } catch (err) {
             if (err.cancelled || err.code === ERR.CANCELLED || err.name === 'AbortError') {
                 // 老師自己按了取消：回到設定畫面，後端會把這次已經存的題目刪掉
@@ -745,7 +744,6 @@ export default function UploadView({ setCurrentView }) {
                     已儲存{' '}
                     <span className="font-bold text-[#5D5963]">{savedCount}</span>
                     {' '}/ {totalCount} 道題目至題庫
-                    {allSaved && flaggedList.length === 0 && !verification?.unchecked && <span className="text-[#9CB39E]">　正在跳轉…</span>}
                 </p>
                 {examplesUsed > 0 && (
                     <p className="text-xs text-[#B3B0A6] font-sans mt-1 inline-flex items-center gap-1">
@@ -839,9 +837,19 @@ export default function UploadView({ setCurrentView }) {
                             重新出題
                         </button>
                     )}
+                    {openEditor && savedIds.length > 0 && (
+                        <button
+                            onClick={() => openEditor(savedIds)}
+                            className="glow-btn-blue px-5 py-2 rounded-lg font-sans font-medium text-sm inline-flex items-center gap-1.5"
+                        >
+                            <FileText className="w-4 h-4" />打開考卷
+                        </button>
+                    )}
                     <button
                         onClick={() => setCurrentView('dashboard')}
-                        className="glow-btn-blue px-5 py-2 rounded-lg font-sans font-medium text-sm inline-flex items-center gap-1.5"
+                        className={openEditor && savedIds.length > 0
+                            ? 'px-5 py-2 rounded-lg border border-[#8299A8] text-[#8299A8] font-sans text-sm hover:bg-[#8299A8] hover:text-white transition-colors'
+                            : 'glow-btn-blue px-5 py-2 rounded-lg font-sans font-medium text-sm inline-flex items-center gap-1.5'}
                     >
                         前往題庫 →
                     </button>

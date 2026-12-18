@@ -227,14 +227,14 @@ function App() {
                 }`} key={currentView}>
                     {currentView === 'calendar' && <CalendarView onStartClass={startClass} />}
                     {currentView === 'profile' && <ProfileView user={user} reminder={reminder} onReminderChange={changeReminder} onLogin={login} onLogout={logout} />}
-                    {currentView === 'students' && <StudentsView initialSelected={studentFocus} onStartClass={startClass} onDraftReport={draftReport} teacherName={user.name} />}
+                    {currentView === 'students' && <StudentsView initialSelected={studentFocus} onStartClass={startClass} onDraftReport={draftReport} onOpenExam={openEditor} teacherName={user.name} />}
                     {currentView === 'assistant' && <AssistantView onStartClass={startClass} onNavigate={handleNavigation} />}
                     {currentView === 'parents' && <ParentNotifyView initialStudentId={reportStudent} onBack={backToStudent} />}
                     {currentView === 'materials' && (
                         <MaterialsView />
                     )}
                     {currentView === 'upload' && (
-                        <UploadView setCurrentView={setCurrentView} />
+                        <UploadView setCurrentView={setCurrentView} openEditor={openEditor} />
                     )}
                     {currentView === 'dashboard' && (
                         <DashboardView

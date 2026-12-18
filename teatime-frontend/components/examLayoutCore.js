@@ -210,7 +210,7 @@ export function extractContent(exam) {
         groupId:       c.group_id      ?? '',
         groupContext:  c.group_context ?? '',
         groupOrder:    Number(c.group_order) || 0,
-        // 自然科：考卷照智能出題設定的大題分（實驗／數據題組、非選擇題…），題材裡用「｜」寫的數據排成表格
+        // 自然科：考卷照智能出題設定的大題分（實驗／數據題組、非選擇題…）
         subject:       exam?.subject ?? '',
         sectionTitle:  String(c.section_title ?? ''),
         sectionOrder:  Number(c.section_order) || 0,
@@ -269,7 +269,7 @@ export function scienceSections(list) {
     })).filter(g => g.items.length);
 }
 
-/** 自然科題材裡用「｜」分欄的數據（兩行以上連在一起）拆成表格；沒有表格回傳 null。
+/** 題材裡用「｜」分欄的數據（兩行以上連在一起）拆成表格（每一科都是：自然的實驗數據、社會的氣候資料…）；沒有表格回傳 null。
  *  回傳 [{ text }, { rows: [[...], ...] }, ...]，第一列是欄名 */
 export function splitDataTable(text) {
     const lines = String(text || '').split('\n');
@@ -307,10 +307,9 @@ export function groupIntroAt(items, i, num) {
     // AI 寫的題材有時自己結尾就是「請回答下列問題」：拿掉，改成寫明題號
     const context = String(cur.groupContext).trim().replace(/[，,。]?\s*請?(?:依據?[^，。]{0,8})?回答下列[^。：:]{0,6}[：:。]?\s*$/, '');
     const end = /[。！？!?」）)]$/.test(context) ? '' : '。';
-    const sci = isScience(cur.subject);
-    // 自然科題材最後一行是數據表：「請回答…」另起一行，不要黏在表格最後一格
-    const text = sci && /[｜|]/.test(context.split('\n').pop()) ? `${context}\n請回答${range}：` : `${context}${end}請回答${range}：`;
-    return { text, parts: sci ? splitDataTable(text) : null };
+    // 題材最後一行是數據表：「請回答…」另起一行，不要黏在表格最後一格
+    const text = /[｜|]/.test(context.split('\n').pop()) ? `${context}\n請回答${range}：` : `${context}${end}請回答${range}：`;
+    return { text, parts: splitDataTable(text) };
 }
 
 /** 不自動分大題時的標題（沒填就不印） */
@@ -465,7 +464,7 @@ export function generateTypstCode(s, exams) {
         if (g.title) out.push(`#block(above: ${gi > 0 ? 14 : 2}pt, below: 6pt, sticky: true)[#text(weight: "bold")[${tx(g.title)}]]`);
         g.items.forEach((q, i) => {
             const sp = (gi > 0 || i > 0) ? (s.questionSpacingPt ?? 10) : 4;
-            if (q.intro?.parts) {   // 自然科：題材裡的數據排成表格
+            if (q.intro?.parts) {   // 題材裡的數據排成表格
                 q.intro.parts.forEach((p, k) => out.push(p.rows
                     ? `#block(above: ${k ? 4 : sp}pt, below: 0.45em, sticky: true, align(center, table(columns: ${Math.max(...p.rows.map(r => r.length))}, inset: 4pt, stroke: 0.5pt, align: center + horizon, ${p.rows.flatMap((r, ri) => r.map(c => ri ? `[${tyText(c)}]` : `[#text(weight: "bold")[${tyText(c)}]]`)).join(', ')})))`
                     : `#block(above: ${k ? 4 : sp}pt, below: 0.45em, sticky: true)[${tyText(p.text)}]`));

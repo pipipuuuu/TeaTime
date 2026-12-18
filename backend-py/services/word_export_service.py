@@ -114,7 +114,7 @@ def _section_key(q: ExportQuestion) -> str:
 
 
 def _split_table(text: str) -> Optional[list]:
-    """自然科題材裡用「｜」分欄的數據（兩行以上連在一起）拆成表格（和前端 splitDataTable 一樣）。
+    """題材裡用「｜」分欄的數據（兩行以上連在一起）拆成表格（每一科都是，和前端 splitDataTable 一樣）。
     回傳 [str 或 [[欄, ...], ...]]；沒有表格回傳 None"""
     parts, buf, rows = [], [], []
 
@@ -156,7 +156,7 @@ def _group_intro(items: List[ExportQuestion], i: int, num: int) -> Optional[str]
         n += 1
     rng = f"第 {num}～{num + n - 1} 題" if n > 1 else f"第 {num} 題"
     context = re.sub(r"[，,。]?\s*請?(?:依據?[^，。]{0,8})?回答下列[^。：:]{0,6}[：:。]?\s*$", "", q.groupContext.strip())
-    if q.science and re.search(r"[｜|]", context.split("\n")[-1]):   # 自然科題材最後一行是數據表：「請回答…」另起一行
+    if re.search(r"[｜|]", context.split("\n")[-1]):   # 題材最後一行是數據表：「請回答…」另起一行
         return f"{context}\n請回答{rng}："
     end = "" if re.search(r"[。！？!?」）)]$", context) else "。"
     return f"{context}{end}請回答{rng}："
@@ -388,8 +388,8 @@ class WordExportService:
         stem_text = f"{num_str} {q.stem or ''}"
         first_para = len(doc.paragraphs)   # 從這裡開始是這一題的段落（最後一起設定「不要被換頁拆開」）
 
-        parts = _split_table(intro) if (intro and q.science) else None
-        if parts:   # 自然科題組：題材裡的數據排成表格
+        parts = _split_table(intro) if intro else None
+        if parts:   # 題組：題材裡的數據排成表格（每一科都是）
             for k, part in enumerate(parts):
                 if isinstance(part, list):
                     cols = max(len(r) for r in part)
