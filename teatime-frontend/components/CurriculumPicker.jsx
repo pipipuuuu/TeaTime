@@ -2,8 +2,9 @@
 // 檔案：teatime-frontend/components/CurriculumPicker.jsx
 // 這是什麼：智能出題頁的「課本單元」：
 //   1. CurriculumPicker：選科目 → 冊別 → 單元（康軒 115 學年，同一冊可以複選）
-//   2. CurriculumScope：選好之後，設定畫面最上面那張卡片（每個單元的字數、課本原檔、命題範例、要不要參考試卷風格）
-//   資料全部經過 MCP：library 的 list_curriculum、get_unit、get_exam_examples（src/mcp/client.js 的 callTool）
+//   2. CurriculumScope：選好之後，設定畫面最上面那張卡片（每個單元的字數、課本原檔、預覽課本 PDF、要不要參考試卷風格）
+//   資料經過 MCP：library 的 list_curriculum、get_unit（src/mcp/client.js 的 callTool）；課本 PDF 走 /api/materials/curriculum/{unit_id}/file
+//   出版社試卷的題目不在畫面上顯示（出題時 server 自己拿 get_exam_examples 給 AI 學風格）
 // 對應課程（PPT）：【第 6 週 P16】漸進揭露（先列冊別，選了才列單元）；【第 12 週 P3、P16】Retrieval 與來源追溯
 // ======================================================================
 import { useEffect, useMemo, useState } from 'react';
@@ -13,6 +14,7 @@ import {
 import { callTool } from '../src/mcp/client.js';
 import { friendlyError } from '../src/errors.js';
 import { SMART_EXAM_PRESET } from '../src/demoPresets.js';
+import SourcePreview from './SourcePreview.jsx';
 
 // 一次最多選幾個單元：選太多，AI 只看得到每課一點點（課本內容合起來最多 8,000 字）
 export const MAX_UNITS = 6;
@@ -196,11 +198,6 @@ export function CurriculumPicker({ initialUnits = [], onConfirm }) {
                                                     {on && <Check className="w-3 h-3 text-white" />}
                                                 </span>
                                                 <span className={`flex-1 text-[#5D5963] ${on ? 'font-medium' : ''}`}>{u.label}</span>
-                                                {u.has_examples && (
-                                                    <span className="text-[12px] text-[#7A9E7E] border border-[#9CB39E]/60 rounded-full px-1.5 py-0.5 whitespace-nowrap">
-                                                        有試卷範例
-                                                    </span>
-                                                )}
                                             </button>
                                         );
                                     })}
@@ -221,35 +218,27 @@ export function CurriculumPicker({ initialUnits = [], onConfirm }) {
 }
 
 /**
- * 設定畫面最上面的卡片：每個單元的課本內容（字數、原檔連結、預覽）和命題範例。
- * 這裡先讀一次課本和試卷，出題時就不用再等下載（server 會存在資料庫）。
+ * 設定畫面最上面的卡片：每個單元的課本內容（字數、原檔連結、預覽課本 PDF）和要不要參考試卷風格。
+ * 這裡先讀一次課本，出題時就不用再等下載（server 會存在資料庫）。
+ * 出版社試卷的題目不在畫面上顯示（只在出題時給 AI 學風格，server 自己拿）。
  * onChars(n)：課本內容總字數（全部讀完才回報，給「教材太少」的提醒用）
  * 換單元時外面用 key 重建這張卡片，所以這裡不用自己清狀態
  */
 export function CurriculumScope({ units, useExamples, onUseExamples, onChars, disabled }) {
-    const [info, setInfo] = useState({});          // unit_id → { chars, source, text } 或 { error }
-    const [examples, setExamples] = useState([]);  // 出版社試卷的命題範例
-    const [exLoading, setExLoading] = useState(() => units.some(u => u.has_examples));
-    const [showText, setShowText] = useState(false);
-    const [showEx, setShowEx] = useState(false);
+    const [info, setInfo] = useState({});          // unit_id → { chars, source } 或 { error }
+    const [showPdf, setShowPdf] = useState(false);
+    const [pdfUnit, setPdfUnit] = useState(units[0]?.unit_id);   // 預覽哪一個單元的課本
+    const pdfSrc = useMemo(() => ({ kind: 'unit', id: pdfUnit }), [pdfUnit]);
     const ids = units.map(u => u.unit_id).join(',');
     const anyExamples = units.some(u => u.has_examples);
 
     useEffect(() => {
         let alive = true;
         units.forEach(u => {
-            callTool('library', 'get_unit', { unit_id: u.unit_id, max_chars: 1500 })
-                .then(r => alive && setInfo(p => ({ ...p, [u.unit_id]: { chars: r.total_chars, source: r.source, text: r.text } })))
+            callTool('library', 'get_unit', { unit_id: u.unit_id, max_chars: 200 })
+                .then(r => alive && setInfo(p => ({ ...p, [u.unit_id]: { chars: r.total_chars, source: r.source } })))
                 .catch(e => alive && setInfo(p => ({ ...p, [u.unit_id]: { error: friendlyError(e, '課本讀取失敗') } })));
         });
-        const withEx = units.filter(u => u.has_examples);
-        if (withEx.length) {
-            const per = Math.max(1, Math.ceil(6 / withEx.length));
-            Promise.all(withEx.map(u => callTool('library', 'get_exam_examples', { unit_id: u.unit_id, count: per })
-                .then(r => r.examples || []).catch(() => [])))
-                .then(lists => alive && setExamples(lists.flat().slice(0, 6)))
-                .finally(() => alive && setExLoading(false));
-        }
         return () => { alive = false; };
     }, [ids]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -296,20 +285,28 @@ export function CurriculumScope({ units, useExamples, onUseExamples, onChars, di
                 })}
             </ul>
 
-            {loaded.length > 0 && (
-                <div>
-                    <button type="button" onClick={() => setShowText(v => !v)}
-                        className="text-xs text-[#8299A8] font-sans flex items-center gap-1 hover:text-[#5D5963]">
-                        {showText ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                        {showText ? '收起課文' : '預覽課文'}
-                    </button>
-                    {showText && (
-                        <div className="mt-2 text-xs text-[#8299A8] font-sans bg-[#FAFAF9] border border-[#E8E6E1] rounded-lg p-3 max-h-56 overflow-y-auto whitespace-pre-line leading-relaxed">
-                            {loaded.map(u => `【${u.label}】\n${info[u.unit_id].text.replace(/\n{2,}/g, '\n')}…`).join('\n\n')}
-                        </div>
-                    )}
-                </div>
-            )}
+            {/* 預覽課本：顯示課本原檔 PDF（第一次要從出版社雲端下載，一章可能 50MB 以上，按了才下載） */}
+            <div>
+                <button type="button" onClick={() => setShowPdf(v => !v)}
+                    className="text-xs text-[#8299A8] font-sans flex items-center gap-1 hover:text-[#5D5963]">
+                    {showPdf ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    {showPdf ? '收起課本' : '預覽課本'}
+                </button>
+                {showPdf && (
+                    <div className="mt-2">
+                        {units.length > 1 && (
+                            <div className="flex flex-wrap gap-1.5 mb-2">
+                                {units.map(u => (
+                                    <Chip key={u.unit_id} active={u.unit_id === pdfUnit} onClick={() => setPdfUnit(u.unit_id)}>
+                                        {u.label}
+                                    </Chip>
+                                ))}
+                            </div>
+                        )}
+                        <SourcePreview src={pdfSrc} height="h-[70vh]" loadingText="讀取課本 PDF…（第一次開要從雲端下載，可能要等十幾秒）" />
+                    </div>
+                )}
+            </div>
 
             <div className="border-t border-[#F0EEEA] pt-3">
                 <label className={`flex items-start gap-2 font-sans ${anyExamples && !disabled ? 'cursor-pointer' : 'opacity-60'}`}>
@@ -327,33 +324,6 @@ export function CurriculumScope({ units, useExamples, onUseExamples, onChars, di
                         </span>
                     </span>
                 </label>
-                {useExamples && anyExamples && (
-                    exLoading ? (
-                        <p className="mt-2 ml-6 text-xs text-[#B3B0A6] font-sans inline-flex items-center gap-1">
-                            <Loader className="w-3 h-3 animate-spin" />讀取試卷範例…
-                        </p>
-                    ) : examples.length > 0 && (
-                        <div className="mt-2 ml-6">
-                            <button type="button" onClick={() => setShowEx(v => !v)}
-                                className="text-xs text-[#8299A8] font-sans flex items-center gap-1 hover:text-[#5D5963]">
-                                {showEx ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                                看命題範例（{examples.length} 題）
-                            </button>
-                            {showEx && (
-                                <ul className="mt-2 space-y-2 max-h-64 overflow-y-auto">
-                                    {examples.map((ex, i) => (
-                                        <li key={i} className="text-xs font-sans bg-[#FAFAF9] border border-[#E8E6E1] rounded-lg px-3 py-2">
-                                            <span className="text-[#5D5963] leading-relaxed">
-                                                {ex.section && <span className="text-[#8299A8]">（{ex.section}）</span>}{ex.text}
-                                            </span>
-                                            <span className="block mt-1 text-[12px] text-[#B3B0A6]">{ex.source}</span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </div>
-                    )
-                )}
             </div>
         </div>
     );

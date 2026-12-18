@@ -15,6 +15,7 @@ import { ExamService, MaterialService } from '../services/api.js';
 import { friendlyError } from '../src/errors.js';
 import { callTool, ERR } from '../src/mcp/client.js';
 import { CurriculumPicker, CurriculumScope } from './CurriculumPicker.jsx';
+import SourcePreview from './SourcePreview.jsx';
 import { CORE_SUBJECTS, coreSubject } from '../src/subjects.js';
 import AiFirstPicker from '../src/AiFirstPicker.jsx';
 import { getAiFirst } from '../src/aiFirst.js';
@@ -136,37 +137,7 @@ function ThemedSelect({ value, options, onChange }) {
 }
 
 // ── #14 瀏覽器通知 ────────────────────────────────────────────────────────
-// 上傳的 PDF／圖片（或從教材庫選的）直接顯示原始檔，和教材庫一樣用瀏覽器內建的 PDF 檢視器：
-// 讀到的文字常常不完整（圖、表格、注音讀不到），老師看原檔才知道 AI 拿到的是什麼教材
-function SourcePreview({ src }) {
-    const [state, setState] = useState({ loading: true });
-    useEffect(() => {
-        let alive = true, url = null;
-        (src.kind === 'file'
-            ? Promise.resolve({ blob: src.file, mimeType: src.file.type, filename: src.file.name })
-            : src.kind === 'unit' ? MaterialService.getCurriculumFile(src.id)
-            : MaterialService.getMaterialFile(src.id, src.meta))
-            .then(f => {
-                if (!alive) return;
-                if (!f) return setState({ none: true });
-                url = URL.createObjectURL(f.blob);
-                setState({ url, name: f.filename, image: (f.mimeType || '').startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(f.filename || '') });
-            })
-            .catch(e => alive && setState({ error: friendlyError(e) }));
-        return () => { alive = false; if (url) URL.revokeObjectURL(url); };
-    }, [src]);
-
-    if (state.loading) return <div className="flex items-center gap-2 text-xs text-[#B3B0A6] py-6 justify-center"><Loader className="w-4 h-4 animate-spin" />讀取原始檔…</div>;
-    if (!state.url) return <p className="text-[12.5px] text-[#B3B0A6] font-sans mb-2">{state.error || '這份教材沒有原始檔可以顯示，下面是讀到的文字。'}</p>;
-    return (
-        <div className="rounded-lg overflow-hidden border border-[#E8E6E1] bg-[#F4F4F1] mb-3">
-            {state.image
-                ? <img src={state.url} alt={state.name || '上傳的圖片'} className="w-full max-h-[60vh] object-contain" />
-                : <iframe title={`預覽：${state.name || 'PDF'}`} src={state.url} className="w-full h-[60vh] border-0" />}
-        </div>
-    );
-}
-
+// （上傳的 PDF／圖片顯示原始檔：SourcePreview.jsx，和課本單元的「預覽課本」共用）
 function requestNotificationPermission() {
     if (!('Notification' in window)) return;
     if (Notification.permission === 'default') Notification.requestPermission();

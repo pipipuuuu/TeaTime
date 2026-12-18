@@ -190,6 +190,7 @@ export const ExamService = {
 };
 
 const driveTextCache = new Map();
+const curriculumFileCache = new Map();   // 課本單元 ID → 下載課本 PDF 的 Promise（getCurriculumFile）
 const driveBlobCache = new Map();
 
 // 雲端教材下載一次就留在這個分頁的記憶體裡（轉文字和上課顯示共用）
@@ -270,12 +271,20 @@ export const MaterialService = {
         return { blob, filename: meta.filename || '', mimeType: blob.type };
     },
 
-    // 課本單元的原始 PDF（後端從出版社公開雲端下載後轉過來）：讀圖出題用課本裡的圖
-    getCurriculumFile: async (unitId) => {
-        const res = await mfetch(`${API_BASE_URL}/materials/curriculum/${encodeURIComponent(unitId)}/file`);
-        await handleResponse(res);
-        const blob = await res.blob();
-        return { blob, filename: `${unitId}.pdf`, mimeType: 'application/pdf' };
+    // 課本單元的原始 PDF（後端從出版社公開雲端下載後轉過來）：「預覽課本」和讀圖出題用課本裡的圖。
+    // 一章常常 50MB 以上，下載過的留在記憶體，預覽完再讀圖不用再下載一次（失敗的不留，下次重試）
+    getCurriculumFile: (unitId) => {
+        if (!curriculumFileCache.has(unitId)) {
+            const p = (async () => {
+                const res = await mfetch(`${API_BASE_URL}/materials/curriculum/${encodeURIComponent(unitId)}/file`);
+                await handleResponse(res);
+                const blob = await res.blob();
+                return { blob, filename: `${unitId}.pdf`, mimeType: 'application/pdf' };
+            })();
+            p.catch(() => curriculumFileCache.delete(unitId));
+            curriculumFileCache.set(unitId, p);
+        }
+        return curriculumFileCache.get(unitId);
     },
 
     // 舊教材只有文字：補上原始 PDF／圖片
