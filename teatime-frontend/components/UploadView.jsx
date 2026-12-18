@@ -294,7 +294,7 @@ export default function UploadView({ setCurrentView, openEditor }) {
     const [inputMode, setInputMode] = useState('curriculum');
     // 課本單元：選了就用課本內容出題（不用 scanResult）。lastUnits：按「重新選單元」回來時保留上次的選擇
     const [units, setUnits]             = useState([]);
-    const [useExamples, setUseExamples] = useState(true);
+    const useExamples = true;   // 課本單元一律參考出版社試卷的出題風格（畫面上不顯示試卷，避免看起來像照抄）
     const [unitChars, setUnitChars]     = useState(0);
     const [examplesUsed, setExamplesUsed] = useState(0);
     const [lastUnits, setLastUnits] = useState([]);
@@ -874,8 +874,7 @@ export default function UploadView({ setCurrentView, openEditor }) {
                 {/* 課本單元：每個單元的內容、原檔、命題範例（經過 library MCP） */}
                 {unitMode && (
                     <CurriculumScope key={units.map(u => u.unit_id).join(',')} units={units}
-                        useExamples={useExamples} onUseExamples={setUseExamples}
-                        onChars={setUnitChars} disabled={status === 'generating'} />
+                        onChars={setUnitChars} />
                 )}
                 {/* SCAN 結果 */}
                 {scanResult && (

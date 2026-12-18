@@ -2,14 +2,14 @@
 // 檔案：teatime-frontend/components/CurriculumPicker.jsx
 // 這是什麼：智能出題頁的「課本單元」：
 //   1. CurriculumPicker：選科目 → 冊別 → 單元（康軒 115 學年，同一冊可以複選）
-//   2. CurriculumScope：選好之後，設定畫面最上面那張卡片（每個單元的字數、課本原檔、預覽課本 PDF、要不要參考試卷風格）
+//   2. CurriculumScope：選好之後，設定畫面最上面那張卡片（每個單元的字數、課本原檔、預覽課本 PDF）
 //   資料經過 MCP：library 的 list_curriculum、get_unit（src/mcp/client.js 的 callTool）；課本 PDF 走 /api/materials/curriculum/{unit_id}/file
 //   出版社試卷的題目不在畫面上顯示（出題時 server 自己拿 get_exam_examples 給 AI 學風格）
 // 對應課程（PPT）：【第 6 週 P16】漸進揭露（先列冊別，選了才列單元）；【第 12 週 P3、P16】Retrieval 與來源追溯
 // ======================================================================
 import { useEffect, useMemo, useState } from 'react';
 import {
-    Check, CheckCircle, ChevronDown, ChevronUp, ExternalLink, Library, Loader, Play, Sparkles, XCircle,
+    Check, CheckCircle, ChevronDown, ChevronUp, ExternalLink, Library, Loader, Play, XCircle,
 } from 'lucide-react';
 import { callTool } from '../src/mcp/client.js';
 import { friendlyError } from '../src/errors.js';
@@ -218,19 +218,18 @@ export function CurriculumPicker({ initialUnits = [], onConfirm }) {
 }
 
 /**
- * 設定畫面最上面的卡片：每個單元的課本內容（字數、原檔連結、預覽課本 PDF）和要不要參考試卷風格。
+ * 設定畫面最上面的卡片：每個單元的課本內容（字數、原檔連結、預覽課本 PDF）。
  * 這裡先讀一次課本，出題時就不用再等下載（server 會存在資料庫）。
- * 出版社試卷的題目不在畫面上顯示（只在出題時給 AI 學風格，server 自己拿）。
+ * 出版社試卷不在畫面上出現（出題時一律參考試卷風格，server 自己拿範例，照抄的題目會被擋下重出）。
  * onChars(n)：課本內容總字數（全部讀完才回報，給「教材太少」的提醒用）
  * 換單元時外面用 key 重建這張卡片，所以這裡不用自己清狀態
  */
-export function CurriculumScope({ units, useExamples, onUseExamples, onChars, disabled }) {
+export function CurriculumScope({ units, onChars }) {
     const [info, setInfo] = useState({});          // unit_id → { chars, source } 或 { error }
     const [showPdf, setShowPdf] = useState(false);
     const [pdfUnit, setPdfUnit] = useState(units[0]?.unit_id);   // 預覽哪一個單元的課本
     const pdfSrc = useMemo(() => ({ kind: 'unit', id: pdfUnit }), [pdfUnit]);
     const ids = units.map(u => u.unit_id).join(',');
-    const anyExamples = units.some(u => u.has_examples);
 
     useEffect(() => {
         let alive = true;
@@ -306,24 +305,6 @@ export function CurriculumScope({ units, useExamples, onUseExamples, onChars, di
                         <SourcePreview src={pdfSrc} height="h-[70vh]" loadingText="讀取課本 PDF…（第一次開要從雲端下載，可能要等十幾秒）" />
                     </div>
                 )}
-            </div>
-
-            <div className="border-t border-[#F0EEEA] pt-3">
-                <label className={`flex items-start gap-2 font-sans ${anyExamples && !disabled ? 'cursor-pointer' : 'opacity-60'}`}>
-                    <input type="checkbox" className="mt-1 accent-[#8299A8]"
-                        checked={useExamples && anyExamples} disabled={!anyExamples || disabled}
-                        onChange={e => onUseExamples(e.target.checked)} />
-                    <span>
-                        <span className="text-sm text-[#5D5963] inline-flex items-center gap-1">
-                            <Sparkles className="w-3.5 h-3.5 text-[#C49A5A]" />參考出版社試卷的出題風格
-                        </span>
-                        <span className="block text-xs text-[#B3B0A6]">
-                            {anyExamples
-                                ? 'AI 只學題型、難度和命題方式，題目會重新出；和範例太像的題目會被程式擋下重出。'
-                                : '這些單元沒有可以參考的試卷。'}
-                        </span>
-                    </span>
-                </label>
             </div>
         </div>
     );
