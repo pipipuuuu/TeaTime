@@ -11,6 +11,7 @@ import { callTool } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
 import { PageHeader, ToolBadge, Loading, ErrorBox, Btn, ApprovalDialog } from './ui.jsx';
 import { useParentDrafts, saveParentDraft, deleteParentDraft, draftDate } from '../../notify/parentDrafts.js';
+import { DEMO_PARENT_REPORTS, demoWait } from '../../demoPresets.js';
 
 // 家長通知：AI 草擬、老師核准後才透過 LINE 送出（human-in-the-loop）。
 // 繳費只做「提醒」，不經手任何金流。
@@ -129,6 +130,9 @@ function Conversation({ studentId, autoDraft }) {
     const draft = async (period) => {
         setDrafting(true); setError(null);
         try {
+            // 期末 demo：林小明用寫好的報告（src/demoPresets.js），轉一下就出來，不叫 AI
+            const demo = DEMO_PARENT_REPORTS[studentId]?.[period];
+            if (demo) { await demoWait(); setText(demo); return; }
             // AI（先用 Gemini）讀成績、上課表現、錯題寫成給家長的訊息；AI 不能用時後端退回範本，note 寫原因
             const r = await callTool('notify', 'draft_parent_report', { student_id: studentId, period });
             setText(r.text);
@@ -238,7 +242,7 @@ function Conversation({ studentId, autoDraft }) {
                         <button onClick={() => { setUsing(null); setText(''); }} className="inline-flex items-center gap-0.5 hover:underline"><X className="w-3 h-3" />不用了</button>
                     </div>
                 )}
-                <textarea ref={box} value={text} onChange={e => setText(e.target.value)} rows={using ? 7 : 4} disabled={drafting}
+                <textarea ref={box} value={text} onChange={e => setText(e.target.value)} rows={using || text.length > 120 ? 8 : 4} disabled={drafting}
                           placeholder={drafting ? 'AI 草擬中…' : `輸入要傳給${p.parentName}的訊息，或按上面的按鈕讓 AI 先草擬`}
                           className="w-full border border-[#B3B0A6] rounded-lg p-3 text-sm font-sans focus:outline-none focus:border-[#8299A8]" />
                 <div className="flex flex-wrap items-center justify-between gap-2">

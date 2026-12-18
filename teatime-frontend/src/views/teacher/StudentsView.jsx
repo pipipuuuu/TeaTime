@@ -11,7 +11,7 @@
 //   【第 11 週 P41】AI 成效分析：交給後端 AI 助理（Orchestrator）用 MCP 工具讀資料再回答
 // ======================================================================
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen, CalendarX } from 'lucide-react';
+import { TrendingUp, TrendingDown, Minus, MessageCircle, Search, Info, ArrowLeft, ChevronRight, UserPlus, X, Copy, Check, Mail, Plus, Sparkles, MapPin, CalendarDays, ClipboardList, History, Clock, NotebookPen, BookOpen, CalendarX, Target, FileSearch, Lightbulb } from 'lucide-react';
 import { cancelClass, canCancel, classIsOver } from './cancelClass.js';
 import { callTool, refreshServer } from '../../mcp/client.js';
 import { useTool } from '../../mcp/useTool.js';
@@ -28,6 +28,7 @@ import WeakPractice from './WeakPractice.jsx';
 import { useAssignments, submissionOf, statusOf, STATUS } from '../../homework/store.js';
 import { draftsOf, deleteDraft, DRAFT_STATUS, DRAFTS_EVENT } from '../../homework/drafts.js';
 import { friendlyError } from '../../errors.js';
+import { DEMO_ANALYSIS, demoWait } from '../../demoPresets.js';
 import { confirmDialog } from '../../../components/ConfirmDialog.jsx';
 
 const TREND = {
@@ -725,10 +726,56 @@ function ClassHistory({ s, onClose }) {
     );
 }
 
+// AI 成效分析的排版：AI 回的是一段一段「標題：內容」，字很多不好讀。
+// 每段做成一張小卡（圖示＋粗體標題），內容照「；」拆成一點一點，**粗體** 照樣加粗。認不出標題的行照原樣顯示
+const SECTION_STYLE = [
+    [/成績|表現/, TrendingUp, '#8299A8'],
+    [/原因|卡住/, Target, '#BA8781'],
+    [/證據/, FileSearch, '#C9A96E'],
+    [/教|上課/, Lightbulb, '#7A9E7E'],
+    [/家長/, MessageCircle, '#9B8AB0'],
+];
+function Bold({ text }) {
+    return text.split(/(\*\*[^*]+\*\*)/).map((t, i) => (t.startsWith('**') && t.endsWith('**') && t.length > 4
+        ? <strong key={i} className="font-bold text-[#3F3B45]">{t.slice(2, -2)}</strong> : <span key={i}>{t}</span>));
+}
+function AnalysisView({ text }) {
+    const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+    return (
+        <div className="space-y-2.5">
+            {lines.map((l, i) => {
+                const m = l.match(/^([^：*]{2,10})：\s*(.+)$/);
+                if (!m) return <div key={i} className="text-sm font-sans text-[#5D5963] leading-relaxed whitespace-pre-wrap"><Bold text={l} /></div>;
+                const [, title, body] = m;
+                const [, Icon, color] = SECTION_STYLE.find(([re]) => re.test(title)) || [null, Sparkles, '#8299A8'];
+                const points = body.split(/；/).map(x => x.replace(/[。；]\s*$/, '').trim()).filter(Boolean);
+                return (
+                    <div key={i} className="rounded-lg bg-white/80 border border-[#E8E6E1] pl-3.5 pr-4 py-3" style={{ borderLeft: `4px solid ${color}` }}>
+                        <div className="flex items-center gap-1.5 text-[15px] font-bold mb-1.5" style={{ color }}>
+                            <Icon className="w-4 h-4" />{title}
+                        </div>
+                        <ul className="space-y-1 text-sm font-sans text-[#5D5963] leading-relaxed">
+                            {points.map((pt, j) => (
+                                <li key={j} className="flex gap-2">
+                                    <span className="mt-[0.6em] w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: color }} />
+                                    <span><Bold text={pt} /></span>
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
 // AI 成效分析：放在「學習進度」卡片裡
 // AI 成效分析：呼叫 MCP 工具 records/analyze_student（程式整理資料＋AI 串起來；以前問 AI 助理只會念數字）
+// 期末 demo：林小明（src/demoPresets.js 的 DEMO_ANALYSIS）用寫好的分析，按了轉一下就出來，不叫 AI
 function AiAnalysisBlock({ s }) {
-    const key = `teatime_ai_analysis3_${s.id}`; // 3：加了成績和上課表現；2：改成 analyze_student 之後，舊的（只會念數字的）分析不要再顯示
+    const demo = DEMO_ANALYSIS[s.id];
+    // 3：加了成績和上課表現；2：改成 analyze_student 之後，舊的（只會念數字的）分析不要再顯示；demo 的另外存，不顯示以前 AI 真的分析的
+    const key = `teatime_ai_analysis3_${s.id}${demo ? '_demo' : ''}`;
     const [result, setResult] = useState(() => { try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; } });
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
@@ -736,9 +783,15 @@ function AiAnalysisBlock({ s }) {
     const analyze = async () => {
         setBusy(true); setError(null);
         try {
-            // records/analyze_student：程式先整理常錯觀念、學生的提問、課堂回報、作業錯題和助教對話，再交給 AI（先用 Gemini）串起來
-            const r = await callTool('records', 'analyze_student', { student_id: s.id });
-            const out = { text: r.text || '（AI 沒有回覆內容）', at: r.at || new Date().toISOString(), provider: r.provider, sources: r.sources };
+            let out;
+            if (demo) {
+                await demoWait();
+                out = { text: demo.text, at: new Date().toISOString(), sources: demo.sources };
+            } else {
+                // records/analyze_student：程式先整理常錯觀念、學生的提問、課堂回報、作業錯題和助教對話，再交給 AI（先用 Gemini）串起來
+                const r = await callTool('records', 'analyze_student', { student_id: s.id });
+                out = { text: r.text || '（AI 沒有回覆內容）', at: r.at || new Date().toISOString(), provider: r.provider, sources: r.sources };
+            }
             setResult(out);
             try { sessionStorage.setItem(key, JSON.stringify(out)); } catch { /* 無痕模式 */ }
         } catch (e) { setError({ message: friendlyError(e) }); }
@@ -747,19 +800,14 @@ function AiAnalysisBlock({ s }) {
 
     return (
         <div className="rounded-xl bg-gradient-to-br from-[#FFFAF0] to-[#F3F6FF] border border-[#E8E6E1] p-4 mb-5">
-            <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center justify-between gap-2 mb-3">
                 <div className="flex items-center gap-1.5 text-sm font-bold text-[#5D5963]"><Sparkles className="w-4 h-4 text-[#C9A96E]" />AI 成效分析</div>
-                <Btn variant="ghost" className="!py-1.5 text-xs" disabled={busy} onClick={analyze}><Sparkles className="w-3.5 h-3.5" />{busy ? '分析中…' : result ? '重新分析' : '產生分析'}</Btn>
+                <Btn variant="ghost" className="!py-1.5 text-xs" disabled={busy} onClick={analyze}><Sparkles className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />{busy ? '分析中…' : result ? '重新分析' : '產生分析'}</Btn>
             </div>
             <ErrorBox error={error} />
-            {busy && !result ? <Loading text="AI 正在讀取成績、上課表現、錯題和學生的提問…" /> : result ? (
+            {busy ? <Loading text="AI 正在讀取成績、上課表現、錯題和學生的提問…" /> : result ? (
                 <>
-                    <div className="text-sm font-sans text-[#5D5963] leading-relaxed space-y-1">
-                        {/* 「卡住的真正原因：」這種標題行加粗，其他照原樣換行 */}
-                        {result.text.split('\n').filter((l) => l.trim()).map((l, i) => /^[^：]{2,12}：$/.test(l.trim())
-                            ? <div key={i} className={`font-bold text-[#3F3B45] ${i ? 'pt-2' : ''}`}>{l.trim()}</div>
-                            : <div key={i} className="whitespace-pre-wrap">{l}</div>)}
-                    </div>
+                    <AnalysisView text={result.text} />
                     <div className="text-[12.5px] font-sans text-[#B3B0A6] mt-3">
                         {new Date(result.at).toLocaleString('zh-TW')} 產生{result.provider ? `（${result.provider === 'gemini' ? 'Gemini' : 'Cloudflare Llama'}）` : ''}
                         {result.sources ? `・讀了 ${result.sources.scores ?? 0} 次作業分數、${result.sources.exams ?? 0} 次學校考試、${result.sources.reports} 份課堂回報、${result.sources.questions} 則學生提問` : ''}・僅供參考
